@@ -1,0 +1,430 @@
+import { createHanaAppUiSdk } from "./sdk.js";
+
+const hana = createHanaAppUiSdk({ followHostTheme: false });
+const byId = (id) => document.getElementById(id);
+const list = byId("record-list");
+const scrollButton = byId("scroll-bottom");
+const emptyState = byId("empty-state");
+const notice = byId("notice");
+const feedback = byId("feedback");
+const records = new Map();
+const expanded = new Set();
+const outputExpanded = new Set();
+let activeSession = null;
+let revision = 0;
+let pinnedToBottom = true;
+let pollTimer = null;
+let activeListener = null;
+let stopped = false;
+let feedbackTimer = null;
+let chromeListener = null;
+
+function followTheme() {
+  const stylesheet = document.createElement("style");
+  document.head.append(stylesheet);
+  let loadedUrl;
+  let pending;
+  // The SDK emits its initial snapshot immediately, before any theme change.
+  const unsubscribe = hana.theme.subscribe(({ cssUrl, appearance, palettes }) => {
+    const url = cssUrl || palettes?.[appearance]?.cssUrl;
+    if (!url || pending?.url === url) return;
+    pending?.controller.abort();
+    pending = null;
+    if (loadedUrl === url) return;
+
+    const controller = new AbortController();
+    pending = { url, controller };
+    void fetch(url, { credentials: "same-origin", signal: controller.signal }).then(async (response) => {
+      if (!response.ok) return;
+      const css = await response.text();
+      if (controller.signal.aborted) return;
+      stylesheet.textContent = css;
+      loadedUrl = url;
+    }).catch(() => {
+      // Keep the last applied theme if the stylesheet cannot be loaded.
+    }).finally(() => {
+      if (pending?.controller === controller) pending = null;
+    });
+  });
+  return () => {
+    unsubscribe();
+    pending?.controller.abort();
+  };
+}
+
+async function api(path, init) {
+  const response = await hana.api.fetch(path, init);
+  let body = null;
+  try { body = await response.json(); } catch { /* status handling below */ }
+  if (!response.ok) throw new Error(body?.error || `请求失败（${response.status}）。`);
+  return body;
+}
+
+function showNotice(message, error = false, target = feedback) {
+  const follow = pinnedToBottom;
+  target.textContent = message || "";
+  target.hidden = !message;
+  target.classList.toggle("error", error);
+  if (follow) list.scrollTop = list.scrollHeight;
+  if (target === feedback) {
+    clearTimeout(feedbackTimer);
+    if (message && !error) feedbackTimer = setTimeout(() => showNotice(""), 3000);
+  }
+}
+
+function isAtBottom() {
+  return list.scrollHeight - list.scrollTop - list.clientHeight <= 2;
+}
+
+function statusLabel(status, exitCode) {
+  if (status === "pending") return ["…", "处理中"];
+  if (status === "running") return ["↻", "运行中"];
+  if (status === "succeeded") return ["✓", "进程正常退出"];
+  if (status === "failed") return ["×", Number.isInteger(exitCode) ? `失败，退出码 ${exitCode}` : "失败"];
+  return ["?", "宿主未提供确定的退出状态"];
+}
+
+function textElement(tag, className, value) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.textContent = value ?? "";
+  return node;
+}
+
+function renderRecord(record) {
+  const article = document.createElement("article");
+  article.className = `record-card${expanded.has(record.id) ? " expanded" : ""}`;
+  article.setAttribute("role", "listitem");
+  article.dataset.recordId = record.id;
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "record-main";
+  button.setAttribute("aria-expanded", String(expanded.has(record.id)));
+  const line = document.createElement("span");
+  line.className = "record-command-line";
+  const badge = textElement("span", `source-badge${record.source === "child" ? " child" : ""}`, record.source === "child" ? "子" : "主");
+  const command = textElement("span", "command-text", record.command || "（命令原文不可用）");
+  const [icon, label] = statusLabel(record.status, record.exitCode);
+  const status = textElement("span", `status-badge ${record.status}`, icon);
+  status.setAttribute("role", "img");
+  status.setAttribute("aria-label", label);
+  line.append(badge, command, status);
+  const summary = textElement("span", "record-summary", record.explanation?.summary ?? "解释暂不可用。");
+  article.title = summary.textContent;
+  button.append(line, summary);
+  button.addEventListener("click", () => {
+    if (expanded.has(record.id)) expanded.delete(record.id);
+    else expanded.add(record.id);
+    renderList(false);
+  });
+  article.append(button);
+
+  const started = new Date(record.startedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const metaParts = [record.source === "child" ? "可靠关联的子 Agent" : "当前聊天", started, label];
+  const observedDurationMs = Number.isFinite(record.durationMs)
+    ? record.durationMs
+    : Number.isFinite(record.endedAt) ? Math.max(0, record.endedAt - record.startedAt) : null;
+  if (Number.isFinite(observedDurationMs)) {
+    metaParts.push(`${Number.isFinite(record.durationMs) ? "耗时" : "观察耗时"} ${Math.max(0, observedDurationMs / 1000).toFixed(1)} 秒`);
+  }
+  article.append(textElement("div", "record-meta", metaParts.join(" · ")));
+
+  if (expanded.has(record.id)) {
+    const detail = document.createElement("div");
+    detail.className = "record-details";
+    const commandHeader = document.createElement("div");
+    commandHeader.className = "detail-topline";
+    commandHeader.append(textElement("p", "detail-heading", record.commandTruncated ? "已保存的命令片段" : "命令原文"));
+    const copy = textElement("button", "copy-button", "复制");
+    copy.type = "button";
+    copy.addEventListener("click", async (event) => {
+      event.stopPropagation();
+      try {
+        await hana.clipboard.writeText({ text: record.command ?? "" });
+        showNotice("命令已复制到剪贴板。");
+      } catch (error) { showNotice(error.message || "复制失败。", true); }
+    });
+    commandHeader.append(copy);
+    detail.append(commandHeader, textElement("pre", "command-full", record.command ?? ""));
+
+    const detailList = document.createElement("ul");
+    detailList.className = "detail-list";
+    const lines = [...(record.explanation?.details ?? [])];
+    if (record.workdir) lines.push(`工作目录：${record.workdir}`);
+    if (record.commandTruncated) lines.push("命令原文超过本地保存上限，已截断。可展开的内容不包含被丢弃部分。");
+    for (const line of lines) detailList.append(textElement("li", "", line));
+    if (lines.length) detail.append(detailList);
+
+    if (record.errorMessage) detail.append(textElement("p", "detail-list", record.errorMessage));
+    if (record.output || record.outputTruncated || record.hostOutputTruncated) {
+      const outputDetails = document.createElement("details");
+      outputDetails.className = "output-details";
+      outputDetails.open = outputExpanded.has(record.id);
+      outputDetails.addEventListener("toggle", () => {
+        if (outputDetails.open) outputExpanded.add(record.id);
+        else outputExpanded.delete(record.id);
+      });
+      const outputLabel = `执行输出${record.outputTruncated || record.hostOutputTruncated ? "（不完整）" : ""}`;
+      outputDetails.append(textElement("summary", "", outputLabel));
+      const outputText = record.output || "宿主已标记输出不完整，但未提供可显示文本。";
+      outputDetails.append(textElement("pre", "output-full", outputText));
+      detail.append(outputDetails);
+    }
+    article.append(detail);
+  }
+  return article;
+}
+
+function renderList(shouldFollow = pinnedToBottom) {
+  const previousTop = list.scrollTop;
+  const focusedRecord = document.activeElement?.closest?.("[data-record-id]")?.dataset.recordId ?? null;
+  const focusTarget = [".record-main", ".copy-button", ".output-details summary"].find((selector) => document.activeElement?.matches(selector));
+  list.replaceChildren();
+  const values = [...records.values()].sort((a, b) => a.startedAt - b.startedAt || a.sequence - b.sequence);
+  emptyState.hidden = values.length > 0;
+  if (!values.length) list.append(emptyState);
+  else for (const record of values) list.append(renderRecord(record));
+  if (shouldFollow) list.scrollTop = list.scrollHeight;
+  else list.scrollTop = previousTop;
+  if (focusedRecord && focusTarget) {
+    const row = [...list.querySelectorAll("[data-record-id]")].find((item) => item.dataset.recordId === focusedRecord);
+    row?.querySelector(focusTarget)?.focus({ preventScroll: true });
+  }
+  updateScrollButton();
+}
+
+function updateScrollButton() {
+  const atBottom = isAtBottom();
+  pinnedToBottom = atBottom;
+  scrollButton.hidden = atBottom;
+}
+
+function applySnapshot(snapshot, full) {
+  if (snapshot.session?.sessionId !== activeSession?.sessionId) return;
+  let changed = false;
+  if (full || snapshot.cleared) {
+    const incoming = new Map((snapshot.records ?? []).map((record) => [record.id, record]));
+    if (incoming.size !== records.size || [...incoming].some(([id, record]) => JSON.stringify(records.get(id)) !== JSON.stringify(record))) changed = true;
+    records.clear();
+    for (const [id, record] of incoming) records.set(id, record);
+  }
+  if (Number.isFinite(snapshot.recordFloorSequence)) {
+    for (const [id, record] of records) {
+      if (record.sequence < snapshot.recordFloorSequence || record.startedAt < Date.now() - snapshot.retentionDays * 24 * 60 * 60 * 1000) {
+        records.delete(id);
+        changed = true;
+      }
+    }
+  }
+  if (!full && !snapshot.cleared) {
+    for (const record of snapshot.records ?? []) {
+      const existing = records.get(record.id);
+      if (JSON.stringify(existing) !== JSON.stringify(record)) {
+        records.set(record.id, record);
+        changed = true;
+      }
+    }
+  }
+  revision = Number.isFinite(snapshot.revision) ? snapshot.revision : revision;
+  const notices = [snapshot.ruleError, snapshot.permissionNotice, snapshot.trackingNotice, snapshot.persistenceWarning].filter(Boolean);
+  byId("rule-upgrade").hidden = !snapshot.defaultRulesUpdateAvailable;
+  showNotice(notices.join(" · "), Boolean(snapshot.ruleError || snapshot.persistenceWarning), notice);
+  if (changed) renderList();
+}
+
+async function loadSnapshot(full = false) {
+  if (stopped) return;
+  const after = full ? "" : `?after=${revision}`;
+  const snapshot = await api(`/snapshot${after}`);
+  applySnapshot(snapshot, full || revision === 0);
+}
+
+async function chooseSession(session) {
+  const sessionId = session?.sessionId ?? null;
+  if (sessionId === activeSession?.sessionId && (session?.sessionPath ?? null) === (activeSession?.sessionPath ?? null)) return;
+  activeSession = session ? { ...session } : null;
+  revision = 0;
+  records.clear();
+  expanded.clear();
+  outputExpanded.clear();
+  emptyState.textContent = session ? "当前聊天还没有可显示的终端命令" : "尚未选择聊天";
+  showNotice("");
+  renderList(false);
+  try {
+    await api("/bind", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionId, sessionPath: session?.sessionPath ?? null }),
+    });
+    await loadSnapshot(true);
+  } catch (error) {
+    showNotice(error.message || "无法绑定当前聊天。", true);
+  }
+}
+
+async function startSessionTracking() {
+  activeListener = hana.sessions.onActiveChanged(
+    ({ current }) => { void chooseSession(current).catch((error) => showNotice(error.message, true)); },
+    (error) => showNotice(error?.message || "当前聊天订阅已停止。请重新打开卡片。", true),
+  );
+  try {
+    await chooseSession(await hana.sessions.getActive());
+  } catch (error) {
+    emptyState.textContent = "无法读取当前聊天";
+    showNotice(error.message || "请授予会话读取权限后重试。", true);
+  }
+}
+
+async function openRules() {
+  try {
+    const { path } = await api("/rules-file");
+    const result = await hana.resources.open({ resource: { kind: "local-file", path }, mode: "preview" });
+    if (!result.opened) throw new Error("宿主未打开规则文件。");
+    showNotice("已请求打开规则文件。");
+    return true;
+  } catch (error) { showNotice(error.message || "打开规则文件失败。", true); }
+}
+
+async function reloadRules() {
+  if (byId("reload-rules").disabled) return false;
+  byId("reload-rules").disabled = true;
+  try {
+    const result = await api("/rules/reload", { method: "POST" });
+    showNotice(`规则已重新加载（${result.count} 条）。`);
+    await loadSnapshot(true);
+    return true;
+  } catch (error) {
+    showNotice(error.message || "规则文件无效；上一份有效规则仍在使用。", true);
+    await loadSnapshot(true).catch(() => {});
+  } finally { byId("reload-rules").disabled = false; }
+}
+
+function confirmAction(message, label, run) {
+  const dialog = byId("confirm-action");
+  if (dialog.open) return false;
+  dialog.returnValue = "";
+  byId("confirm-message").textContent = message;
+  byId("confirm-submit").textContent = label;
+  dialog.showModal();
+  dialog.addEventListener("close", () => {
+    if (dialog.returnValue === "confirm") void run();
+  }, { once: true });
+  return true;
+}
+
+async function clearRecords() {
+  try {
+    await api("/clear", { method: "POST" });
+    records.clear();
+    revision = 0;
+    expanded.clear();
+    outputExpanded.clear();
+    renderList(false);
+    await loadSnapshot(true);
+    showNotice("本地命令记录已清空。");
+    return true;
+  } catch (error) { showNotice(error.message || "清空记录失败。", true); }
+}
+
+async function replaceDefaults() {
+  const button = byId("replace-defaults");
+  button.disabled = true;
+  try {
+    const { backup } = await api("/rules/replace-defaults", { method: "POST" });
+    await loadSnapshot(true);
+    showNotice(`默认规则已替换。备份文件：${backup}`);
+  } catch (error) {
+    showNotice(error.message || "替换默认规则失败。", true);
+    await loadSnapshot(true).catch(() => {});
+  } finally { button.disabled = false; }
+}
+
+byId("replace-defaults").addEventListener("click", () => confirmAction(
+  "用随包版本替换整个默认区？手动修改、删除和添加的默认条目会重置。自定义区及笔记会保留，同 ID 的自定义规则仍优先。",
+  "备份并替换",
+  replaceDefaults,
+));
+
+const actions = new Map([
+  ["open-rules", openRules],
+  ["reload-rules", reloadRules],
+  ["clear-records", () => confirmAction("清空命令透镜已保存的全部命令记录？规则文件会保留。", "清空记录", clearRecords)],
+]);
+for (const [id, run] of actions) byId(id).addEventListener("click", run);
+
+async function registerChrome() {
+  if (!hana.chrome?.set || !hana.chrome?.onAction) return;
+  try {
+    chromeListener = hana.chrome.onAction(async (event) => {
+      const run = event.kind === "action" && actions.get(event.actionId);
+      return { status: run && await run() ? "handled" : "rejected" };
+    });
+    await hana.chrome.set({
+      revision: 1,
+      actions: [...actions.keys()].map((id) => ({ id, label: byId(id).textContent, kind: "callback" })),
+    });
+    byId("fallback-actions").hidden = true;
+    if (pinnedToBottom) list.scrollTop = list.scrollHeight;
+  } catch {
+    chromeListener?.();
+    chromeListener = null;
+  }
+}
+
+let drag = null;
+let dragged = false;
+scrollButton.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || drag) return;
+  dragged = false;
+  const inset = parseFloat(getComputedStyle(scrollButton).getPropertyValue("--scroll-inset"));
+  drag = {
+    id: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    left: scrollButton.offsetLeft - inset,
+    top: scrollButton.offsetTop - inset,
+    inset,
+  };
+  scrollButton.setPointerCapture(event.pointerId);
+});
+scrollButton.addEventListener("pointermove", (event) => {
+  if (drag?.id !== event.pointerId) return;
+  const dx = event.clientX - drag.x;
+  const dy = event.clientY - drag.y;
+  if (!dragged && Math.hypot(dx, dy) < 5) return;
+  dragged = true;
+  scrollButton.classList.add("dragging");
+  const { clientWidth, clientHeight } = scrollButton.parentElement;
+  const width = clientWidth - scrollButton.offsetWidth - 2 * drag.inset;
+  const height = clientHeight - scrollButton.offsetHeight - 2 * drag.inset;
+  const fraction = (offset, space) => space > 0 ? Math.min(1, Math.max(0, offset / space)) : 0;
+  scrollButton.style.setProperty("--scroll-x", fraction(drag.left + dx, width));
+  scrollButton.style.setProperty("--scroll-y", fraction(drag.top + dy, height));
+});
+scrollButton.addEventListener("lostpointercapture", () => {
+  drag = null;
+  scrollButton.classList.remove("dragging");
+});
+scrollButton.addEventListener("click", (event) => {
+  if (event.detail > 0 && dragged) return;
+  list.scrollTop = list.scrollHeight;
+  updateScrollButton();
+  list.focus({ preventScroll: true });
+});
+list.addEventListener("scroll", updateScrollButton, { passive: true });
+const stopTheme = followTheme();
+window.addEventListener("beforeunload", () => {
+  stopped = true;
+  if (pollTimer) clearInterval(pollTimer);
+  clearTimeout(feedbackTimer);
+  activeListener?.();
+  chromeListener?.();
+  stopTheme();
+});
+
+hana.ready();
+void registerChrome();
+void startSessionTracking().then(() => {
+  pollTimer = setInterval(() => { void loadSnapshot(false).catch((error) => showNotice(error.message, true)); }, 1800);
+});

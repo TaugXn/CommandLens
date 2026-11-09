@@ -1,0 +1,21 @@
+# Private planning and local working notes
+/START_HERE.md
+/ARCHITECTURE.md
+/RESEARCH.md
+/AGENTS.md
+
+# Local dependencies, test environments, and packaged output
+node_modules/
+/dist/
+/artifacts/
+/.local/
+/.sdk/
+*.tgz
+*.zip
+*.hana-app
+
+# Local data and credentials
+.env
+.env.*
+*.log
+/data/

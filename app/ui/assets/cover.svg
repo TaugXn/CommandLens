@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200">
+  <rect width="320" height="200" rx="24" fill="#101f2c"/>
+  <path d="M40 58h38l22 21-22 21H40" fill="none" stroke="#93e8d3" stroke-linecap="round" stroke-linejoin="round" stroke-width="10"/>
+  <path d="M120 102h62" fill="none" stroke="#f2c879" stroke-linecap="round" stroke-width="10"/>
+  <circle cx="241" cy="79" r="30" fill="none" stroke="#93e8d3" stroke-width="8"/>
+  <path d="m263 101 26 26" stroke="#f2c879" stroke-linecap="round" stroke-width="9"/>
+  <text x="40" y="164" fill="#e8f0ec" font-family="Segoe UI, sans-serif" font-size="21" letter-spacing="2">COMMAND LENS</text>
+</svg>

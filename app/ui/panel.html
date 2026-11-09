@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>命令透镜</title>
+  <link rel="stylesheet" href="./assets/panel.css">
+  <link rel="stylesheet" href="./assets/app-ui.css">
+</head>
+<body>
+  <main class="app-shell" data-hana-app-ui>
+    <div id="fallback-actions" class="actions" role="group" aria-label="规则与记录操作">
+      <button id="open-rules" class="quiet-button" type="button">打开规则文件</button>
+      <button id="reload-rules" class="quiet-button" type="button">重新加载</button>
+      <button id="clear-records" class="quiet-button danger" type="button">清空记录</button>
+    </div>
+
+    <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+    <div id="feedback" class="notice" role="status" hidden></div>
+    <div id="rule-upgrade" class="notice" hidden>
+      <span>随包默认规则已有更新。</span>
+      <button id="replace-defaults" class="quiet-button" type="button">用新版替换默认规则</button>
+    </div>
+
+    <section class="records-section" aria-label="终端命令">
+      <div id="record-list" class="record-list" role="list" aria-label="命令记录列表" tabindex="0">
+        <div id="empty-state" class="empty-state">
+          正在连接当前聊天…
+        </div>
+      </div>
+      <button id="scroll-bottom" class="scroll-bottom" type="button" aria-label="回到底部" title="回到底部（可拖动）" hidden>
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+          <path d="m4 7 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </section>
+    <dialog id="confirm-action" aria-labelledby="confirm-message">
+      <p id="confirm-message"></p>
+      <form method="dialog">
+        <button class="quiet-button" value="cancel" autofocus>取消</button>
+        <button id="confirm-submit" class="quiet-button danger" value="confirm">确认</button>
+      </form>
+    </dialog>
+  </main>
+  <script type="module" src="./assets/panel.js"></script>
+</body>
+</html>

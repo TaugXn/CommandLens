@@ -1,0 +1,488 @@
+import { mkdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { defineApp } from "./sdk/app-contract/server-client.js";
+import { createHanaAdapter } from "./src/adapters/hana.mjs";
+import { canonicalShell, explainCommand, EXPLANATION_VERSION, mergeRules, parseRuleMarkdown } from "./src/core/explain.mjs";
+import { createRuleFiles } from "./src/core/rule-files.mjs";
+import {
+  createEmptyState,
+  MAX_COMMAND_LENGTH,
+  MAX_OUTPUT_LENGTH,
+  MAX_RECORDS,
+  mergeCommandEvent,
+  pruneRecords,
+  recordsForSession,
+  RECORD_RETENTION_MS,
+} from "./src/core/lifecycle.mjs";
+
+const EVENT_TYPES = ["tool_execution_start", "tool_execution_update", "tool_execution_end"];
+const MAX_BINDINGS = 30;
+const MAX_PENDING_EVENTS = 128;
+const PENDING_EVENT_TTL_MS = 15_000;
+
+function restoreState(saved) {
+  const state = createEmptyState();
+  if (!saved || saved.version !== 1 || typeof saved !== "object") return state;
+  state.records = Array.isArray(saved.records) ? saved.records.filter((record) => record && typeof record.id === "string" && typeof record.rootSessionId === "string") : [];
+  state.bindings = Array.isArray(saved.bindings)
+    ? saved.bindings.filter((binding) => typeof binding?.sessionId === "string" && typeof binding.sessionPath === "string").slice(-MAX_BINDINGS)
+    : [];
+  state.activeRootId = typeof saved.activeRootId === "string" ? saved.activeRootId : null;
+  state.blockedSessionIds = Array.isArray(saved.blockedSessionIds) ? saved.blockedSessionIds.filter((id) => typeof id === "string") : [];
+  state.permissionNotice = typeof saved.permissionNotice === "string" ? saved.permissionNotice : null;
+  state.customRules = Array.isArray(saved.customRules) ? saved.customRules : [];
+  state.effectiveRules = Array.isArray(saved.effectiveRules) ? saved.effectiveRules : null;
+  state.ruleError = typeof saved.ruleError === "string" ? saved.ruleError : null;
+  state.trackingNotice = typeof saved.trackingNotice === "string" ? saved.trackingNotice : null;
+  const maxSequence = state.records.reduce((maximum, record) => Math.max(maximum, Number(record.sequence) || 0), 0);
+  const maxRevision = state.records.reduce((maximum, record) => Math.max(maximum, Number(record.revision) || 0), 0);
+  state.nextSequence = Math.max(maxSequence + 1, Number(saved.nextSequence) || 1);
+  state.nextRevision = Math.max(maxRevision + 1, Number(saved.nextRevision) || 1);
+  state.clearRevision = Math.max(0, Number(saved.clearRevision) || 0);
+  for (const record of state.records) {
+    record.terminalTaskSettled = record.terminalTaskSettled === true;
+    record.terminalId ??= record.processId ?? null;
+    record.revision ??= state.nextRevision++;
+  }
+  state.records = pruneRecords(state.records);
+  return state;
+}
+
+function safeErrorText(error) {
+  if (!error) return "未知错误";
+  const message = typeof error.message === "string" ? error.message : String(error);
+  return message.replace(/[\r\n\t]+/g, " ").slice(0, 300);
+}
+
+function deferredEvent(event, sessionPath, createdAt = Date.now()) {
+  if (!event || event.toolName !== "exec_command" || !["tool_execution_start", "tool_execution_end"].includes(event.type)) return null;
+  const copy = { type: event.type, toolName: event.toolName, toolCallId: event.toolCallId, isError: event.isError === true };
+  if (event.type === "tool_execution_start") {
+    const args = event.args && typeof event.args === "object" ? event.args : {};
+    copy.args = {
+      cmd: typeof args.cmd === "string" ? args.cmd.slice(0, MAX_COMMAND_LENGTH + 1) : typeof args.command === "string" ? args.command.slice(0, MAX_COMMAND_LENGTH + 1) : "",
+      shell: typeof args.shell === "string" ? args.shell.slice(0, 80) : null,
+      workdir: typeof args.workdir === "string" ? args.workdir.slice(0, 1024) : null,
+    };
+  } else {
+    const details = event.result?.details && typeof event.result.details === "object" ? event.result.details : {};
+    const exec = details.execCommand && typeof details.execCommand === "object" ? details.execCommand : {};
+    const task = details.backgroundTask && typeof details.backgroundTask === "object" ? details.backgroundTask : {};
+    const selectedExec = {};
+    for (const key of ["processId", "shell", "shellFamily", "shellRequested", "workdir", "exitCode", "durationMs", "truncated", "stdout", "stderr", "output"]) {
+      if (exec[key] !== undefined) selectedExec[key] = typeof exec[key] === "string" ? exec[key].slice(0, MAX_OUTPUT_LENGTH + 1) : exec[key];
+    }
+    copy.result = {
+      details: {
+        execCommand: selectedExec,
+        backgroundTask: { taskId: task.taskId, processId: task.processId },
+        output: typeof details.output === "string" ? details.output.slice(0, MAX_OUTPUT_LENGTH + 1) : undefined,
+        outputPreviewTruncated: details.outputPreviewTruncated === true,
+        truncation: details.truncation ? true : undefined,
+        exitCode: Number.isInteger(details.exitCode) ? details.exitCode : undefined,
+      },
+      content: Array.isArray(event.result?.content)
+        ? event.result.content.filter((item) => item?.type === "text" && typeof item.text === "string").slice(0, 1).map((item) => ({ type: "text", text: item.text.slice(0, MAX_OUTPUT_LENGTH + 1) }))
+        : undefined,
+    };
+  }
+  return { event: copy, sessionPath, createdAt, rootIdAtObservation: null };
+}
+
+export default defineApp(async (sdk) => {
+  const dataDir = sdk.dataDir;
+  const rulesDir = join(dataDir, "rules");
+  const storage = sdk.storage.global;
+  await mkdir(rulesDir, { recursive: true });
+
+  const builtInMarkdown = await readFile(new URL("./rules/builtin.md", import.meta.url), "utf8");
+  const builtInRules = parseRuleMarkdown(builtInMarkdown, "built-in");
+  const ruleFiles = createRuleFiles(rulesDir, builtInRules);
+  const state = restoreState(await storage.get("commandlens.state.v1", null));
+  let activeRules = state.effectiveRules ?? mergeRules(builtInRules, state.customRules);
+  let defaultRulesUpdateAvailable = false;
+  const explain = (command, shell) => explainCommand(command, shell, activeRules);
+
+  const adapter = createHanaAdapter();
+  const pendingEvents = [];
+  let identityByPath = new Map();
+  let identityById = new Map();
+  let eventQueue = Promise.resolve();
+  let persistQueue = Promise.resolve();
+  let persistenceWarning = null;
+  let taskAssociationEnabled = true;
+  let nextTaskRefreshAt = 0;
+  let nextCapabilityRefreshAt = 0;
+
+  function schedulePersist() {
+    const snapshot = JSON.parse(JSON.stringify(state));
+    persistQueue = persistQueue.then(async () => {
+      await storage.set("commandlens.state.v1", snapshot);
+      persistenceWarning = null;
+    });
+    persistQueue = persistQueue.catch(async (error) => {
+      persistenceWarning = safeErrorText(error);
+      try { await sdk.logger.error("命令透镜本地保存失败。", persistenceWarning); } catch { /* no sensitive command data is logged */ }
+    });
+    return persistQueue;
+  }
+
+  async function loadRules(replace = false) {
+    try {
+      const result = await ruleFiles.load(replace);
+      activeRules = state.effectiveRules = result.rules;
+      defaultRulesUpdateAvailable = result.updateAvailable;
+      state.ruleError = null;
+      for (const record of state.records) {
+        if (record.ruleVersion >= EXPLANATION_VERSION || record.commandTruncated || !record.command
+          || ["", "auto", "unknown"].includes(canonicalShell(record.shell))) continue;
+        record.explanation = explain(record.command, record.shell);
+        record.ruleVersion = EXPLANATION_VERSION;
+        record.revision = state.nextRevision++;
+      }
+      await schedulePersist();
+      return { ok: true, count: result.rules.length, backup: result.backup };
+    } catch (error) {
+      state.ruleError = safeErrorText(error);
+      await schedulePersist();
+      return { ok: false, error: state.ruleError };
+    }
+  }
+
+  await loadRules();
+  let ruleQueue = Promise.resolve();
+  async function updateRules(context, replace = false) {
+    const pending = ruleQueue.then(() => loadRules(replace));
+    ruleQueue = pending.catch(() => {});
+    const result = await pending;
+    return context.json(result, result.ok ? 200 : 422);
+  }
+
+  function updateIdentityMaps(tasks = []) {
+    identityByPath = new Map();
+    identityById = new Map();
+    for (const binding of state.bindings) {
+      if (state.blockedSessionIds.includes(binding.sessionId)) continue;
+      const identity = { rootSessionId: binding.sessionId, sessionId: binding.sessionId, source: "main", sessionPath: binding.sessionPath };
+      identityByPath.set(binding.sessionPath, identity);
+      identityById.set(binding.sessionId, identity);
+    }
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const task of tasks) {
+        if (task?.type !== "subagent" || typeof task.parentSessionId !== "string") continue;
+        const parent = identityById.get(task.parentSessionId);
+        const metadata = task.metadata && typeof task.metadata === "object" ? task.metadata : {};
+        const childSessionId = metadata.sessionId;
+        const childSessionPath = metadata.sessionPath;
+        if (!parent || typeof childSessionId !== "string" || !childSessionId || typeof childSessionPath !== "string" || !childSessionPath) continue;
+        if (typeof task.parentSessionPath === "string" && task.parentSessionPath && task.parentSessionPath !== parent.sessionPath) continue;
+        if (identityById.has(childSessionId) || identityByPath.has(childSessionPath)) continue;
+        const identity = { rootSessionId: parent.rootSessionId, sessionId: childSessionId, source: "child", sessionPath: childSessionPath };
+        identityByPath.set(childSessionPath, identity);
+        identityById.set(childSessionId, identity);
+        changed = true;
+      }
+    }
+  }
+
+  function pendingIsExpired(item, now = Date.now()) {
+    return now - item.createdAt > PENDING_EVENT_TTL_MS;
+  }
+
+  function pruneBindings() {
+    const inFlightRoots = new Set(state.records.filter((record) => ["pending", "running", "unknown"].includes(record.status)).map((record) => record.rootSessionId));
+    state.bindings = state.bindings.filter((binding) => binding.sessionId === state.activeRootId || inFlightRoots.has(binding.sessionId));
+    const keep = new Set(state.bindings.map((binding) => binding.sessionId));
+    for (const [path, identity] of identityByPath) if (!keep.has(identity.rootSessionId)) identityByPath.delete(path);
+    for (const [sessionId, identity] of identityById) if (!keep.has(identity.rootSessionId)) identityById.delete(sessionId);
+  }
+
+  async function applyNormalized(event) {
+    if (!event) return false;
+    const id = `${event.sessionId}\u0000${event.commandId}`;
+    const beforeRecord = state.records.find((record) => record.id === id);
+    const before = beforeRecord ? JSON.stringify(beforeRecord) : null;
+    mergeCommandEvent(state, event);
+    const afterRecord = state.records.find((record) => record.id === id);
+    const after = afterRecord ? JSON.stringify(afterRecord) : null;
+    if (before !== after) {
+      state.records = pruneRecords(state.records);
+      const updatedRecord = state.records.find((record) => record.id === id);
+      if (updatedRecord) updatedRecord.revision = state.nextRevision++;
+      pruneBindings();
+      await schedulePersist();
+      return true;
+    }
+    return false;
+  }
+
+  async function handleEvent(event, sessionPath, allowBuffer = true, rootIdAtObservation = state.activeRootId) {
+    if (typeof sessionPath !== "string" || !sessionPath) return;
+    if (rootIdAtObservation && state.blockedSessionIds.includes(rootIdAtObservation)) return;
+    const identity = identityByPath.get(sessionPath);
+    const eventName = typeof event?.toolName === "string" ? event.toolName : "";
+    const eventCallId = typeof event?.toolCallId === "string" ? event.toolCallId : "";
+    if (!identity) {
+      if (allowBuffer && rootIdAtObservation) {
+        const deferred = deferredEvent(event, sessionPath);
+        if (deferred) {
+          deferred.rootIdAtObservation = rootIdAtObservation;
+          pendingEvents.push(deferred);
+          if (pendingEvents.length > MAX_PENDING_EVENTS) pendingEvents.splice(0, pendingEvents.length - MAX_PENDING_EVENTS);
+        }
+      }
+      return;
+    }
+    if (state.blockedSessionIds.includes(identity.rootSessionId)) return;
+    if (eventName === "exec_command" && event.type === "tool_execution_start"
+      && (!rootIdAtObservation || identity.rootSessionId !== rootIdAtObservation)) return;
+    if (eventName === "exec_command" && event.type === "tool_execution_end" && eventCallId
+      && !state.records.some((record) => record.sessionId === identity.sessionId && record.commandId === eventCallId)) {
+      if (allowBuffer && rootIdAtObservation) {
+        const deferred = deferredEvent(event, sessionPath);
+        if (deferred) {
+          deferred.rootIdAtObservation = rootIdAtObservation;
+          pendingEvents.push(deferred);
+          if (pendingEvents.length > MAX_PENDING_EVENTS) pendingEvents.splice(0, pendingEvents.length - MAX_PENDING_EVENTS);
+        }
+      }
+      return;
+    }
+    const normalized = adapter(event, sessionPath, identity, state.records, explain);
+    if (normalized) await applyNormalized(normalized);
+    if (eventName === "exec_command" && event.type === "tool_execution_start") await replayPendingEvents();
+  }
+
+  async function replayPendingEvents() {
+    const now = Date.now();
+    const pending = pendingEvents.splice(0, pendingEvents.length);
+    for (const item of pending) {
+      if (pendingIsExpired(item, now)) continue;
+      const identity = identityByPath.get(item.sessionPath);
+      if (!identity || identity.rootSessionId !== item.rootIdAtObservation) { pendingEvents.push(item); continue; }
+      const event = item.event;
+      if (event.type === "tool_execution_end" && event.toolName === "exec_command"
+        && !state.records.some((record) => record.sessionId === identity.sessionId && record.commandId === event.toolCallId)) {
+        pendingEvents.push(item);
+        continue;
+      }
+      await handleEvent(event, item.sessionPath, false, item.rootIdAtObservation);
+    }
+  }
+
+  async function hasSessionReadGrant(sessionId) {
+    const result = await sdk.capabilities.get({ sessionId });
+    const grant = result?.capabilities?.find((item) => item?.capability === "app/sessions.read");
+    return grant?.status === "always" || grant?.status === "session";
+  }
+
+  async function refreshSessionCapabilities(force = false) {
+    if (!state.bindings.length || (!force && Date.now() < nextCapabilityRefreshAt)) return false;
+    nextCapabilityRefreshAt = Date.now() + 15_000;
+    let changed = false;
+    for (const binding of state.bindings) {
+      let allowed = false;
+      try { allowed = await hasSessionReadGrant(binding.sessionId); } catch { /* revoked or unreadable grants fail closed */ }
+      const blocked = state.blockedSessionIds.includes(binding.sessionId);
+      if (allowed === blocked) {
+        if (allowed) state.blockedSessionIds = state.blockedSessionIds.filter((id) => id !== binding.sessionId);
+        else state.blockedSessionIds.push(binding.sessionId);
+        if (!allowed) {
+          pendingEvents.splice(0, pendingEvents.length, ...pendingEvents.filter((item) => item.rootIdAtObservation !== binding.sessionId));
+        }
+        changed = true;
+      }
+    }
+    const activeBlocked = state.activeRootId && state.blockedSessionIds.includes(state.activeRootId);
+    const nextNotice = activeBlocked ? "聊天读取权限已撤销或未授予；命令采集已暂停。重新授予权限后请重新选择聊天。" : null;
+    if (state.permissionNotice !== nextNotice) { state.permissionNotice = nextNotice; changed = true; }
+    if (changed) {
+      updateIdentityMaps([]);
+      nextTaskRefreshAt = 0;
+      await schedulePersist();
+    }
+    return changed;
+  }
+
+  async function refreshChildAssociations() {
+    const usableBindings = state.bindings.filter((binding) => !state.blockedSessionIds.includes(binding.sessionId));
+    if (!taskAssociationEnabled || !usableBindings.length || Date.now() < nextTaskRefreshAt) return;
+    try {
+      const tasks = await sdk.tasks.list({ scope: "all" });
+      updateIdentityMaps(tasks);
+      await settleTerminalTasks(tasks);
+      state.trackingNotice = null;
+      await replayPendingEvents();
+    } catch {
+      updateIdentityMaps([]);
+      nextTaskRefreshAt = Date.now() + 15_000;
+      state.trackingNotice = "宿主未提供跨任务关联权限；主聊天仍会记录，部分子 Agent 命令可能无法归属。";
+      await schedulePersist();
+    }
+  }
+
+  async function settleTerminalTasks(tasks) {
+    for (const task of tasks) {
+      if (task?.type !== "terminal-command" || typeof task.taskId !== "string") continue;
+      const metadata = task.metadata && typeof task.metadata === "object" ? task.metadata : {};
+      const terminalId = metadata.terminalId;
+      const sessionPath = typeof metadata.sessionPath === "string" ? metadata.sessionPath : task.parentSessionPath;
+      const result = task.result && typeof task.result === "object" ? task.result : null;
+      if ((typeof terminalId !== "string" && typeof terminalId !== "number") || typeof sessionPath !== "string" || !result
+        || !Object.hasOwn(result, "exitCode") || (result.exitCode !== null && !Number.isInteger(result.exitCode))) continue;
+      const identity = identityByPath.get(sessionPath);
+      if (!identity || state.blockedSessionIds.includes(identity.rootSessionId)) continue;
+      const record = state.records.find((item) => item.sessionId === identity.sessionId
+        && item.taskId === task.taskId
+        && item.terminalId === String(terminalId)
+        && item.terminalTaskSettled !== true);
+      if (!record) continue;
+      const outputTail = typeof result.outputTail === "string" ? result.outputTail.slice(-MAX_OUTPUT_LENGTH - 1) : "";
+      await applyNormalized({
+        schemaVersion: 1,
+        type: "command.exited",
+        sessionId: record.sessionId,
+        rootSessionId: record.rootSessionId,
+        source: record.source,
+        commandId: record.commandId,
+        processId: record.processId,
+        taskId: record.taskId,
+        startedAt: record.startedAt,
+        exitCode: result.exitCode,
+        endedAt: Date.now(),
+        output: outputTail,
+        outputMode: "snapshot",
+        hostOutputTruncated: Boolean(outputTail),
+        terminalTaskSettled: true,
+      });
+    }
+  }
+
+  await refreshSessionCapabilities(true);
+  const allowedBindings = state.bindings.filter((binding) => !state.blockedSessionIds.includes(binding.sessionId));
+  const initialTasks = allowedBindings.length ? await sdk.tasks.list({ scope: "all" }).catch(() => null) : [];
+  if (initialTasks) updateIdentityMaps(initialTasks);
+  else {
+    updateIdentityMaps([]);
+    if (state.bindings.length) {
+      state.trackingNotice = "宿主未提供跨任务关联权限；主聊天仍会记录，部分子 Agent 命令可能无法归属。";
+      nextTaskRefreshAt = Date.now() + 15_000;
+    }
+  }
+
+  const subscribeReceipt = await sdk.bus.subscribe((event, sessionPath) => {
+    const rootIdAtObservation = state.activeRootId;
+    eventQueue = eventQueue.then(() => handleEvent(event, sessionPath, true, rootIdAtObservation)).catch(async (error) => {
+      try { await sdk.logger.error("命令透镜无法处理一条宿主事件。", safeErrorText(error)); } catch { /* event contents stay local */ }
+    });
+  }, { types: EVENT_TYPES });
+
+  const taskRefreshTimer = setInterval(() => {
+    eventQueue = eventQueue.then(async () => {
+      const beforeCount = state.records.length;
+      const beforeBindingCount = state.bindings.length;
+      state.records = pruneRecords(state.records);
+      pendingEvents.splice(0, pendingEvents.length, ...pendingEvents.filter((item) => !pendingIsExpired(item)));
+      pruneBindings();
+      if (state.records.length !== beforeCount || state.bindings.length !== beforeBindingCount) await schedulePersist();
+      await refreshSessionCapabilities();
+      await refreshChildAssociations();
+    }).catch(async (error) => {
+      try { await sdk.logger.warn("命令透镜子 Agent 关联刷新失败。", safeErrorText(error)); } catch { /* task fields stay local */ }
+    });
+  }, 5000);
+  taskRefreshTimer.unref?.();
+
+  await sdk.routes.register((app) => {
+    app.get("/snapshot", (context) => {
+      const rootId = state.activeRootId;
+      const active = state.bindings.find((binding) => binding.sessionId === rootId) ?? null;
+      const afterValue = context.req.query("after");
+      const parsedAfter = afterValue === undefined ? null : Number(afterValue);
+      const incremental = Number.isSafeInteger(parsedAfter) && parsedAfter >= 0;
+      const sessionRecords = active ? recordsForSession(state, active.sessionId) : [];
+      const visibleRecords = incremental ? sessionRecords.filter((record) => (record.revision ?? 0) > parsedAfter) : sessionRecords;
+      return context.json({
+        session: active ? { sessionId: active.sessionId, title: active.title, agentId: active.agentId } : null,
+        records: visibleRecords,
+        revision: state.nextRevision - 1,
+        clearRevision: state.clearRevision,
+        cleared: incremental && parsedAfter < state.clearRevision,
+        recordFloorSequence: sessionRecords.length ? sessionRecords[0].sequence : state.nextSequence,
+        retentionDays: Math.ceil(RECORD_RETENTION_MS / (24 * 60 * 60 * 1000)),
+        recordLimit: MAX_RECORDS,
+        commandLimit: MAX_COMMAND_LENGTH,
+        outputLimit: MAX_OUTPUT_LENGTH,
+        ruleError: state.ruleError,
+        defaultRulesUpdateAvailable,
+        permissionNotice: state.permissionNotice,
+        trackingNotice: state.trackingNotice,
+        persistenceWarning,
+      });
+    });
+
+    app.post("/bind", async (context) => {
+      let body;
+      try { body = await context.req.json(); } catch { return context.json({ error: "会话选择数据无效。" }, 400); }
+      if (body?.sessionId === null) {
+        if (body?.sessionPath === null) {
+          state.activeRootId = null;
+          state.permissionNotice = null;
+          pruneBindings();
+          await schedulePersist();
+          return context.json({ ok: true, session: null });
+        }
+        return context.json({ error: "会话选择数据无效。" }, 400);
+      }
+      if (typeof body?.sessionId !== "string" || !body.sessionId) return context.json({ error: "会话选择数据无效。" }, 400);
+      let session;
+      try {
+        const result = await sdk.bus.request("session:get", { sessionId: body.sessionId, scope: "all" });
+        session = result?.session;
+      } catch {
+        return context.json({ error: "无法通过宿主验证当前聊天。请检查会话读取权限后重试。" }, 403);
+      }
+      if (!session || session.sessionId !== body.sessionId || typeof session.path !== "string" || !session.path) {
+        return context.json({ error: "宿主没有返回可绑定的当前聊天。" }, 404);
+      }
+      let sessionReadGranted = false;
+      try { sessionReadGranted = await hasSessionReadGrant(session.sessionId); } catch { /* fail closed */ }
+      if (!sessionReadGranted) return context.json({ error: "尚未授予聊天读取权限；命令采集已暂停。" }, 403);
+      state.blockedSessionIds = state.blockedSessionIds.filter((id) => id !== session.sessionId);
+      state.permissionNotice = null;
+      const binding = {
+        sessionId: session.sessionId.slice(0, 256),
+        sessionPath: session.path.slice(0, 2048),
+        title: typeof session.title === "string" ? session.title.slice(0, 240) : "当前聊天",
+        agentId: typeof session.agentId === "string" ? session.agentId.slice(0, 128) : null,
+        lastBoundAt: Date.now(),
+      };
+      const inFlightRoots = new Set(state.records.filter((record) => ["pending", "running", "unknown"].includes(record.status)).map((record) => record.rootSessionId));
+      state.bindings = [...state.bindings.filter((item) => item.sessionId === binding.sessionId || inFlightRoots.has(item.sessionId)), binding].slice(-MAX_BINDINGS);
+      state.activeRootId = binding.sessionId;
+      updateIdentityMaps([]);
+      await schedulePersist();
+      await refreshChildAssociations();
+      return context.json({ ok: true, session: { sessionId: binding.sessionId, title: binding.title } });
+    });
+
+    app.post("/clear", async (context) => {
+      state.records = [];
+      state.nextSequence = 1;
+      state.clearRevision = state.nextRevision++;
+      pendingEvents.length = 0;
+      state.bindings = state.bindings.filter((binding) => binding.sessionId === state.activeRootId);
+      updateIdentityMaps([]);
+      await schedulePersist();
+      return context.json({ ok: true });
+    });
+
+    app.get("/rules-file", (context) => context.json({ path: ruleFiles.path }));
+    app.post("/rules/reload", (context) => updateRules(context));
+    app.post("/rules/replace-defaults", (context) => updateRules(context, true));
+  });
+
+  try { await sdk.logger.info("命令透镜已启动。"); } catch { /* logging is optional */ }
+});
