@@ -1,11 +1,13 @@
 {
   "name": "command-lens",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "test": "node --test",
     "build": "node scripts/build.mjs",
-    "package": "node scripts/package.mjs"
+    "package": "node scripts/package.mjs",
+    "package:windows": "node scripts/package-windows.mjs"
   }
 }

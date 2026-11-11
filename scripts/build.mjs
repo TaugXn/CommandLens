@@ -78,6 +78,8 @@ if (result.status !== 0) throw new Error(`Hana App Creator 失败（退出码 ${
 await cp(scaffoldApp, output, { recursive: true, force: true });
 await cp(path.join(root, "app"), output, { recursive: true, force: true });
 await cp(path.join(root, "README.md"), path.join(output, "README.md"), { force: true });
+await cp(path.join(root, "LICENSE"), path.join(output, "LICENSE"));
+await cp(path.join(root, "licenses", "HANA-SDK-APACHE-2.0.txt"), path.join(output, "sdk", "LICENSE-APACHE-2.0.txt"));
 await rm(scaffoldRoot, { recursive: true, force: true });
 const entries = await readdir(output);
 if (!entries.includes("sdk") || !entries.includes("index.js") || !entries.includes("manifest.json")) {

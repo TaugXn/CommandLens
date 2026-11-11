@@ -1,6 +1,73 @@
-# 命令透镜
+# CommandLens 命令透镜
 
-命令透镜是面向 HanaAgent 1.3.6-beta 的本地 App 卡片，用于查看当前聊天中执行的终端命令、解释常见 PowerShell 用法，并显示宿主提供的执行状态与有限输出片段。
+**看懂 AI Agent 执行的每一条命令。**
+
+CommandLens 在 Windows 上显示当前会话的命令和执行状态。PowerShell 使用可编辑的本地词典生成中文解释，Bash 等 Shell 显示原文。采集和解释在本地完成。
+
+| 宿主 | 显示位置 | 0.3.0 安装入口 |
+| --- | --- | --- |
+| HanaAgent | 当前聊天的命令透镜卡片 | `app-command-lens-0.3.0.zip` |
+| Claude Code | 终端底部状态栏，桌面端可试用内置浏览器面板 | `command-lens-windows-0.3.0.zip` |
+| Codex | 目标聊天内置浏览器里的命令列表 | `command-lens-windows-0.3.0.zip` |
+| DeepSeek Harness（DSH） | 当前会话右侧栏的命令透镜标签页 | `command-lens-windows-0.3.0.zip` |
+
+安装包在 [GitHub Releases](https://github.com/TaugXn/CommandLens/releases) 下载。Windows 通用包需要 Node.js 24 或更新版本。将 ZIP 解压到固定目录，然后在解压后的包目录打开 PowerShell 执行下列命令。
+
+## 安装 HanaAgent
+
+在 HanaAgent 的 App Manager 中选择本地导入，选中 `app-command-lens-0.3.0.zip`。在宿主中审阅权限，随后从卡片中心打开「命令透镜」。此包基于 HanaAgent 1.3.6-beta 的 SDK 构建。
+
+## 安装 Claude Code
+
+```powershell
+node integrations/install.mjs install claude
+```
+
+重新打开 Claude Code，终端底部状态栏会显示当前会话的命令。已有自定义状态栏会先运行，命令记录接在其下。终端版已用 Windows CLI 2.1.220 验证。
+
+桌面端本地 Code 会话可试用浏览器面板。安装同一组 Hook 后，运行 `node integrations/panel.mjs claude '会话ID'`，把参数换成目标会话的 ID，再用桌面端的 Browser 面板打开脚本输出的本地地址。桌面 Hook 与面板联动尚未实机验收。
+
+卸载用 `node integrations/install.mjs uninstall claude`，会恢复安装前的自定义状态栏。
+
+## 安装 Codex
+
+```powershell
+node integrations/install.mjs install codex
+```
+
+1. 在 Codex 的「设置 → Hooks」或输入框的「Review hooks」里审阅并信任 CommandLens 的两个 Hook。
+2. 运行 `node integrations/panel.mjs codex '会话ID'`，把参数换成目标聊天的 ID。也可以在目标聊天里让 Codex 运行 `node '解压目录/integrations/panel.mjs' codex $env:CODEX_THREAD_ID`，其中「解压目录」换成实际路径。
+3. 在目标聊天的内置浏览器打开脚本输出的本地地址。切换聊天后，用新会话 ID 启动面板。面板在脚本运行期间可用。
+
+卸载用 `node integrations/install.mjs uninstall codex`。
+
+## 安装 DeepSeek Harness（DSH）
+
+先完全退出 DSH 桌面端，再在 Windows 通用包的解压目录运行：
+
+```powershell
+dsh plugin --profile desktop add --prefer-offline "file:$((Resolve-Path 'integrations/dsh').Path.Replace('\', '/'))"
+```
+
+重新打开 DSH，进入会话，在右侧栏的标签列表选择「命令透镜」。如果用的是 `dsh web`，将命令里的 `desktop` 改为 `web`。桌面版已在 DSH 0.2.1-rc.5 安装，侧栏的命令状态仍待桌面实机验证。卸载用 `dsh plugin --profile desktop remove command-lens-dsh`。
+
+**DSH 的 ops 兼容限制：**目前只记录 DSH 内置的 `bash` 和 `pwsh` 工具。`dsh-ops` 提供的 `ops_bash`、`ops_run_background` 等工具暂不兼容，使用它们执行的命令不会出现在命令透镜里。需要记录时，请在会话中使用 DSH 内置的 `bash` 或 `pwsh`。
+
+## Windows 版的退出码和状态
+
+- **`成功 (0)`** 表示宿主报告进程以退出码 `0` 正常结束。
+- **`失败 (N)`** 表示进程以非零退出码结束。数字由程序决定。例如 `exit 42` 会显示 `失败 (42)`。
+- **没有括号的「成功」或「失败」** 表示宿主提供了可判定的结果，但没有给出数字退出码。
+- **「已提交」** 表示命令透镜收到了调用开始的事件，结束结果还没确认。命令可能正在等待启动、仍在运行，或宿主还没发回结束事件。
+- **「结果未知」** 表示已收到工具返回或状态更新，但没有可靠证据判定进程是成功还是失败。例如工具把长命令交给了后台，或宿主只提供了输出文本，没有提供退出码或其他可确认的结束状态。后续拿到明确的退出证据时，面板会更新。
+
+Codex、Claude Code 桌面面板和 DSH 侧栏支持悬浮预览。点击命令框可依次查看原文、中文说明和可用输出。没有可用输出时显示「无输出」。
+
+Claude Code 和 Codex 的 Hook 记录及输出片段保存在 `%LOCALAPPDATA%\CommandLens`，最多保留 7 天。卸载后可以手动删除对应的 `claude` 或 `codex` 子目录。
+
+## HanaAgent 卡片
+
+卡片面向 HanaAgent 1.3.6-beta，用于查看当前聊天中执行的终端命令、解释常见 PowerShell 用法，并显示宿主提供的执行状态与有限输出片段。
 
 命令透镜解释明确标记为 PowerShell 或 `pwsh` 的命令，其他 Shell 标为暂不解析。解释器依据本地规则，不读取内嵌脚本正文，不调用模型，也不联网。命令原文和执行输出仅保存在当前 Hana App 的本地数据区。
 
@@ -25,9 +92,10 @@ $env:HANA_SERVER_ROOT = 'C:\path\to\hana-server'
 npm test
 npm run build
 npm run package
+npm run package:windows
 ```
 
-构建产物位于 `dist/command-lens`，安装包位于 `artifacts/`。Creator 会将 HanaAgent 1.3.6-beta 随附的 SDK 运行时资产复制到本地产物；仓库源码不包含该运行时。归档仅用于本地评估。再分发前必须检查随包第三方声明和 SDK 许可；本项目尚未确定发行许可。
+构建产物位于 `dist/`，安装包位于 `artifacts/`。Windows 通用包可单独用 `npm run package:windows` 生成。Hana App Creator 会将 HanaAgent 1.3.6-beta 随附的 SDK 运行时资产复制到 Hana 产物。Hana 归档的再分发须依据随包 SDK 的许可和第三方声明。
 
 静态目录与归档校验可由 `npm run package` 运行。手动评估时，在 Hana App Manager 中导入本地归档，完成权限审阅，再从卡片中心手动打开命令透镜。桌面验收需检查主题切换、卡头菜单、规则文件编辑和重新加载、切换聊天及长命令展开。
 
@@ -35,4 +103,6 @@ npm run package
 
 App 请求读取当前聊天、读取任务关联、打开本地规则文件以及复制命令文本的权限。聊天读取权限撤销后，采集会暂停。请仅在本地 Hana App Manager 中审阅这些权限。
 
-SDK 的许可和发行许可尚待维护者依据最终打包内容确认；本仓库不预先指定项目许可证。
+## 许可
+
+CommandLens 源码使用 [MIT License](LICENSE)。Hana 归档包含 Apache-2.0 许可的 Hana App SDK，并保留 SDK 随附的第三方许可声明。

@@ -1,0 +1,3 @@
+- insert:
+    - id: command-lens
+      name: command-lens-dsh

@@ -111,7 +111,9 @@ function renderRecord(record) {
   status.setAttribute("aria-label", label);
   line.append(badge, command, status);
   const summary = textElement("span", "record-summary", record.explanation?.summary ?? "解释暂不可用。");
-  article.title = summary.textContent;
+  const characters = Array.from(command.textContent.replace(/\s+/gu, " ").trim());
+  const preview = characters.length > 100 ? `${characters.slice(0, 99).join("")}…` : characters.join("");
+  article.title = `${preview}\n${summary.textContent}`;
   button.append(line, summary);
   button.addEventListener("click", () => {
     if (expanded.has(record.id)) expanded.delete(record.id);
@@ -119,16 +121,6 @@ function renderRecord(record) {
     renderList(false);
   });
   article.append(button);
-
-  const started = new Date(record.startedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const metaParts = [record.source === "child" ? "可靠关联的子 Agent" : "当前聊天", started, label];
-  const observedDurationMs = Number.isFinite(record.durationMs)
-    ? record.durationMs
-    : Number.isFinite(record.endedAt) ? Math.max(0, record.endedAt - record.startedAt) : null;
-  if (Number.isFinite(observedDurationMs)) {
-    metaParts.push(`${Number.isFinite(record.durationMs) ? "耗时" : "观察耗时"} ${Math.max(0, observedDurationMs / 1000).toFixed(1)} 秒`);
-  }
-  article.append(textElement("div", "record-meta", metaParts.join(" · ")));
 
   if (expanded.has(record.id)) {
     const detail = document.createElement("div");
@@ -147,11 +139,11 @@ function renderRecord(record) {
     });
     commandHeader.append(copy);
     detail.append(commandHeader, textElement("pre", "command-full", record.command ?? ""));
+    detail.append(textElement("p", "detail-description", `说明：\n${summary.textContent}`));
 
     const detailList = document.createElement("ul");
     detailList.className = "detail-list";
     const lines = [...(record.explanation?.details ?? [])];
-    if (record.workdir) lines.push(`工作目录：${record.workdir}`);
     if (record.commandTruncated) lines.push("命令原文超过本地保存上限，已截断。可展开的内容不包含被丢弃部分。");
     for (const line of lines) detailList.append(textElement("li", "", line));
     if (lines.length) detail.append(detailList);
@@ -165,7 +157,7 @@ function renderRecord(record) {
         if (outputDetails.open) outputExpanded.add(record.id);
         else outputExpanded.delete(record.id);
       });
-      const outputLabel = `执行输出${record.outputTruncated || record.hostOutputTruncated ? "（不完整）" : ""}`;
+      const outputLabel = `输出${record.outputTruncated || record.hostOutputTruncated ? "（不完整）" : ""}`;
       outputDetails.append(textElement("summary", "", outputLabel));
       const outputText = record.output || "宿主已标记输出不完整，但未提供可显示文本。";
       outputDetails.append(textElement("pre", "output-full", outputText));

@@ -69,12 +69,12 @@ button { color: inherit; font: inherit; }
   .record-card { transition: background-color 140ms ease; }
 }
 .expanded .record-summary { white-space: normal; overflow-wrap: anywhere; }
-.record-meta { display: none; padding: 0 7px 7px; color: var(--lens-muted); font-size: 11px; }
-.expanded .record-meta { display: block; }
 .record-details { display: grid; gap: 7px; border-top: 1px solid var(--lens-line); border-radius: 0 0 6px 5px; padding: 7px; background: var(--lens-panel); overflow-wrap: anywhere; }
 .detail-heading { margin: 0; color: var(--lens-muted); font-size: 11px; font-weight: 650; }
 .command-full, .output-full { max-height: 150px; overflow: auto; margin: 0; border: 1px solid var(--lens-line); border-radius: 5px; padding: 5px; background: var(--lens-bg); font: 11px/1.5 var(--font-mono, Consolas, monospace); white-space: pre-wrap; }
-.detail-list { display: grid; gap: 3px; margin: 0; padding-left: 16px; color: var(--lens-muted); font-size: 11px; line-height: 1.4; }
+.detail-list, .detail-description { margin: 0; color: var(--lens-muted); font-size: 11px; line-height: 1.4; }
+.detail-list { display: grid; gap: 3px; padding-left: 16px; }
+.detail-description { white-space: pre-wrap; }
 .detail-topline { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
 .output-details { border: 1px solid var(--lens-line); border-radius: 5px; padding: 4px; color: var(--lens-muted); font-size: 11px; }
 .output-details summary { cursor: pointer; }
