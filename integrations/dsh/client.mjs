@@ -22,14 +22,7 @@ function sidebarPlugin(React, rules) {
     }, records.map((record) => el("li", {
       key: record.id,
       style: { borderBottom: "1px solid var(--dsw-alias-border-l3, #8885)" },
-    }, renderCommandBox(el, {
-      command: record.fullCommand,
-      summary: record.explanation.summary,
-      status: statusLabels[record.status],
-      exitCode: record.exitCode,
-      output: record.output,
-      outputTruncated: record.outputTruncated || record.hostOutputTruncated,
-    }))));
+    }, renderCommandBox(el, panelRecord(record)))));
   }
 
   return {

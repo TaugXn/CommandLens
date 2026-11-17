@@ -194,6 +194,7 @@ function updateScrollButton() {
 
 function applySnapshot(snapshot, full) {
   if (snapshot.session?.sessionId !== activeSession?.sessionId) return;
+  if (Number.isFinite(snapshot.revision) && snapshot.revision < revision) return;
   let changed = false;
   if (full || snapshot.cleared) {
     const incoming = new Map((snapshot.records ?? []).map((record) => [record.id, record]));
@@ -227,9 +228,11 @@ function applySnapshot(snapshot, full) {
 
 async function loadSnapshot(full = false) {
   if (stopped) return;
-  const after = full ? "" : `?after=${revision}`;
+  const session = activeSession;
+  const requestedRevision = revision;
+  const after = full ? "" : `?after=${requestedRevision}`;
   const snapshot = await api(`/snapshot${after}`);
-  applySnapshot(snapshot, full || revision === 0);
+  if (session === activeSession) applySnapshot(snapshot, full || requestedRevision === 0);
 }
 
 async function chooseSession(session) {
@@ -305,16 +308,32 @@ function confirmAction(message, label, run) {
   return true;
 }
 
-async function clearRecords() {
+async function clearRecords(sessionId = null) {
+  const session = activeSession;
+  if (sessionId !== null && sessionId !== session?.sessionId) {
+    showNotice("当前聊天已切换，请重新发起清理。", true);
+    return false;
+  }
   try {
-    await api("/clear", { method: "POST" });
-    records.clear();
-    revision = 0;
+    const { revision: clearedAt } = sessionId === null
+      ? await api("/clear", { method: "POST" })
+      : await api("/clear-session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId }),
+      });
+    if (sessionId !== null && session !== activeSession) return true;
     expanded.clear();
     outputExpanded.clear();
-    renderList(false);
+    if (clearedAt > revision) {
+      revision = clearedAt;
+      records.clear();
+      renderList(false);
+    }
     await loadSnapshot(true);
-    showNotice("本地命令记录已清空。");
+    if (sessionId === null || session === activeSession) {
+      showNotice(sessionId === null ? "全部命令记录已清空。" : "当前聊天的命令记录已清空。");
+    }
     return true;
   } catch (error) { showNotice(error.message || "清空记录失败。", true); }
 }
@@ -341,7 +360,15 @@ byId("replace-defaults").addEventListener("click", () => confirmAction(
 const actions = new Map([
   ["open-rules", openRules],
   ["reload-rules", reloadRules],
-  ["clear-records", () => confirmAction("清空命令透镜已保存的全部命令记录？规则文件会保留。", "清空记录", clearRecords)],
+  ["clear-records", () => {
+    const sessionId = activeSession?.sessionId;
+    if (!sessionId) {
+      showNotice("尚未选择聊天。", true);
+      return false;
+    }
+    return confirmAction("清空当前聊天的全部命令记录？规则文件会保留。", "清空记录", () => clearRecords(sessionId));
+  }],
+  ["clear-all-records", () => confirmAction("清空所有聊天的命令记录？规则文件会保留。", "清空所有记录", () => clearRecords())],
 ]);
 for (const [id, run] of actions) byId(id).addEventListener("click", run);
 

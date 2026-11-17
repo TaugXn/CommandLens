@@ -46,7 +46,7 @@ export function mergeCommandEvent(state, event, now = Date.now()) {
   if (!event || event.schemaVersion !== 1 || typeof event.commandId !== "string" || typeof event.rootSessionId !== "string") return state;
   const id = `${event.sessionId}\u0000${event.commandId}`;
   const records = state.records;
-  let index = records.findIndex((record) => record.id === id);
+  const index = records.findIndex((record) => record.id === id);
   if (index < 0 && !["command.submitted", "command.running", "command.output", "command.exited", "command.unknown", "command.failed"].includes(event.type)) return state;
 
   if (index >= 0 && event.type === "command.submitted") return state;
@@ -87,13 +87,12 @@ export function mergeCommandEvent(state, event, now = Date.now()) {
     };
     state.nextSequence += 1;
     records.push(record);
-    index = records.length - 1;
   } else {
     record = records[index];
+    if (["succeeded", "failed", "unknown"].includes(record.status)
+      && !(record.status === "unknown" && (event.type === "command.running" || event.type === "command.exited" || event.processId))) return state;
   }
 
-  if (["succeeded", "failed", "unknown"].includes(record.status) && event.type !== "command.submitted"
-    && !(record.status === "unknown" && (event.type === "command.running" || event.type === "command.exited" || event.processId))) return state;
   if (typeof event.processId === "string" && event.processId) record.processId = event.processId;
   if (typeof event.terminalId === "string" || typeof event.terminalId === "number") record.terminalId = String(event.terminalId);
   if (typeof event.taskId === "string" && event.taskId) record.taskId = event.taskId;

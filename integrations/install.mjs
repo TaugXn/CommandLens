@@ -108,13 +108,34 @@ async function configure(host, action, override) {
   console.log(file);
 }
 
-const [action, host, configFile] = process.argv.slice(2);
-if (["install", "uninstall"].includes(action) && ["claude", "codex"].includes(host)) {
-  await configure(host, action, configFile).catch((error) => {
+const [action, host, option, sessionId, ...extra] = process.argv.slice(2);
+if (action === "clear" && ["claude", "codex"].includes(host)
+  && !extra.length && ((option === "--all" && !sessionId) || (option === "--session" && sessionId?.trim()))) {
+  try {
+    const { clearRecords } = await import("./hooks/store.mjs");
+    await clearRecords(host, sessionId);
+    console.log(sessionId ? "已清空指定会话的命令透镜记录。" : "已清空此宿主的全部命令透镜记录。");
+  } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
-  });
+  }
+} else if (["install", "uninstall"].includes(action) && ["claude", "codex"].includes(host)) {
+  try {
+    if (action === "uninstall" && host === "codex" && process.platform === "win32" && !option) {
+      const { dataRoot } = await import("./hooks/store.mjs");
+      const panelConfig = path.resolve(dataRoot, "codex-panel.json");
+      if (existsSync(panelConfig)) {
+        const { uninstallPanelService } = await import("./panel-service.mjs");
+        await uninstallPanelService(panelConfig);
+      }
+    }
+    await configure(host, action, option);
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 } else {
   console.error("用法：node integrations/install.mjs install|uninstall claude|codex [配置文件路径]");
+  console.error("清理：node integrations/install.mjs clear claude|codex --all | --session <会话 ID>");
   process.exitCode = 1;
 }

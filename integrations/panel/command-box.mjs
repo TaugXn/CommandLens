@@ -9,7 +9,7 @@ export function commandTooltip(command, summary) {
   return `${preview}\n${summary || "暂无翻译"}`;
 }
 
-export function renderCommandBox(el, { command, summary, status, exitCode, output, outputTruncated }) {
+export function renderCommandBox(el, { command, summary, details, status, exitCode, output, outputTruncated }) {
   const translation = summary || "暂无翻译";
   const result = exitCode == null ? status : `${status} (${exitCode})`;
   const outputText = output?.trim() ? `输出：\n${outputTruncated ? "[输出已截断]\n" : ""}${output}` : "无输出";
@@ -22,6 +22,10 @@ export function renderCommandBox(el, { command, summary, status, exitCode, outpu
         summary ? el("span", { style: { ...clipped, marginTop: "3px" } }, summary) : "")),
     el("div", { style: { display: "grid", gap: "8px", padding: "8px 10px", marginBottom: "8px", borderTop: divider } },
       el("pre", { "aria-label": "命令原文", style: wrapped }, `命令：\n${command}`),
-      el("div", { "aria-label": "命令翻译", style: separated }, `说明：\n${translation}`),
+      el("div", { "aria-label": "命令翻译", style: separated }, `说明：\n${translation}`,
+        ...(Array.isArray(details) && details.length
+          ? [el("ul", { "aria-label": "补充说明", style: { margin: "4px 0 0", paddingInlineStart: "1.4em" } },
+            ...details.map((line) => el("li", { style: { borderBottom: "none" } }, line)))]
+          : [])),
       el("pre", { "aria-label": "执行输出", style: separated }, outputText)));
 }

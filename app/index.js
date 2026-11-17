@@ -127,19 +127,24 @@ export default defineApp(async (sdk) => {
     return persistQueue;
   }
 
+  function refreshExplanations(rulesChanged) {
+    for (const record of state.records) {
+      if ((!rulesChanged && record.ruleVersion === EXPLANATION_VERSION) || record.commandTruncated || !record.command
+        || !["powershell", "bash"].includes(canonicalShell(record.shell))) continue;
+      record.explanation = explain(record.command, record.shell);
+      record.ruleVersion = EXPLANATION_VERSION;
+      record.revision = state.nextRevision++;
+    }
+  }
+
   async function loadRules(replace = false) {
     try {
       const result = await ruleFiles.load(replace);
+      const rulesChanged = JSON.stringify(state.effectiveRules) !== JSON.stringify(result.rules);
       activeRules = state.effectiveRules = result.rules;
       defaultRulesUpdateAvailable = result.updateAvailable;
       state.ruleError = null;
-      for (const record of state.records) {
-        if (record.ruleVersion >= EXPLANATION_VERSION || record.commandTruncated || !record.command
-          || ["", "auto", "unknown"].includes(canonicalShell(record.shell))) continue;
-        record.explanation = explain(record.command, record.shell);
-        record.ruleVersion = EXPLANATION_VERSION;
-        record.revision = state.nextRevision++;
-      }
+      refreshExplanations(rulesChanged);
       await schedulePersist();
       return { ok: true, count: result.rules.length, backup: result.backup };
     } catch (error) {
@@ -395,6 +400,28 @@ export default defineApp(async (sdk) => {
   }, 5000);
   taskRefreshTimer.unref?.();
 
+  function clearRecords(context, sessionId = null) {
+    const pending = eventQueue.then(async () => {
+      if (sessionId !== null) {
+        if (sessionId !== state.activeRootId) return context.json({ error: "当前聊天已切换，请重新发起清理。" }, 409);
+        state.records = state.records.filter((record) => record.rootSessionId !== sessionId);
+        pendingEvents.splice(0, pendingEvents.length, ...pendingEvents.filter((item) => item.rootIdAtObservation !== sessionId));
+      } else {
+        state.records = [];
+        state.nextSequence = 1;
+        pendingEvents.length = 0;
+        state.bindings = state.bindings.filter((binding) => binding.sessionId === state.activeRootId);
+        updateIdentityMaps([]);
+      }
+      const revision = state.clearRevision = state.nextRevision++;
+      await schedulePersist();
+      if (persistenceWarning) return context.json({ error: "清理结果未能保存，请重试。" }, 500);
+      return context.json({ ok: true, revision });
+    });
+    eventQueue = pending.catch(() => {});
+    return pending;
+  }
+
   await sdk.routes.register((app) => {
     app.get("/snapshot", (context) => {
       const rootId = state.activeRootId;
@@ -403,13 +430,14 @@ export default defineApp(async (sdk) => {
       const parsedAfter = afterValue === undefined ? null : Number(afterValue);
       const incremental = Number.isSafeInteger(parsedAfter) && parsedAfter >= 0;
       const sessionRecords = active ? recordsForSession(state, active.sessionId) : [];
-      const visibleRecords = incremental ? sessionRecords.filter((record) => (record.revision ?? 0) > parsedAfter) : sessionRecords;
+      const cleared = incremental && parsedAfter < state.clearRevision;
+      const visibleRecords = incremental && !cleared ? sessionRecords.filter((record) => (record.revision ?? 0) > parsedAfter) : sessionRecords;
       return context.json({
         session: active ? { sessionId: active.sessionId, title: active.title, agentId: active.agentId } : null,
         records: visibleRecords,
         revision: state.nextRevision - 1,
         clearRevision: state.clearRevision,
-        cleared: incremental && parsedAfter < state.clearRevision,
+        cleared,
         recordFloorSequence: sessionRecords.length ? sessionRecords[0].sequence : state.nextSequence,
         retentionDays: Math.ceil(RECORD_RETENTION_MS / (24 * 60 * 60 * 1000)),
         recordLimit: MAX_RECORDS,
@@ -468,15 +496,11 @@ export default defineApp(async (sdk) => {
       return context.json({ ok: true, session: { sessionId: binding.sessionId, title: binding.title } });
     });
 
-    app.post("/clear", async (context) => {
-      state.records = [];
-      state.nextSequence = 1;
-      state.clearRevision = state.nextRevision++;
-      pendingEvents.length = 0;
-      state.bindings = state.bindings.filter((binding) => binding.sessionId === state.activeRootId);
-      updateIdentityMaps([]);
-      await schedulePersist();
-      return context.json({ ok: true });
+    app.post("/clear", (context) => clearRecords(context));
+    app.post("/clear-session", async (context) => {
+      const body = await context.req.json().catch(() => null);
+      if (typeof body?.sessionId !== "string" || !body.sessionId) return context.json({ error: "尚未选择要清空的聊天。" }, 400);
+      return clearRecords(context, body.sessionId);
     });
 
     app.get("/rules-file", (context) => context.json({ path: ruleFiles.path }));

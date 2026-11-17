@@ -1,4 +1,4 @@
-import { canonicalShell } from "../core/explain.mjs";
+import { shellVariant } from "../core/explain.mjs";
 import { findProcessRecord } from "../core/lifecycle.mjs";
 
 function resultDetails(result) {
@@ -39,7 +39,9 @@ function hostOutputTruncated(exec, details, output) {
 }
 
 function shellOf(args, exec) {
-  return exec.shell ?? exec.shellFamily ?? exec.shellRequested ?? args.shell ?? null;
+  const reported = [exec.shell, exec.shellFamily, exec.shellRequested, args.shell];
+  return reported.find((shell) => typeof shell === "string" && shell.trim() && !["auto", "unknown"].includes(shellVariant(shell)))
+    ?? reported.find((shell) => typeof shell === "string" && shell.trim()) ?? null;
 }
 
 function processIdOf(args, exec, task) {
@@ -116,7 +118,7 @@ export function createHanaAdapter() {
     const taskIdValue = backgroundTask.taskId ?? details.taskId;
     const taskId = typeof taskIdValue === "string" ? taskIdValue : null;
     const explanation = existing?.explanation && (existing.commandTruncated
-      || canonicalShell(existing.shell) === canonicalShell(actualShell))
+      || shellVariant(existing.shell) === shellVariant(actualShell))
       ? existing.explanation
       : explain(rawCommand, actualShell);
     const output = outputText(exec, result, details, true);

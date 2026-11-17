@@ -12,12 +12,14 @@ const stage = path.join(root, "dist", name);
 const artifacts = path.join(root, "artifacts");
 const files = [
   "LICENSE", "README.md", "CHANGELOG.md", "app/src/core/explain.mjs",
-  "app/src/core/powershell.mjs", "app/src/core/lifecycle.mjs", "app/rules/builtin.md",
-  "integrations/install.mjs", "integrations/panel.mjs", "integrations/panel/panel.html",
+  "app/src/core/powershell.mjs", "app/src/core/bash.mjs", "app/src/core/lifecycle.mjs", "app/rules/builtin.md",
+  "integrations/install.mjs", "integrations/codex-mcp.mjs", "integrations/panel.mjs", "integrations/panel-service.mjs",
+  "integrations/panel/codex.html", "integrations/panel/codex.js", "integrations/panel/panel.html",
   "integrations/panel/panel.js", "integrations/panel/panel.css", "integrations/panel/command-box.mjs",
+  "integrations/panel/record-list.mjs",
   "integrations/hooks/capture.mjs",
   "integrations/hooks/events.mjs", "integrations/hooks/statusline.mjs", "integrations/hooks/store.mjs",
-  "integrations/hooks/codex-transcript.mjs", "integrations/codex-rules.md",
+  "integrations/hooks/codex-transcript.mjs",
   "integrations/records.mjs", "integrations/dsh/package.json",
   "integrations/dsh/cordis.patch.yml", "integrations/dsh/index.mjs",
 ];
@@ -29,14 +31,14 @@ for (const file of files) {
 
 // DSH's module loader evaluates a synchronous factory with the host's React.
 const clientModules = [
-  "app/src/core/powershell.mjs", "app/src/core/explain.mjs", "app/src/core/lifecycle.mjs",
+  "app/src/core/powershell.mjs", "app/src/core/bash.mjs", "app/src/core/explain.mjs", "app/src/core/lifecycle.mjs",
   "integrations/records.mjs", "integrations/panel/command-box.mjs", "integrations/dsh/events.mjs", "integrations/dsh/client.mjs",
 ];
 const sources = await Promise.all(clientModules.map(async (file) => {
   const source = await readFile(path.join(root, file), "utf8");
   return source.replace(/^import .*;\r?\n/gm, "").replace(/^export (?=const |function )/gm, "");
 }));
-const rules = parseRuleMarkdown(await readFile(path.join(root, "app/rules/builtin.md"), "utf8"));
+const rules = parseRuleMarkdown(await readFile(path.join(root, "app/rules/builtin.md"), "utf8"), "built-in");
 const client = `window.__ModuleLoader__.load({
   id: "command-lens-dsh",
   factory(require) {

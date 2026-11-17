@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHanaAdapter } from "../app/src/adapters/hana.mjs";
-import { explainCommand } from "../app/src/core/explain.mjs";
+import { explainCommand, EXPLANATION_VERSION } from "../app/src/core/explain.mjs";
 import { createEmptyState, mergeCommandEvent } from "../app/src/core/lifecycle.mjs";
 
 const identity = { rootSessionId: "root", sessionId: "root", source: "main" };
@@ -65,7 +65,8 @@ test("execution updates preserve prior explanations and never reparse clipped te
     type: "tool_execution_end", toolName: "exec_command", toolCallId: "exec",
     result: { details: { execCommand: { exitCode: 0, shell } } },
   }, "session-path", identity, [existing], explain);
-  assert.equal(finish("pwsh", record).explanation, old);
+  assert.equal(finish("powershell", record).explanation, old);
+  assert.equal(finish("pwsh", record).explanation.ruleVersion, EXPLANATION_VERSION);
   assert.equal(finish("pwsh", { ...record, shell: "auto", commandTruncated: true }).explanation, old);
-  assert.equal(finish("pwsh", { ...record, shell: "auto" }).explanation.ruleVersion, 2);
+  assert.equal(finish("pwsh", { ...record, shell: "auto" }).explanation.ruleVersion, EXPLANATION_VERSION);
 });

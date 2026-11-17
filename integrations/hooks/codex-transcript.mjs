@@ -25,7 +25,7 @@ async function commandExecutions(transcript, sessionId) {
         || item?.type !== "CommandExecution" || typeof item.id !== "string") continue;
 
       const executable = Array.isArray(item.command) && typeof item.command[0] === "string" ? item.command[0] : "";
-      const name = executable.split(/[\\/]/).at(-1).toLowerCase().replace(/\.exe$/, "");
+      const name = executable.split(/[\\/]/).at(-1).toLowerCase();
       const exitCode = ["completed", "failed"].includes(item.status) && Number.isInteger(item.exit_code)
         ? item.exit_code : null;
       const command = Array.isArray(item.command) ? item.command.at(-1) : null;
@@ -55,7 +55,10 @@ export async function enrichCodexEvents(events, sessionId) {
     const saved = event.rawCommand;
     const rawCommand = saved?.length === MAX_COMMAND_LENGTH && typeof execution.command === "string"
       && execution.command.startsWith(saved) ? execution.command : saved;
-    const update = { ...event, rawCommand, shell: execution.shell ?? event.shell };
+    const update = {
+      ...event, rawCommand, shell: execution.shell ?? event.shell,
+      ...(rawCommand !== saved ? { commandTruncated: false } : {}),
+    };
     if (event.type !== "command.submitted" && execution.output !== undefined) update.output = execution.output;
     if (execution.exitCode !== null) {
       const result = {
