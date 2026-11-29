@@ -82,7 +82,7 @@ async function update(background = false) {
     picker.disabled = !sessions.length;
     const recordData = JSON.stringify(current ? records : []);
     if (recordData !== previousRecords) {
-      replaceRecordList(list, current ? records : [], "codex");
+      replaceRecordList(list, current ? records : []);
       previousRecords = recordData;
     }
     status.textContent = current ? (records.length ? "" : "当前会话暂无记录")

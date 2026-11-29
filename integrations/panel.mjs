@@ -73,7 +73,7 @@ async function servePanel(host, sessionId, { port, token }) {
     try {
       if (!url.pathname.startsWith(prefix)) response.writeHead(404).end();
       else if (!route && !current) send("text/html", await sessionList());
-      else if (!route) send("text/html", files.get("panel.html")[1].toString().replace("<main>", `<main data-host="${host}">`));
+      else if (!route) send(...files.get("panel.html"));
       else if (route !== "panel.html" && files.has(route)) send(...files.get(route));
       else if (route === "health" && !sessionId) response.writeHead(204).end();
       else if (route === "records" && current) {

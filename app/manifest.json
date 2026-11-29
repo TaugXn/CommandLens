@@ -10,8 +10,7 @@
   "capabilities": [
     "app/sessions.read",
     "app/tasks.read-all",
-    "app/resources.read",
-    "app/ui.clipboard-write"
+    "app/resources.read"
   ],
   "contributes": {
     "cards": [

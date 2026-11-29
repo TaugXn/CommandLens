@@ -162,34 +162,34 @@ function renderRecord(record) {
       article.append(detail);
       return article;
     }
-    const commandHeader = document.createElement("div");
-    commandHeader.className = "detail-topline";
-    commandHeader.append(textElement("p", "detail-heading", record.commandTruncated ? "已保存的命令片段" : "命令原文"));
-    const copy = textElement("button", "copy-button", "复制");
-    copy.type = "button";
-    copy.addEventListener("click", async (event) => {
-      event.stopPropagation();
-      try {
-        await hana.clipboard.writeText({ text: record.command ?? "" });
-        showNotice("命令已复制到剪贴板。");
-      } catch (error) { showNotice(error.message || "复制失败。", true); }
+    const originalDetails = document.createElement("details");
+    originalDetails.className = "output-details";
+    originalDetails.dataset.section = "original";
+    originalDetails.open = originalExpanded.has(record.id);
+    originalDetails.addEventListener("toggle", () => {
+      if (!originalDetails.isConnected) return;
+      if (originalDetails.open) originalExpanded.add(record.id);
+      else originalExpanded.delete(record.id);
     });
-    commandHeader.append(copy);
-    detail.append(commandHeader, textElement("pre", "command-full", record.command ?? ""));
+    originalDetails.append(textElement("summary", "", `命令原文${record.commandTruncated ? "（不完整）" : ""}`));
+    if (record.commandTruncated) originalDetails.append(textElement("p", "detail-list", "命令原文超过本地保存上限，已截断。可展开的内容不包含被丢弃部分。"));
+    originalDetails.append(textElement("pre", "command-full", record.command ?? ""));
+    detail.append(originalDetails);
 
     const detailList = document.createElement("ul");
     detailList.className = "detail-list";
     const lines = record.explanation?.effects ?? [];
     for (const line of lines) detailList.append(textElement("li", "", line));
     if (lines.length) detail.append(textElement("p", "detail-heading", "可能导致："), detailList);
-    if (record.commandTruncated) detail.append(textElement("p", "detail-list", "命令原文超过本地保存上限，已截断。可展开的内容不包含被丢弃部分。"));
 
     if (record.errorMessage) detail.append(textElement("p", "detail-list", record.errorMessage));
     if (record.output || record.outputTruncated || record.hostOutputTruncated) {
       const outputDetails = document.createElement("details");
       outputDetails.className = "output-details";
+      outputDetails.dataset.section = "result";
       outputDetails.open = outputExpanded.has(record.id);
       outputDetails.addEventListener("toggle", () => {
+        if (!outputDetails.isConnected) return;
         if (outputDetails.open) outputExpanded.add(record.id);
         else outputExpanded.delete(record.id);
       });
@@ -207,7 +207,7 @@ function renderRecord(record) {
 function renderList(shouldFollow = pinnedToBottom) {
   const previousTop = list.scrollTop;
   const focusedRecord = document.activeElement.closest("[data-record-id]")?.dataset.recordId ?? null;
-  const focusTarget = [".record-main", ".copy-button", ".output-details summary"].find((selector) => document.activeElement.matches(selector));
+  const focusTarget = [".record-main", '[data-section="original"] summary', '[data-section="result"] summary'].find((selector) => document.activeElement.matches(selector));
   list.replaceChildren();
   const values = [...records.values()].sort((a, b) => a.startedAt - b.startedAt || a.sequence - b.sequence);
   emptyState.hidden = values.length > 0;

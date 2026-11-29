@@ -184,7 +184,7 @@ test("terminal display truncates by column and removes control characters", () =
   assert.equal(fit("x\x1b[31m\ny", 20), "x [31m y");
 });
 
-test("the whole command summary has one tooltip and expands to command, translation, then output", () => {
+test("terminal bodies show explanation and title-only command/output sections", () => {
   const summary = "为 PowerShell 变量赋值，再启动 Node.js 解释器。".repeat(50);
   const command = `Write-Output "${"𠮷".repeat(4_200)}"\r\nDoNotShowThisTail`;
   const title = commandTooltip(command, summary);
@@ -204,15 +204,21 @@ test("the whole command summary has one tooltip and expands to command, translat
   assert.equal(box.children[0].tag, "summary");
   assert.equal(box.props.title, title);
   assert.equal(box.children[0].props.title, undefined);
-  const [raw, explanation, emptyOutput] = box.children[1].children;
-  assert.deepEqual([raw, explanation, emptyOutput].map(({ children }) => children[0]),
-    [`命令：\n${command}`, `说明：\n${summary}`, "无输出"]);
-  assert.ok(explanation.props.style.borderTop);
-  assert.equal(explanation.props.style.borderTop, emptyOutput.props.style.borderTop);
+  const [explanation, raw, emptyOutput] = box.children[1].children;
+  assert.equal(explanation.children[0], `说明：\n${summary}`);
+  assert.equal(raw.tag, "details");
+  assert.equal(emptyOutput.tag, "details");
+  assert.equal(raw.props.open, undefined);
+  assert.equal(emptyOutput.props.open, undefined);
+  assert.equal(raw.children[0].children[0], "命令原文");
+  assert.equal(emptyOutput.children[0].children[0], "执行输出");
+  assert.equal(raw.children[1].children[0], command);
+  assert.equal(emptyOutput.children[1].children[0], "无输出");
 
   const withOutput = renderCommandBox(element, { command, summary, status: "成功", exitCode: 0,
     output: "输出末尾", outputTruncated: true });
-  assert.equal(withOutput.children[1].children[2].children[0], "输出：\n[输出已截断]\n输出末尾");
+  assert.equal(withOutput.children[1].children[2].children[0].children[0], "执行输出（不完整）");
+  assert.equal(withOutput.children[1].children[2].children[1].children[0], "[内容已截断]\n输出末尾");
 });
 
 test("Windows expanded explanations show rule details only when present", async () => {
@@ -223,7 +229,7 @@ test("Windows expanded explanations show rule details only when present", async 
     const [record] = commandRecords("first", [fromHook("claude", {
       ...hook, tool_name: "PowerShell", hook_event_name: "PostToolUse", tool_input: { command },
     })], rules);
-    return renderCommandBox(element, panelRecord(record)).children[1].children[1];
+    return renderCommandBox(element, panelRecord(record)).children[1].children[0];
   };
   const [summary, notes] = detail("Copy-Item source.txt target.txt").children;
   assert.match(summary, /^说明：\n将「source.txt」复制到「target.txt」/);
@@ -251,7 +257,7 @@ test("PowerShell 0.6.0 B08: Windows panels recompute damaged historical summarie
     const box = renderCommandBox(element, panelRecord(record));
     assert.equal(box.children[0].children[0].children[1].children[0], summary);
     assert.equal(box.props.title.split("\n")[1], summary);
-    const [translation, supplements] = box.children[1].children[1].children;
+    const [translation, supplements] = box.children[1].children[0].children;
     assert.equal(translation, `说明：\n${record.explanation.summaryLines.join("\n")}`);
     assert.deepEqual(supplements.children[1].children.map(({ children }) => children[0]), details);
   }
@@ -266,5 +272,5 @@ test("0.7.0 partial historical notes are not relabelled as effects", () => {
   const box = renderCommandBox(element, panelRecord(record));
   const serialized = JSON.stringify(box);
   assert.doesNotMatch(serialized, /可能导致|结果保存到/);
-  assert.match(serialized, /旧摘要.*命令原文已截断/);
+  assert.match(serialized, /旧摘要.*命令原文（不完整）/);
 });

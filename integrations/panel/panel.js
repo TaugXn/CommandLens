@@ -11,7 +11,7 @@ async function update() {
     if (!response.ok) throw new Error();
     const json = await response.text();
     if (json !== previous) {
-      replaceRecordList(list, JSON.parse(json), document.querySelector("main").dataset.host);
+      replaceRecordList(list, JSON.parse(json));
       previous = json;
     }
     status.textContent = list.childElementCount ? "" : "当前会话暂无记录";

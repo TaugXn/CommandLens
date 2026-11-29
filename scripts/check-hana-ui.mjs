@@ -13,11 +13,52 @@ const browser = process.env.COMMANDLENS_BROWSER || "C:/Program Files (x86)/Micro
 const html = (await readFile(path.join(root, "app/ui/panel.html"), "utf8"))
   .replace(/<link[^>]+>/g, "").replace(/<script[^>]*src=[^>]+><\/script>/g, "");
 const css = await readFile(path.join(root, "app/ui/assets/panel.css"), "utf8");
-const cases = [{ height: 90, actions: false, update: false }, { height: 180, actions: false, update: false }, { height: 300, actions: true, update: true }, { height: 220, actions: false, update: true }];
+const ui = (await readFile(path.join(root, "app/ui/assets/panel.js"), "utf8")).replace(/^import .*;\r?\n/gm, "");
+const cases = [{ height: 90, actions: false, update: false }, { height: 180, actions: false, update: false }, { height: 300, actions: true, update: true }, { height: 220, actions: false, update: true }, { height: 400, interaction: true }];
 const server = createServer((request, response) => {
   const index = Number(new URL(request.url, "http://127.0.0.1").pathname.slice(1));
   const fixture = cases[index];
   if (!fixture) { response.writeHead(404).end(); return; }
+  if (fixture.interaction) {
+    const script = `
+      const fixtureSession = {sessionId:'fixture',sessionPath:'fixture.jsonl'};
+      let fixtureRevision = 1;
+      const fixtureRecords = [{id:'terminal',kind:'terminal',command:'Write-Output "first line"\\nWrite-Output "second line"',commandTruncated:true,output:'first output\\nsecond output',outputTruncated:true,status:'succeeded',exitCode:0,explanation:{summary:'输出两行文本',summaryLines:['输出两行文本'],effects:[]},startedAt:Date.now(),sequence:1,revision:1}];
+      window.createHanaAppUiSdk = () => ({ ready(){}, theme:{subscribe:()=>()=>{}}, sessions:{getActive:async()=>fixtureSession,onActiveChanged:()=>()=>{}}, api:{fetch:async(path)=>Response.json(path.startsWith('/snapshot')?{session:fixtureSession,records:fixtureRecords,revision:fixtureRevision,recordFloorSequence:1,retentionDays:7}: {ok:true})} });
+      ${ui}
+      setTimeout(async () => {
+        const requireCondition = (value,message) => {if(!value)throw new Error(message);};
+        const toggled = () => new Promise(resolve => setTimeout(resolve,0));
+        try {
+          document.querySelector('.record-main').click();
+          requireCondition(!document.querySelector('.copy-button'), '原文复制按钮必须移除');
+          let original = document.querySelector('[data-section="original"]'), output = document.querySelector('[data-section="result"]');
+          requireCondition(original && output && !original.open && !output.open, '原文和输出必须默认收起');
+          requireCondition(original.querySelector('summary').textContent === '命令原文（不完整）', '原文收起时只显示标题');
+          requireCondition(output.querySelector('summary').textContent === '输出（不完整）', '输出收起时只显示标题');
+          requireCondition(!original.querySelector('pre').checkVisibility() && !output.querySelector('pre').checkVisibility(), '收起时原文和输出不可见');
+          original.querySelector('summary').click(); await toggled();
+          requireCondition(original.open && !output.open, '原文独立展开');
+          requireCondition(original.querySelector('pre').textContent.includes(fixtureRecords[0].command), '原文换行保留');
+          requireCondition(original.querySelector('pre').getBoundingClientRect().top >= original.querySelector('summary').getBoundingClientRect().bottom, '展开的原文必须另起一行');
+          output.querySelector('summary').click(); await toggled();
+          output.querySelector('summary').focus();
+          fixtureRevision++; fixtureRecords[0].output='new output';
+          await loadSnapshot(true); await toggled();
+          original=document.querySelector('[data-section="original"]'); output=document.querySelector('[data-section="result"]');
+          requireCondition(original.open && output.open, '刷新保留两个展开状态');
+          requireCondition(document.activeElement.closest('[data-section]')?.dataset.section === 'result', '刷新保留输出上的焦点');
+          original.querySelector('summary').click(); await toggled();
+          fixtureRevision++; fixtureRecords[0].output='latest output';
+          await loadSnapshot(true); await toggled();
+          requireCondition(!document.querySelector('[data-section="original"]').open && document.querySelector('[data-section="result"]').open, '刷新保留独立开合状态');
+          document.body.dataset.qa='PASS';
+        } catch(error) {document.body.dataset.qa='FAIL:'+error.message;}
+      },100);
+    `;
+    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(html.replace("</head>", `<style>${css}</style></head>`).replace("</body>", `<script>${script}</script></body>`));
+    return;
+  }
   const script = `
     const shell = document.querySelector('.app-shell'); shell.style.height = '${fixture.height}px'; shell.style.width = '320px';
     document.getElementById('fallback-actions').hidden = ${!fixture.actions};
@@ -51,7 +92,7 @@ try {
     let output = "", errors = ""; child.stdout.on("data", (c) => { output += c; }); child.stderr.on("data", (c) => { errors += c; });
     const [status] = await once(child, "close");
     assert.ok(/data-qa="PASS"/.test(output), `Hana ${fixture.height}px：${output.match(/data-qa="([^"]+)/)?.[1] ?? `浏览器退出 ${status} ${errors.slice(-300)}`}`);
-    console.log(`Hana ${fixture.height}px：提示完整占位、长提示滚动与记录区分离通过。`);
+    console.log(fixture.interaction ? "Hana：原文／输出默认折叠、无预览、移除复制及刷新状态检查通过。" : `Hana ${fixture.height}px：提示完整占位、长提示滚动与记录区分离通过。`);
   }
   console.log(`截图：${work}`);
 } finally { server.close(); }

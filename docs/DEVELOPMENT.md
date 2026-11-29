@@ -30,4 +30,4 @@ CI 运行回归、生成客户端一致性检查、Windows 打包和包内入口
 
 随包 `app/rules/builtin.md` 使用 `version: 1` 和 `rules` 数组；Hana 用户 `rules.md` 使用 `version: 2`，包含默认区、自定义区及更新元数据。编辑默认词典后，运行语义回归、词典更新保留与两包一致性检查。Codex／Claude 使用随包规则文件，DSH 将规则编入客户端。
 
-运行 `npm run test:dom` 检查 Codex 折叠及刷新后的阅读位置；运行 `npm run test:hana-ui` 检查不同卡片高度下的提示区占位、滚动和原词典更新按钮。
+运行 `npm run test:dom` 检查共用终端渲染器的折叠标题、正文可见性及刷新后的阅读位置；运行 `npm run test:hana-ui` 检查不同卡片高度下的提示区占位、原词典更新按钮，以及原文／输出折叠与刷新状态。

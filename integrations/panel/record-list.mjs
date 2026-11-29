@@ -10,7 +10,7 @@ function element(tag, props, ...children) {
   return node;
 }
 
-export function replaceRecordList(list, records, host) {
+export function replaceRecordList(list, records) {
   const scroller = list.ownerDocument.scrollingElement;
   const previousTop = scroller.scrollTop;
   const follow = !list.childElementCount || scroller.scrollHeight - previousTop - scroller.clientHeight <= 2;
@@ -19,7 +19,7 @@ export function replaceRecordList(list, records, host) {
   const sections = new Map(Array.from(list.querySelectorAll("li"), (row) => [row.dataset.recordId,
     new Set(Array.from(row.querySelectorAll("details[data-section][open]"), (details) => details.dataset.section))]));
   list.replaceChildren(...records.map((record) => {
-    const box = renderCommandBox(element, record, host);
+    const box = renderCommandBox(element, record);
     box.open = openIds.has(record.id);
     const row = element("li", { "data-record-id": record.id }, box);
     for (const details of row.querySelectorAll("details[data-section]")) details.open = sections.get(record.id)?.has(details.dataset.section) ?? false;

@@ -18,7 +18,7 @@ const records = ${JSON.stringify(records)};
 const list = document.getElementById('records');
 function requireCondition(value, message) { if (!value) throw new Error(message); }
 try {
-  replaceRecordList(list, records, 'codex');
+  replaceRecordList(list, records);
   const outer = list.querySelector('li > details'); outer.open = true;
   const body = outer.children[1];
   requireCondition(body.children[0].getAttribute('aria-label') === '命令翻译', '说明必须在最前');
@@ -28,22 +28,25 @@ try {
   requireCondition(command.querySelector('summary').textContent.includes('不完整') && output.querySelector('summary').textContent.includes('不完整'), '截断标题');
   requireCondition(command.querySelector('pre').textContent.includes(records[0].command), '原文保存上限未进一步缩短');
   requireCondition(output.querySelector('pre').textContent.includes(records[0].output), '输出保留');
-  requireCondition(command.querySelector('summary').getBoundingClientRect().height < 40, '命令预览只能一行');
+  requireCondition(command.querySelector('summary').textContent === '命令原文（不完整）', '收起时只显示命令标题');
+  requireCondition(output.querySelector('summary').textContent === '执行输出（不完整）', '收起时只显示输出标题');
+  requireCondition(!command.querySelector('pre').checkVisibility() && !output.querySelector('pre').checkVisibility(), '收起时正文不可见');
   command.querySelector('summary').click();
   requireCondition(command.open && !output.open, '命令独立展开');
+  requireCondition(command.querySelector('pre').getBoundingClientRect().top >= command.querySelector('summary').getBoundingClientRect().bottom, '命令原文必须另起一行');
   output.querySelector('summary').click();
   requireCondition(output.open, '输出独立展开');
   document.scrollingElement.scrollTop = 100;
   const previousTop = document.scrollingElement.scrollTop;
   records[0].status = '失败'; records[0].exitCode = 42;
-  replaceRecordList(list, records, 'codex');
+  replaceRecordList(list, records);
   const refreshed = list.querySelector('li > details');
   requireCondition(refreshed.open && refreshed.querySelector('[data-section="original"]').open && refreshed.querySelector('[data-section="result"]').open, '刷新保留折叠状态');
   requireCondition(Math.abs(document.scrollingElement.scrollTop - previousTop) < 2, '刷新保留阅读位置');
   refreshed.querySelector('[data-section="original"] > summary').click();
   requireCondition(!refreshed.querySelector('[data-section="original"]').open && refreshed.querySelector('[data-section="result"]').open, '独立收起');
   requireCondition(document.documentElement.scrollWidth <= document.documentElement.clientWidth, '窄侧栏不能水平溢出');
-  replaceRecordList(list, [{...records[0], command:'Get-Content AGENTS.md',commandTruncated:false,output:'第一行输出内容…',outputTruncated:false,status:'成功',exitCode:0}], 'codex');
+  replaceRecordList(list, [{...records[0], command:'Get-Content AGENTS.md',commandTruncated:false,output:'第一行输出内容…',outputTruncated:false,status:'成功',exitCode:0}]);
   list.querySelector('li > details').open = true;
   for (const section of list.querySelectorAll('[data-section]')) section.open=false;
   document.scrollingElement.scrollTop=0;
