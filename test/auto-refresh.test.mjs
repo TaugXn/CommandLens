@@ -157,6 +157,8 @@ async function dshPanel() {
   let snapshot = { entries: [] }, listener, Panel, tree, props, cursor, scheduled = false, mounted = true;
   let response = { ok: true, path: "profile/command-lens/rules.md", rules: [], customCount: 0 }, transportError;
   const hooks = [], effects = [], calls = [];
+  const timers = new Map();
+  let timerId = 0;
   const schedule = () => {
     if (!scheduled && mounted) {
       scheduled = true;
@@ -185,7 +187,8 @@ async function dshPanel() {
     },
     useSyncExternalStore: (subscribe, getSnapshot) => { subscribe(schedule); return getSnapshot(); } };
   const source = await readFile(new URL("../integrations/dsh/client.mjs", import.meta.url), "utf8");
-  const plugin = new Script(source + "\nsidebarPlugin(React, []);").runInNewContext({ React, commandRecords, fromDsh, panelRecord, renderCommandBox });
+  const plugin = new Script(source + "\nsidebarPlugin(React, []);").runInNewContext({ React, commandRecords, fromDsh, panelRecord, renderCommandBox,
+    setTimeout: (callback) => { timers.set(++timerId, callback); return timerId; }, clearTimeout: (id) => timers.delete(id) });
   plugin.apply({ sidebarRightTabs: { register() {} }, sessions: { binding: () => ({ eventSource: store }) },
     connection: { rpc: { async call(...args) { calls.push(args); if (transportError) throw transportError; return { ok: true, value: response }; } } },
     slots: { inject: (slot, callback) => callback(), register: (options, component) => { Panel = component; props = options.inject("chat"); } } });
@@ -193,7 +196,9 @@ async function dshPanel() {
   return {
     calls, get tree() { return tree; }, get text() { return JSON.stringify(tree); },
     async entries(entries) { snapshot = { entries }; listener(); await settle(); },
-    async reload(value, error) { response = value; transportError = error; tree.children[0].children[0].props.onClick(); await settle(); },
+    async reload(value, error) { response = value; transportError = error; tree.children[0].children[0].children[1].props.onClick(); await settle(); },
+    async open(error) { transportError = error; await tree.children[0].children[0].children[0].props.onClick(); await settle(); },
+    async expireNotices() { for (const [id, callback] of timers) { timers.delete(id); callback(); } await settle(); },
     close() { mounted = false; hooks.forEach((hook) => hook?.cleanup?.()); },
   };
 }
@@ -219,11 +224,14 @@ test("DSH rule reload reinterprets existing commands and retains explanations on
     rules: [{ id: "git-status", shell: "any", command: "git", subcommand: "status", summary: "重载后的新说明", source: "user" }] };
   await panel.reload(result);
   assert.match(panel.text, /重载后的新说明/);
-  assert.match(panel.text, /用户规则 1 条/);
-  assert.match(panel.text, /profile\/command-lens\/rules.md/);
+  assert.match(panel.text, /规则已重新加载/);
+  assert.doesNotMatch(panel.text, /用户规则 \d+ 条|profile\/command-lens\/rules.md/);
   assert.equal(panel.calls.length, 2);
   assert.equal(panel.calls[1][0], "/api");
   assert.equal(panel.calls[1][1], "commandLens/rules");
+  await panel.expireNotices();
+  assert.doesNotMatch(panel.text, /规则已重新加载/);
+  assert.match(panel.text, /重载后的新说明/);
   await panel.reload({ ...result, ok: false, error: "rules.md:3: JSON 格式错误" });
   assert.match(panel.text, /重载后的新说明/);
   assert.match(panel.text, /JSON 格式错误/);
@@ -232,5 +240,18 @@ test("DSH rule reload reinterprets existing commands and retains explanations on
   assert.match(panel.text, /connection closed/);
   await panel.reload(result);
   assert.doesNotMatch(panel.text, /加载失败/);
+  panel.close();
+});
+
+test("DSH rule file button calls the native open action and reports opening failures", async () => {
+  const panel = await dshPanel();
+  assert.doesNotMatch(panel.text, /用户规则 \d+ 条|profile\/command-lens\/rules.md/);
+  await panel.open();
+  assert.equal(panel.calls.at(-1)[1], "commandLens/openRules");
+  assert.equal(Object.keys(panel.calls.at(-1)[2].args).length, 0, "the client does not choose a file path");
+  await panel.open(new Error("editor unavailable"));
+  assert.match(panel.text, /无法打开规则文件：editor unavailable/);
+  await panel.open();
+  assert.doesNotMatch(panel.text, /无法打开规则文件/);
   panel.close();
 });

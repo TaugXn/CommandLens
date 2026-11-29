@@ -1,10 +1,11 @@
 # DSH 用户规则
 
-在会话右侧的“命令透镜”中展开“规则文件”，查看当前配置的文件绝对路径。
-用文本编辑器打开它，在唯一的 JSON 围栏块中编辑 `rules` 数组，保存后点击“重新加载”。当前会话中的已有命令也会重新解释。
+在会话右侧的“命令透镜”中点击“规则文件”，在 DSH 所在电脑上打开规则文件进行编辑。
+在唯一的 JSON 围栏块中编辑 `rules` 数组，保存后点击“重新加载”。当前会话中的已有命令也会重新解释。
 
 文件保存在 DSH 当前 profile 的 `command-lens/rules.md`，与插件安装目录分开。
 desktop、web 等 profile 各自保存规则。重新安装或升级插件保留这个文件，随包词典正常更新。
+Windows 桌面端默认路径为 `%USERPROFILE%\.dsh\profiles\desktop\command-lens\rules.md`；使用 web profile 时将 `desktop` 换为 `web`。设置了 `DSH_HOME` 时，路径位于该目录的 `profiles/<profile>/command-lens/rules.md`。
 
 初始文件的规则数组为空。以下内容演示新增一个命令，以及按相同 ID 覆盖随包的 `git-status` 规则：
 

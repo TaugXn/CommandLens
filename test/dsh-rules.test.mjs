@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { Script } from "node:vm";
 import { explainCommand } from "../app/src/core/explain.mjs";
 import { createDshRuleLoader } from "../integrations/dsh/rules.mjs";
 
@@ -80,4 +81,26 @@ test("DSH rule examples in its README produce their documented explanations", as
   assert.equal(result.ok, true);
   assert.equal(explainCommand("project-check", "pwsh", result.rules).summary, "运行项目自定义检查");
   assert.equal(explainCommand("git status", "bash", result.rules).summary, "查看项目当前改动");
+});
+
+test("DSH opens only the current profile rules with the native text-file API", async (t) => {
+  const { dir } = await fixture(t);
+  const signal = new AbortController().signal;
+  const calls = [], methods = [];
+  let fail = false;
+  const source = (await readFile(new URL("../integrations/dsh/rules-service.mjs", import.meta.url), "utf8"))
+    .replace(/^import .*;\r?\n/gm, "").replace("export class ", "class ");
+  const Service = new Script(source + "\nDshRulesService;").runInNewContext({
+    TypertRemoteService: class { constructor(ctx) { this.ctx = ctx; } },
+    Remote: (method, context) => methods.push(context.name), path, createDshRuleLoader, AbortController,
+    openNativeTextFile: async (...args) => { if (fail) throw new Error("cannot open editor"); calls.push(args); },
+  });
+  const service = new Service({ profileContext: { dir }, invocation: { signal } });
+  const loaded = await service.rules();
+  assert.deepEqual(methods, ["rules", "openRules"]);
+  await service.openRules();
+  assert.equal(calls[0][0], loaded.path);
+  assert.equal(calls[0][1], signal);
+  fail = true;
+  await assert.rejects(service.openRules(), /cannot open editor/);
 });

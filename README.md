@@ -75,7 +75,7 @@ dsh plugin --profile desktop add --prefer-offline "file:$((Resolve-Path 'integra
 
 使用 dsh web 时将 desktop 换成 web。
 
-DSH 的用户规则独立保存在当前 profile 的 `command-lens/rules.md`。侧栏展开“规则文件”可查看实际路径；编辑保存后点击“重新加载”即可生效，升级插件会保留用户文件。格式和示例见 [DSH 用户规则](integrations/dsh/README.md)。
+DSH 的用户规则独立保存在当前 profile 的 `command-lens/rules.md`。侧栏点击“规则文件”可直接打开编辑；保存后点击“重新加载”即可生效，升级插件会保留用户文件。路径、格式和示例见 [DSH 用户规则](integrations/dsh/README.md)。
 
 ### HanaAgent
 
