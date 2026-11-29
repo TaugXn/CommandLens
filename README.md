@@ -4,7 +4,7 @@
 
 命令透镜会把 Agent 执行的命令翻译成中文，和执行状态放在一起。支持 Codex、Claude Code、DSH 和 HanaAgent，解释使用本地词典。
 
-> 1.0.0 正在进行发布验收。下列 1.0.0 下载入口在正式 Release 发布后生效，当前进度见 [发布说明](RELEASE-1.0.0.md)。
+> 当前版本：**1.0.0**。[下载安装包](https://github.com/TaugXn/CommandLens/releases/latest) · [发布说明](RELEASE-1.0.0.md)。
 
 ## 能做什么
 
