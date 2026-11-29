@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { explainCommand } from "../app/src/core/explain.mjs";
+import { createDshRuleLoader } from "../integrations/dsh/rules.mjs";
+
+const markdown = (rules) => '```json\n' + JSON.stringify({ version: 1, rules }) + '\n```\n';
+const override = { id: "git-status", shell: "any", command: "git", subcommand: "status", summary: "查看项目当前改动" };
+
+async function fixture(t) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "command-lens-dsh-rules-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return { dir, load: createDshRuleLoader(dir) };
+}
+
+test("DSH creates an empty custom file outside the plugin and keeps profiles separate", async (t) => {
+  const { dir, load } = await fixture(t);
+  const initial = await load();
+  assert.equal(initial.ok, true);
+  assert.equal(initial.customCount, 0);
+  assert.equal(initial.path, path.join(dir, "command-lens", "rules.md"));
+  assert.ok(initial.rules.length > 200);
+  const original = await readFile(initial.path, "utf8");
+  await load();
+  assert.equal(await readFile(initial.path, "utf8"), original);
+  const second = await createDshRuleLoader(path.join(dir, "another-profile"))();
+  assert.notEqual(second.path, initial.path);
+});
+
+test("DSH reload adds and overrides rules, survives a new loader and restores deleted overrides", async (t) => {
+  const { dir, load } = await fixture(t);
+  const initial = await load();
+  const custom = { id: "user-project-check", shell: "any", command: "project-check", summary: "运行项目自定义检查" };
+  const text = "用户笔记\n\n" + markdown([custom, override]);
+  await writeFile(initial.path, text);
+  const loaded = await load();
+  assert.equal(loaded.ok, true);
+  assert.equal(loaded.customCount, 2);
+  assert.equal(loaded.rules.length, initial.rules.length + 1);
+  assert.equal(explainCommand("project-check", "pwsh", loaded.rules).summary, custom.summary);
+  assert.equal(explainCommand("git status", "bash", loaded.rules).summary, override.summary);
+  const restarted = await createDshRuleLoader(dir)();
+  assert.equal(restarted.customCount, 2);
+  assert.equal(await readFile(initial.path, "utf8"), text);
+  await writeFile(initial.path, markdown([]));
+  const restored = await load();
+  assert.equal(restored.customCount, 0);
+  assert.equal(explainCommand("git status", "bash", restored.rules).summary, explainCommand("git status", "bash", initial.rules).summary);
+});
+
+test("DSH invalid reloads preserve valid rules and report the file, then recover after correction", async (t) => {
+  const { dir, load } = await fixture(t);
+  const initial = await load();
+  await writeFile(initial.path, markdown([override]));
+  const valid = await load();
+  for (const invalid of ['```json\n{broken}\n```\n', markdown([override, override]), markdown([{ ...override, summary: "" }]), "x".repeat(256 * 1024 + 1)]) {
+    await writeFile(initial.path, invalid);
+    const failed = await load();
+    assert.equal(failed.ok, false);
+    assert.equal(failed.rules, valid.rules);
+    assert.equal(failed.customCount, 1);
+    assert.ok(failed.error.includes(initial.path));
+    assert.equal(await readFile(initial.path, "utf8"), invalid);
+  }
+  const restarted = await createDshRuleLoader(dir)();
+  assert.equal(restarted.ok, false);
+  assert.deepEqual(restarted.rules, initial.rules);
+  await writeFile(initial.path, markdown([]));
+  assert.equal((await load()).ok, true);
+});
+
+test("DSH rule examples in its README produce their documented explanations", async (t) => {
+  const { load } = await fixture(t);
+  const initial = await load();
+  const readme = await readFile(new URL("../integrations/dsh/README.md", import.meta.url), "utf8");
+  await writeFile(initial.path, readme);
+  const result = await load();
+  assert.equal(result.ok, true);
+  assert.equal(explainCommand("project-check", "pwsh", result.rules).summary, "运行项目自定义检查");
+  assert.equal(explainCommand("git status", "bash", result.rules).summary, "查看项目当前改动");
+});

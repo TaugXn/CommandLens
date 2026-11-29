@@ -1,8 +1,10 @@
 import { appendPluginRecord } from "@deepseek-ai/dsh-session";
+import { DshRulesService } from "./rules-service.mjs";
 
 export const inject = ["tools"];
 
 export function apply(ctx) {
+  ctx.plugin(DshRulesService);
   ctx.on("tools/result", (execution, result) => {
     if (execution.name !== "bash" && execution.name !== "pwsh") return;
     const { session } = execution.agent ?? {};

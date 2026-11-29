@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { dshClient } from "./build-dsh.mjs";
+import { dshClient, dshDictionary } from "./build-dsh.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const { version } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
@@ -21,6 +21,7 @@ const files = [
   "integrations/hooks/codex-transcript.mjs",
   "integrations/records.mjs", "integrations/dsh/package.json",
   "integrations/dsh/cordis.patch.yml", "integrations/dsh/index.mjs",
+  "integrations/dsh/rules.mjs", "integrations/dsh/rules-service.mjs", "integrations/dsh/README.md",
 ];
 for (const file of files) {
   const destination = path.join(stage, file);
@@ -29,11 +30,12 @@ for (const file of files) {
 }
 
 await writeFile(path.join(stage, "integrations/dsh/client.js"), await dshClient());
+await writeFile(path.join(stage, "integrations/dsh/dictionary.mjs"), await dshDictionary());
 await cp(path.join(root, "LICENSE"), path.join(stage, "integrations/dsh/LICENSE"));
 
 await mkdir(artifacts, { recursive: true });
 const archive = path.join(artifacts, `${name}.zip`);
-const managed = [...files, "integrations/dsh/client.js", "integrations/dsh/LICENSE", "release.json"];
+const managed = [...files, "integrations/dsh/client.js", "integrations/dsh/dictionary.mjs", "integrations/dsh/LICENSE", "release.json"];
 await writeFile(path.join(stage, "release.json"), JSON.stringify({ version, files: managed }, null, 2) + "\n");
 const entries = managed.map((file) => `${name}/${file}`);
 const packed = spawnSync("tar", ["-a", "-cf", archive, "-C", path.dirname(stage), ...entries], { stdio: "inherit" });

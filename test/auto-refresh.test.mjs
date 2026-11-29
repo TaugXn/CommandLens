@@ -153,22 +153,84 @@ test("Claude/Codex browser panel already polls and updates appended records", as
   const previous = renders; await next(); assert.equal(renders, previous);
 });
 
-test("DSH event subscription redraws new commands, file calls and completed statuses", async () => {
-  let snapshot = { entries: [] }, listener, Panel, tree;
+async function dshPanel() {
+  let snapshot = { entries: [] }, listener, Panel, tree, props, cursor, scheduled = false, mounted = true;
+  let response = { ok: true, path: "profile/command-lens/rules.md", rules: [], customCount: 0 }, transportError;
+  const hooks = [], effects = [], calls = [];
+  const schedule = () => {
+    if (!scheduled && mounted) {
+      scheduled = true;
+      queueMicrotask(() => { scheduled = false; if (mounted) render(); });
+    }
+  };
+  function render() {
+    cursor = 0;
+    tree = Panel(props);
+    for (const effect of effects.splice(0)) effect();
+  }
   const store = { getSnapshot: () => snapshot, subscribe: (callback) => { listener = callback; return () => {}; } };
-  const React = { createElement: (tag, props, ...children) => ({ tag, props, children }), useMemo: (fn) => fn(), useRef: () => ({ current: null }), useLayoutEffect() {},
-    useSyncExternalStore: (subscribe, getSnapshot) => { subscribe(() => { tree = Panel({ sessionId: "chat", eventSource: store }); }); return getSnapshot(); } };
+  const React = { createElement: (tag, props, ...children) => ({ tag, props, children }), useMemo: (fn) => fn(), useLayoutEffect() {},
+    useRef: (initial) => hooks[cursor++] ??= { current: initial },
+    useState(initial) {
+      const index = cursor++;
+      if (!(index in hooks)) hooks[index] = initial;
+      return [hooks[index], (value) => { hooks[index] = typeof value === "function" ? value(hooks[index]) : value; schedule(); }];
+    },
+    useEffect(effect, deps) {
+      const index = cursor++, previous = hooks[index];
+      if (!previous || deps.some((dep, i) => dep !== previous.deps[i])) {
+        hooks[index] = { deps };
+        effects.push(() => { previous?.cleanup?.(); hooks[index].cleanup = effect(); });
+      }
+    },
+    useSyncExternalStore: (subscribe, getSnapshot) => { subscribe(schedule); return getSnapshot(); } };
   const source = await readFile(new URL("../integrations/dsh/client.mjs", import.meta.url), "utf8");
   const plugin = new Script(source + "\nsidebarPlugin(React, []);").runInNewContext({ React, commandRecords, fromDsh, panelRecord, renderCommandBox });
-  plugin.apply({ sidebarRightTabs: { register() {} }, slots: { inject: (slot, callback) => callback(), register: (options, component) => { Panel = component; } } });
-  tree = Panel({ sessionId: "chat", eventSource: store });
-  assert.match(JSON.stringify(tree), /当前会话暂无记录/);
+  plugin.apply({ sidebarRightTabs: { register() {} }, sessions: { binding: () => ({ eventSource: store }) },
+    connection: { rpc: { async call(...args) { calls.push(args); if (transportError) throw transportError; return { ok: true, value: response }; } } },
+    slots: { inject: (slot, callback) => callback(), register: (options, component) => { Panel = component; props = options.inject("chat"); } } });
+  render(); await settle();
+  return {
+    calls, get tree() { return tree; }, get text() { return JSON.stringify(tree); },
+    async entries(entries) { snapshot = { entries }; listener(); await settle(); },
+    async reload(value, error) { response = value; transportError = error; tree.children[0].children[0].props.onClick(); await settle(); },
+    close() { mounted = false; hooks.forEach((hook) => hook?.cleanup?.()); },
+  };
+}
+
+test("DSH event subscription redraws new commands, file calls and completed statuses", async () => {
+  const panel = await dshPanel();
+  assert.match(panel.text, /当前会话暂无记录/);
   const time = Date.now();
   const command = { event: { type: "tool/call", time, data: { name: "bash", callId: "one", arguments: '{"command":"pwd"}' } } };
   const file = { event: { type: "tool/call", time: time + 1, data: { name: "write", callId: "two", arguments: '{"file_path":"new.txt","content":"new"}' } } };
-  snapshot = { entries: [command, file] }; listener();
-  assert.equal(tree.tag, "ol"); assert.match(JSON.stringify(tree), /已提交/); assert.match(JSON.stringify(tree), /new.txt/);
+  await panel.entries([command, file]);
+  assert.equal(panel.tree.children[1].tag, "ol"); assert.match(panel.text, /已提交/); assert.match(panel.text, /new.txt/);
   const complete = { event: { type: "tool/result", time: time + 2, data: { message: { source: { callId: "two" }, content: [], isError: false }, meta: { operation: "create" } } } };
-  snapshot = { entries: [command, file, complete] }; listener();
-  assert.match(JSON.stringify(tree), /成功/); assert.match(JSON.stringify(tree), /新建/);
+  await panel.entries([command, file, complete]);
+  assert.match(panel.text, /成功/); assert.match(panel.text, /新建/);
+  panel.close();
+});
+
+test("DSH rule reload reinterprets existing commands and retains explanations on load failures", async () => {
+  const panel = await dshPanel();
+  await panel.entries([{ event: { type: "tool/call", time: Date.now(), data: { name: "bash", callId: "one", arguments: '{"command":"git status"}' } } }]);
+  const result = { ok: true, path: "profile/command-lens/rules.md", customCount: 1,
+    rules: [{ id: "git-status", shell: "any", command: "git", subcommand: "status", summary: "重载后的新说明", source: "user" }] };
+  await panel.reload(result);
+  assert.match(panel.text, /重载后的新说明/);
+  assert.match(panel.text, /用户规则 1 条/);
+  assert.match(panel.text, /profile\/command-lens\/rules.md/);
+  assert.equal(panel.calls.length, 2);
+  assert.equal(panel.calls[1][0], "/api");
+  assert.equal(panel.calls[1][1], "commandLens/rules");
+  await panel.reload({ ...result, ok: false, error: "rules.md:3: JSON 格式错误" });
+  assert.match(panel.text, /重载后的新说明/);
+  assert.match(panel.text, /JSON 格式错误/);
+  await panel.reload(undefined, new Error("connection closed"));
+  assert.match(panel.text, /重载后的新说明/);
+  assert.match(panel.text, /connection closed/);
+  await panel.reload(result);
+  assert.doesNotMatch(panel.text, /加载失败/);
+  panel.close();
 });

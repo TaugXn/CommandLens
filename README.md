@@ -75,6 +75,8 @@ dsh plugin --profile desktop add --prefer-offline "file:$((Resolve-Path 'integra
 
 使用 dsh web 时将 desktop 换成 web。
 
+DSH 的用户规则独立保存在当前 profile 的 `command-lens/rules.md`。侧栏展开“规则文件”可查看实际路径；编辑保存后点击“重新加载”即可生效，升级插件会保留用户文件。格式和示例见 [DSH 用户规则](integrations/dsh/README.md)。
+
 ### HanaAgent
 
 下载 Hana ZIP，在 App Manager 的导入入口选择该 ZIP，审阅权限并安装。在卡片中心手动打开“命令透镜”，卡片跟随当前聊天。升级时导入同 ID 的新版 ZIP。
@@ -131,7 +133,7 @@ Hana：将示例中的资产名改成 `app-command-lens-$v.zip`，使用同样�
 | --- | --- |
 | Hana | 卡头“打开规则文件”定位 App 数据目录中的 rules/rules.md，保存后选择“重新加载”。菜单不可用时使用卡内按钮。 |
 
-Codex／Claude 沿用安装目录中的 `app/rules/builtin.md`，读取记录时采用该文件；DSH 使用生成客户端中的随包词典。
+Codex／Claude 沿用安装目录中的 `app/rules/builtin.md`，读取记录时采用该文件；DSH 在随包词典上叠加独立的[用户规则](integrations/dsh/README.md)，保存后在侧栏重新加载。
 
 rules.md 是 Markdown 文件，在唯一的 json 围栏块里保存 JSON。程序生成 `version: 2`、builtinRules、customRules、processedBuiltinIds、acceptedDefaults。保留现有元数据和规则，只向 customRules 追加对象；笔记写在围栏外。JSON 不写注释，不留尾随逗号。
 

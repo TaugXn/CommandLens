@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Script } from "node:vm";
-import { dshClient } from "./build-dsh.mjs";
+import { dshClient, dshDictionary } from "./build-dsh.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const { version: CURRENT_VERSION } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
@@ -27,6 +27,7 @@ try {
     const tag = process.env.RELEASE_TAG ?? (process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : `v${CURRENT_VERSION}`);
     assert.equal(tag, `v${CURRENT_VERSION}`);
     assert.equal((await readFile(path.join(root, "integrations/dsh/client.js"), "utf8")).replaceAll("\r\n", "\n"), await dshClient());
+    assert.equal((await readFile(path.join(root, "integrations/dsh/dictionary.mjs"), "utf8")).replaceAll("\r\n", "\n"), await dshDictionary());
   });
   const names = [`command-lens-windows-${CURRENT_VERSION}.zip`, ...windowsOnly ? [] : [`app-command-lens-${CURRENT_VERSION}.zip`]];
   await check("安装包完整性与 SHA-256", async () => {
@@ -58,6 +59,13 @@ try {
     new Script(client).runInNewContext({ window: { __ModuleLoader__: { load: ({ factory }) => { plugin = factory((name) => { assert.equal(name, "react"); return {}; }); } } } });
     assert.equal(typeof plugin.apply, "function");
     assert.ok(plugin.inject.includes("sessions"));
+    const standaloneDsh = path.join(dir, "standalone-dsh");
+    await cp(path.join(stage, "integrations/dsh"), standaloneDsh, { recursive: true });
+    const { createDshRuleLoader } = await import(pathToFileURL(path.join(standaloneDsh, "rules.mjs")));
+    const dshRules = await createDshRuleLoader(path.join(dir, "dsh-profile"))();
+    assert.equal(dshRules.ok, true, dshRules.error);
+    assert.equal(dshRules.customCount, 0);
+    assert.ok(dshRules.rules.length > 200);
     const env = { ...process.env, COMMANDLENS_DATA_DIR: path.join(dir, "isolated-data") };
     const config = path.join(dir, "claude-settings.json");
     await writeFile(config, JSON.stringify({ unrelated: true, statusLine: { type: "command", command: "echo preserved" } }));
