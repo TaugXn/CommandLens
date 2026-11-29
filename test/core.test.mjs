@@ -356,7 +356,7 @@ test("shared dictionary has unique matching keys and every rule is reachable", (
       }
     }
   }
-  assert.match(builtInMarkdown, /\n {4}\{\n {6}"id": /);
+  assert.match(builtInMarkdown, /\r?\n {4}\{\r?\n {6}"id": /);
 });
 
 test("aliases and version-sensitive parameters follow the recorded shell", () => {
