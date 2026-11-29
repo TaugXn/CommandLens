@@ -2,8 +2,9 @@ import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { recentCodexSessions, recentCommands } from "./hooks/store.mjs";
 import { panelRecord } from "./records.mjs";
+import { control } from "./control.mjs";
 
-const version = "0.5.0";
+const version = "1.0.0";
 const uri = "ui://command-lens/codex";
 const mimeType = "text/html;profile=mcp-app";
 const resource = { uri, name: "命令透镜", mimeType };
@@ -16,6 +17,12 @@ const tools = [
     _meta: { ui, "openai/ui": { entrypoints: [{ type: "thread" }] } },
   },
   {
+    name: "manage_panel", title: "管理命令透镜", description: "用户触发的规则重载、检查版本和安装更新。",
+    annotations: { readOnlyHint: false },
+    inputSchema: { type: "object", required: ["action"], properties: { action: { type: "string", enum: ["version", "rules", "update-defaults", "check", "update"] } }, additionalProperties: false },
+    _meta: { ui },
+  },
+  {
     name: "read_panel", title: "刷新命令透镜", description: "为面板读取最近的会话及所选会话的本地记录。",
     inputSchema: { type: "object", properties: { sessionId: { type: "string", minLength: 1 } }, additionalProperties: false },
     annotations: { readOnlyHint: true },
@@ -24,12 +31,12 @@ const tools = [
 ];
 
 async function panelHtml() {
-  const [html, css, box, list, app] = await Promise.all(
-    ["codex.html", "panel.css", "command-box.mjs", "record-list.mjs", "codex.js"]
+  const [html, css, box, list, controls, app] = await Promise.all(
+    ["codex.html", "panel.css", "command-box.mjs", "record-list.mjs", "controls.mjs", "codex.js"]
       .map((file) => readFile(new URL(`./panel/${file}`, import.meta.url), "utf8")),
   );
   // MCP Apps receive a single HTML document; reuse the local browser panel's renderer.
-  const js = [box, list, app].join("\n").replace(/^import .*;\r?\n|^export (?=function )/gm, "");
+  const js = [box, list, controls, app].join("\n").replace(/^import .*;\r?\n|^export (?=function )/gm, "");
   return html.replace("<!-- styles -->", () => `<style>${css}</style>`)
     .replace("<!-- script -->", () => `<script>${js}</script>`);
 }
@@ -57,6 +64,10 @@ async function handle(method, params) {
     case "tools/call": {
       const args = params.arguments ?? {};
       if (!args || typeof args !== "object" || Array.isArray(args)) throw invalidParams();
+      if (params.name === "manage_panel" && Object.keys(args).length === 1 && ["version", "rules", "update-defaults", "check", "update"].includes(args.action)) {
+        try { return { content: [], _meta: await control("codex", args.action) }; }
+        catch (error) { return { content: [{ type: "text", text: error.message }], isError: true }; }
+      }
       if (params.name === "open_panel" && !Object.keys(args).length) {
         return { content: [{ type: "text", text: "请在命令透镜面板中选择会话。" }] };
       }

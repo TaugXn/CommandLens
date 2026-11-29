@@ -1,0 +1,4701 @@
+[
+  {
+    "id": "ps-get-child-item",
+    "shell": "pwsh",
+    "command": "Get-ChildItem",
+    "summary": "列出目录内容",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-child-item"
+    ]
+  },
+  {
+    "id": "ps-get-child-item",
+    "shell": "powershell.exe",
+    "command": "Get-ChildItem",
+    "summary": "列出目录内容",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-child-item"
+    ]
+  },
+  {
+    "id": "ps-get-content",
+    "shell": "pwsh",
+    "command": "Get-Content",
+    "summary": "读取文件文本内容",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-content"
+    ]
+  },
+  {
+    "id": "ps-get-content",
+    "shell": "powershell.exe",
+    "command": "Get-Content",
+    "summary": "读取文件文本内容",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-content"
+    ]
+  },
+  {
+    "id": "ps-set-content",
+    "shell": "pwsh",
+    "command": "Set-Content",
+    "summary": "写入文件内容",
+    "details": [
+      "写入或覆盖文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-set-content"
+    ]
+  },
+  {
+    "id": "ps-set-content",
+    "shell": "powershell.exe",
+    "command": "Set-Content",
+    "summary": "写入文件内容",
+    "details": [
+      "写入或覆盖文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-set-content"
+    ]
+  },
+  {
+    "id": "ps-out-file",
+    "shell": "pwsh",
+    "command": "Out-File",
+    "summary": "将格式化输出写入文件",
+    "details": [
+      "写入文件，默认覆盖已有内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-out-file"
+    ]
+  },
+  {
+    "id": "ps-out-file",
+    "shell": "powershell.exe",
+    "command": "Out-File",
+    "summary": "将格式化输出写入文件",
+    "details": [
+      "写入文件，默认覆盖已有内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-out-file"
+    ]
+  },
+  {
+    "id": "ps-copy-item",
+    "shell": "pwsh",
+    "command": "Copy-Item",
+    "summary": "复制文件或目录",
+    "details": [
+      "创建目标副本，同名项可能被覆盖"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-copy-item"
+    ]
+  },
+  {
+    "id": "ps-copy-item",
+    "shell": "powershell.exe",
+    "command": "Copy-Item",
+    "summary": "复制文件或目录",
+    "details": [
+      "创建目标副本，同名项可能被覆盖"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-copy-item"
+    ]
+  },
+  {
+    "id": "ps-move-item",
+    "shell": "pwsh",
+    "command": "Move-Item",
+    "summary": "移动或重命名文件或目录",
+    "details": [
+      "更改源项所在位置或名称"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-move-item"
+    ]
+  },
+  {
+    "id": "ps-move-item",
+    "shell": "powershell.exe",
+    "command": "Move-Item",
+    "summary": "移动或重命名文件或目录",
+    "details": [
+      "更改源项所在位置或名称"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-move-item"
+    ]
+  },
+  {
+    "id": "ps-remove-item",
+    "shell": "pwsh",
+    "command": "Remove-Item",
+    "summary": "删除文件或目录",
+    "details": [
+      "可能删除目标项；递归选项会扩大删除范围"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-remove-item"
+    ]
+  },
+  {
+    "id": "ps-remove-item",
+    "shell": "powershell.exe",
+    "command": "Remove-Item",
+    "summary": "删除文件或目录",
+    "details": [
+      "可能删除目标项；递归选项会扩大删除范围"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-remove-item"
+    ]
+  },
+  {
+    "id": "ps-test-path",
+    "shell": "pwsh",
+    "command": "Test-Path",
+    "summary": "检查路径是否存在",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-test-path"
+    ]
+  },
+  {
+    "id": "ps-test-path",
+    "shell": "powershell.exe",
+    "command": "Test-Path",
+    "summary": "检查路径是否存在",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-test-path"
+    ]
+  },
+  {
+    "id": "ps-get-command",
+    "shell": "pwsh",
+    "command": "Get-Command",
+    "summary": "查询命令、程序或脚本的可用信息",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-command"
+    ]
+  },
+  {
+    "id": "ps-get-command",
+    "shell": "powershell.exe",
+    "command": "Get-Command",
+    "summary": "查询命令、程序或脚本的可用信息",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-command"
+    ]
+  },
+  {
+    "id": "ps-select-string",
+    "shell": "pwsh",
+    "command": "Select-String",
+    "summary": "在文本中查找匹配的行",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-select-string"
+    ]
+  },
+  {
+    "id": "ps-select-string",
+    "shell": "powershell.exe",
+    "command": "Select-String",
+    "summary": "在文本中查找匹配的行",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-select-string"
+    ]
+  },
+  {
+    "id": "ps-set-location",
+    "shell": "pwsh",
+    "command": "Set-Location",
+    "summary": "切换 PowerShell 当前工作目录",
+    "details": [
+      "改变当前 PowerShell 会话的目录状态"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-set-location"
+    ]
+  },
+  {
+    "id": "ps-set-location",
+    "shell": "powershell.exe",
+    "command": "Set-Location",
+    "summary": "切换 PowerShell 当前工作目录",
+    "details": [
+      "改变当前 PowerShell 会话的目录状态"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-set-location"
+    ]
+  },
+  {
+    "id": "ps-get-process",
+    "shell": "pwsh",
+    "command": "Get-Process",
+    "summary": "查询正在运行的进程",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-process"
+    ]
+  },
+  {
+    "id": "ps-get-process",
+    "shell": "powershell.exe",
+    "command": "Get-Process",
+    "summary": "查询正在运行的进程",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-process"
+    ]
+  },
+  {
+    "id": "ps-stop-process",
+    "shell": "pwsh",
+    "command": "Stop-Process",
+    "summary": "请求结束指定进程",
+    "details": [
+      "可能结束目标进程并丢失其未保存工作"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-stop-process"
+    ]
+  },
+  {
+    "id": "ps-stop-process",
+    "shell": "powershell.exe",
+    "command": "Stop-Process",
+    "summary": "请求结束指定进程",
+    "details": [
+      "可能结束目标进程并丢失其未保存工作"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-stop-process"
+    ]
+  },
+  {
+    "id": "ps-new-item",
+    "shell": "pwsh",
+    "command": "New-Item",
+    "summary": "创建文件、目录或其他项目",
+    "details": [
+      "在目标位置创建项目；已有同名项的结果取决于参数与提供方"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-new-item"
+    ]
+  },
+  {
+    "id": "ps-new-item",
+    "shell": "powershell.exe",
+    "command": "New-Item",
+    "summary": "创建文件、目录或其他项目",
+    "details": [
+      "在目标位置创建项目；已有同名项的结果取决于参数与提供方"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-new-item"
+    ]
+  },
+  {
+    "id": "ps-get-item",
+    "shell": "pwsh",
+    "command": "Get-Item",
+    "summary": "查询一个文件、目录或其他项目的信息",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-item"
+    ]
+  },
+  {
+    "id": "ps-get-item",
+    "shell": "powershell.exe",
+    "command": "Get-Item",
+    "summary": "查询一个文件、目录或其他项目的信息",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-item"
+    ]
+  },
+  {
+    "id": "ps-invoke-expression",
+    "shell": "pwsh",
+    "command": "Invoke-Expression",
+    "summary": "执行字符串中的 PowerShell 表达式",
+    "details": [
+      "动态执行字符串中的操作"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-invoke-expression"
+    ]
+  },
+  {
+    "id": "ps-invoke-expression",
+    "shell": "powershell.exe",
+    "command": "Invoke-Expression",
+    "summary": "执行字符串中的 PowerShell 表达式",
+    "details": [
+      "动态执行字符串中的操作"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-invoke-expression"
+    ]
+  },
+  {
+    "id": "ps-interpreter",
+    "shell": "pwsh",
+    "command": "powershell",
+    "summary": "启动 PowerShell 子进程",
+    "details": [
+      "启动另一个 PowerShell 进程"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-interpreter"
+    ]
+  },
+  {
+    "id": "ps-interpreter",
+    "shell": "powershell.exe",
+    "command": "powershell",
+    "summary": "启动 PowerShell 子进程",
+    "details": [
+      "启动另一个 PowerShell 进程"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-interpreter"
+    ]
+  },
+  {
+    "id": "ps-pwsh",
+    "shell": "pwsh",
+    "command": "pwsh",
+    "summary": "启动 PowerShell 子进程",
+    "details": [
+      "启动另一个 PowerShell 进程"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-pwsh"
+    ]
+  },
+  {
+    "id": "ps-pwsh",
+    "shell": "powershell.exe",
+    "command": "pwsh",
+    "summary": "启动 PowerShell 子进程",
+    "details": [
+      "启动另一个 PowerShell 进程"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-pwsh"
+    ]
+  },
+  {
+    "id": "ps-get-location",
+    "shell": "pwsh",
+    "command": "Get-Location",
+    "summary": "查看当前工作目录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-location"
+    ]
+  },
+  {
+    "id": "ps-get-location",
+    "shell": "powershell.exe",
+    "command": "Get-Location",
+    "summary": "查看当前工作目录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-location"
+    ]
+  },
+  {
+    "id": "ps-resolve-path",
+    "shell": "pwsh",
+    "command": "Resolve-Path",
+    "summary": "解析路径",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-resolve-path"
+    ]
+  },
+  {
+    "id": "ps-resolve-path",
+    "shell": "powershell.exe",
+    "command": "Resolve-Path",
+    "summary": "解析路径",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-resolve-path"
+    ]
+  },
+  {
+    "id": "ps-join-path",
+    "shell": "pwsh",
+    "command": "Join-Path",
+    "summary": "拼接路径",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-join-path"
+    ]
+  },
+  {
+    "id": "ps-join-path",
+    "shell": "powershell.exe",
+    "command": "Join-Path",
+    "summary": "拼接路径",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-join-path"
+    ]
+  },
+  {
+    "id": "ps-split-path",
+    "shell": "pwsh",
+    "command": "Split-Path",
+    "summary": "提取路径的指定部分",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-split-path"
+    ]
+  },
+  {
+    "id": "ps-split-path",
+    "shell": "powershell.exe",
+    "command": "Split-Path",
+    "summary": "提取路径的指定部分",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-split-path"
+    ]
+  },
+  {
+    "id": "ps-push-location",
+    "shell": "pwsh",
+    "command": "Push-Location",
+    "summary": "保存当前位置并切换目录",
+    "details": [
+      "更改当前 PowerShell 会话的位置栈和目录"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-push-location"
+    ]
+  },
+  {
+    "id": "ps-push-location",
+    "shell": "powershell.exe",
+    "command": "Push-Location",
+    "summary": "保存当前位置并切换目录",
+    "details": [
+      "更改当前 PowerShell 会话的位置栈和目录"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-push-location"
+    ]
+  },
+  {
+    "id": "ps-pop-location",
+    "shell": "pwsh",
+    "command": "Pop-Location",
+    "summary": "返回位置栈中的上一个目录",
+    "details": [
+      "从位置栈移除最近保存的位置"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-pop-location"
+    ]
+  },
+  {
+    "id": "ps-pop-location",
+    "shell": "powershell.exe",
+    "command": "Pop-Location",
+    "summary": "返回位置栈中的上一个目录",
+    "details": [
+      "从位置栈移除最近保存的位置"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-pop-location"
+    ]
+  },
+  {
+    "id": "ps-rename-item",
+    "shell": "pwsh",
+    "command": "Rename-Item",
+    "summary": "重命名文件或其他项目",
+    "details": [
+      "更改项目名称"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-rename-item"
+    ]
+  },
+  {
+    "id": "ps-rename-item",
+    "shell": "powershell.exe",
+    "command": "Rename-Item",
+    "summary": "重命名文件或其他项目",
+    "details": [
+      "更改项目名称"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-rename-item"
+    ]
+  },
+  {
+    "id": "ps-add-content",
+    "shell": "pwsh",
+    "command": "Add-Content",
+    "summary": "向文件追加内容",
+    "details": [
+      "可能创建文件或追加到已有文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-add-content"
+    ]
+  },
+  {
+    "id": "ps-add-content",
+    "shell": "powershell.exe",
+    "command": "Add-Content",
+    "summary": "向文件追加内容",
+    "details": [
+      "可能创建文件或追加到已有文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-add-content"
+    ]
+  },
+  {
+    "id": "ps-clear-content",
+    "shell": "pwsh",
+    "command": "Clear-Content",
+    "summary": "清空文件或其他项目的内容",
+    "details": [
+      "删除项目的内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-clear-content"
+    ]
+  },
+  {
+    "id": "ps-clear-content",
+    "shell": "powershell.exe",
+    "command": "Clear-Content",
+    "summary": "清空文件或其他项目的内容",
+    "details": [
+      "删除项目的内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-clear-content"
+    ]
+  },
+  {
+    "id": "ps-get-itemproperty",
+    "shell": "pwsh",
+    "command": "Get-ItemProperty",
+    "summary": "读取文件或其他项目的属性",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-itemproperty"
+    ]
+  },
+  {
+    "id": "ps-get-itemproperty",
+    "shell": "powershell.exe",
+    "command": "Get-ItemProperty",
+    "summary": "读取文件或其他项目的属性",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-itemproperty"
+    ]
+  },
+  {
+    "id": "ps-write-output",
+    "shell": "pwsh",
+    "command": "Write-Output",
+    "summary": "将对象写入成功输出流",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-write-output"
+    ]
+  },
+  {
+    "id": "ps-write-output",
+    "shell": "powershell.exe",
+    "command": "Write-Output",
+    "summary": "将对象写入成功输出流",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-write-output"
+    ]
+  },
+  {
+    "id": "ps-write-host",
+    "shell": "pwsh",
+    "command": "Write-Host",
+    "summary": "向宿主显示文本",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-write-host"
+    ]
+  },
+  {
+    "id": "ps-write-host",
+    "shell": "powershell.exe",
+    "command": "Write-Host",
+    "summary": "向宿主显示文本",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-write-host"
+    ]
+  },
+  {
+    "id": "ps-write-warning",
+    "shell": "pwsh",
+    "command": "Write-Warning",
+    "summary": "向警告流写入消息",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-write-warning"
+    ]
+  },
+  {
+    "id": "ps-write-warning",
+    "shell": "powershell.exe",
+    "command": "Write-Warning",
+    "summary": "向警告流写入消息",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-write-warning"
+    ]
+  },
+  {
+    "id": "ps-get-filehash",
+    "shell": "pwsh",
+    "command": "Get-FileHash",
+    "summary": "计算文件哈希",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-filehash"
+    ]
+  },
+  {
+    "id": "ps-get-filehash",
+    "shell": "powershell.exe",
+    "command": "Get-FileHash",
+    "summary": "计算文件哈希",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-filehash"
+    ]
+  },
+  {
+    "id": "ps-compare-object",
+    "shell": "pwsh",
+    "command": "Compare-Object",
+    "summary": "比较两组对象",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-compare-object"
+    ]
+  },
+  {
+    "id": "ps-compare-object",
+    "shell": "powershell.exe",
+    "command": "Compare-Object",
+    "summary": "比较两组对象",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-compare-object"
+    ]
+  },
+  {
+    "id": "ps-select-object",
+    "shell": "pwsh",
+    "command": "Select-Object",
+    "summary": "选取管道中的对象或其属性",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-select-object"
+    ]
+  },
+  {
+    "id": "ps-select-object",
+    "shell": "powershell.exe",
+    "command": "Select-Object",
+    "summary": "选取管道中的对象或其属性",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-select-object"
+    ]
+  },
+  {
+    "id": "ps-where-object",
+    "shell": "pwsh",
+    "command": "Where-Object",
+    "summary": "按条件筛选对象",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-where-object"
+    ]
+  },
+  {
+    "id": "ps-where-object",
+    "shell": "powershell.exe",
+    "command": "Where-Object",
+    "summary": "按条件筛选对象",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-where-object"
+    ]
+  },
+  {
+    "id": "ps-foreach-object",
+    "shell": "pwsh",
+    "command": "ForEach-Object",
+    "summary": "对输入对象逐个执行操作",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-foreach-object"
+    ]
+  },
+  {
+    "id": "ps-foreach-object",
+    "shell": "powershell.exe",
+    "command": "ForEach-Object",
+    "summary": "对输入对象逐个执行操作",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-foreach-object"
+    ]
+  },
+  {
+    "id": "ps-sort-object",
+    "shell": "pwsh",
+    "command": "Sort-Object",
+    "summary": "按指定条件排序对象",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-sort-object"
+    ]
+  },
+  {
+    "id": "ps-sort-object",
+    "shell": "powershell.exe",
+    "command": "Sort-Object",
+    "summary": "按指定条件排序对象",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-sort-object"
+    ]
+  },
+  {
+    "id": "ps-group-object",
+    "shell": "pwsh",
+    "command": "Group-Object",
+    "summary": "按属性或表达式对对象分组",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-group-object"
+    ]
+  },
+  {
+    "id": "ps-group-object",
+    "shell": "powershell.exe",
+    "command": "Group-Object",
+    "summary": "按属性或表达式对对象分组",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-group-object"
+    ]
+  },
+  {
+    "id": "ps-measure-object",
+    "shell": "pwsh",
+    "command": "Measure-Object",
+    "summary": "统计输入一共有多少项",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-measure-object"
+    ]
+  },
+  {
+    "id": "ps-measure-object",
+    "shell": "powershell.exe",
+    "command": "Measure-Object",
+    "summary": "统计输入一共有多少项",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-measure-object"
+    ]
+  },
+  {
+    "id": "ps-get-member",
+    "shell": "pwsh",
+    "command": "Get-Member",
+    "summary": "查看输入数据的类型、包含的信息和可用操作",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-member"
+    ]
+  },
+  {
+    "id": "ps-get-member",
+    "shell": "powershell.exe",
+    "command": "Get-Member",
+    "summary": "查看输入数据的类型、包含的信息和可用操作",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-member"
+    ]
+  },
+  {
+    "id": "ps-format-table",
+    "shell": "pwsh",
+    "command": "Format-Table",
+    "summary": "将对象格式化为表格",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-format-table"
+    ]
+  },
+  {
+    "id": "ps-format-table",
+    "shell": "powershell.exe",
+    "command": "Format-Table",
+    "summary": "将对象格式化为表格",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-format-table"
+    ]
+  },
+  {
+    "id": "ps-format-list",
+    "shell": "pwsh",
+    "command": "Format-List",
+    "summary": "将对象格式化为属性列表",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-format-list"
+    ]
+  },
+  {
+    "id": "ps-format-list",
+    "shell": "powershell.exe",
+    "command": "Format-List",
+    "summary": "将对象格式化为属性列表",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-format-list"
+    ]
+  },
+  {
+    "id": "ps-tee-object",
+    "shell": "pwsh",
+    "command": "Tee-Object",
+    "summary": "将对象同时写入输出流和指定目标",
+    "details": [
+      "写入文件或变量，默认覆盖目标文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-tee-object"
+    ]
+  },
+  {
+    "id": "ps-tee-object",
+    "shell": "powershell.exe",
+    "command": "Tee-Object",
+    "summary": "将对象同时写入输出流和指定目标",
+    "details": [
+      "写入文件或变量，默认覆盖目标文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-tee-object"
+    ]
+  },
+  {
+    "id": "ps-out-string",
+    "shell": "pwsh",
+    "command": "Out-String",
+    "summary": "把前面的显示结果整理成文本",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-out-string"
+    ]
+  },
+  {
+    "id": "ps-out-string",
+    "shell": "powershell.exe",
+    "command": "Out-String",
+    "summary": "把前面的显示结果整理成文本",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-out-string"
+    ]
+  },
+  {
+    "id": "ps-convertfrom-json",
+    "shell": "pwsh",
+    "command": "ConvertFrom-Json",
+    "summary": "将 JSON 文本转换为 PowerShell 对象",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-convertfrom-json"
+    ]
+  },
+  {
+    "id": "ps-convertfrom-json",
+    "shell": "powershell.exe",
+    "command": "ConvertFrom-Json",
+    "summary": "将 JSON 文本转换为 PowerShell 对象",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-convertfrom-json"
+    ]
+  },
+  {
+    "id": "ps-convertto-json",
+    "shell": "pwsh",
+    "command": "ConvertTo-Json",
+    "summary": "将对象转换为 JSON 文本",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-convertto-json"
+    ]
+  },
+  {
+    "id": "ps-convertto-json",
+    "shell": "powershell.exe",
+    "command": "ConvertTo-Json",
+    "summary": "将对象转换为 JSON 文本",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-convertto-json"
+    ]
+  },
+  {
+    "id": "ps-import-csv",
+    "shell": "pwsh",
+    "command": "Import-Csv",
+    "summary": "将 CSV 文件读为对象",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-import-csv"
+    ]
+  },
+  {
+    "id": "ps-import-csv",
+    "shell": "powershell.exe",
+    "command": "Import-Csv",
+    "summary": "将 CSV 文件读为对象",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-import-csv"
+    ]
+  },
+  {
+    "id": "ps-export-csv",
+    "shell": "pwsh",
+    "command": "Export-Csv",
+    "summary": "将对象的属性写入 CSV 文件",
+    "details": [
+      "写入或覆盖 CSV 文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-export-csv"
+    ]
+  },
+  {
+    "id": "ps-export-csv",
+    "shell": "powershell.exe",
+    "command": "Export-Csv",
+    "summary": "将对象的属性写入 CSV 文件",
+    "details": [
+      "写入或覆盖 CSV 文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-export-csv"
+    ]
+  },
+  {
+    "id": "ps-get-help",
+    "shell": "pwsh",
+    "command": "Get-Help",
+    "summary": "查看 PowerShell 命令或主题的帮助",
+    "details": [
+      "使用 -Online 时可能打开浏览器"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-help"
+    ]
+  },
+  {
+    "id": "ps-get-help",
+    "shell": "powershell.exe",
+    "command": "Get-Help",
+    "summary": "查看 PowerShell 命令或主题的帮助",
+    "details": [
+      "使用 -Online 时可能打开浏览器"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-help"
+    ]
+  },
+  {
+    "id": "ps-get-alias",
+    "shell": "pwsh",
+    "command": "Get-Alias",
+    "summary": "查询 PowerShell 别名",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-alias"
+    ]
+  },
+  {
+    "id": "ps-get-alias",
+    "shell": "powershell.exe",
+    "command": "Get-Alias",
+    "summary": "查询 PowerShell 别名",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-alias"
+    ]
+  },
+  {
+    "id": "ps-get-variable",
+    "shell": "pwsh",
+    "command": "Get-Variable",
+    "summary": "查询 PowerShell 变量",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-variable"
+    ]
+  },
+  {
+    "id": "ps-get-variable",
+    "shell": "powershell.exe",
+    "command": "Get-Variable",
+    "summary": "查询 PowerShell 变量",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-variable"
+    ]
+  },
+  {
+    "id": "ps-set-variable",
+    "shell": "pwsh",
+    "command": "Set-Variable",
+    "summary": "设置 PowerShell 变量",
+    "details": [
+      "更改指定作用域的变量"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-set-variable"
+    ]
+  },
+  {
+    "id": "ps-set-variable",
+    "shell": "powershell.exe",
+    "command": "Set-Variable",
+    "summary": "设置 PowerShell 变量",
+    "details": [
+      "更改指定作用域的变量"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-set-variable"
+    ]
+  },
+  {
+    "id": "ps-get-date",
+    "shell": "pwsh",
+    "command": "Get-Date",
+    "summary": "获取或格式化日期时间",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-date"
+    ]
+  },
+  {
+    "id": "ps-get-date",
+    "shell": "powershell.exe",
+    "command": "Get-Date",
+    "summary": "获取或格式化日期时间",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-date"
+    ]
+  },
+  {
+    "id": "ps-get-module",
+    "shell": "pwsh",
+    "command": "Get-Module",
+    "summary": "查询 PowerShell 模块",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-module"
+    ]
+  },
+  {
+    "id": "ps-get-module",
+    "shell": "powershell.exe",
+    "command": "Get-Module",
+    "summary": "查询 PowerShell 模块",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-module"
+    ]
+  },
+  {
+    "id": "ps-import-module",
+    "shell": "pwsh",
+    "command": "Import-Module",
+    "summary": "将模块导入当前会话",
+    "details": [
+      "可能运行模块初始化代码"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-import-module"
+    ]
+  },
+  {
+    "id": "ps-import-module",
+    "shell": "powershell.exe",
+    "command": "Import-Module",
+    "summary": "将模块导入当前会话",
+    "details": [
+      "可能运行模块初始化代码"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-import-module"
+    ]
+  },
+  {
+    "id": "ps-start-process",
+    "shell": "pwsh",
+    "command": "Start-Process",
+    "summary": "启动进程",
+    "details": [
+      "可能启动程序或打开文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-start-process"
+    ]
+  },
+  {
+    "id": "ps-start-process",
+    "shell": "powershell.exe",
+    "command": "Start-Process",
+    "summary": "启动进程",
+    "details": [
+      "可能启动程序或打开文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-start-process"
+    ]
+  },
+  {
+    "id": "ps-wait-process",
+    "shell": "pwsh",
+    "command": "Wait-Process",
+    "summary": "等待指定进程退出",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-wait-process"
+    ]
+  },
+  {
+    "id": "ps-wait-process",
+    "shell": "powershell.exe",
+    "command": "Wait-Process",
+    "summary": "等待指定进程退出",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-wait-process"
+    ]
+  },
+  {
+    "id": "ps-start-sleep",
+    "shell": "pwsh",
+    "command": "Start-Sleep",
+    "summary": "暂停执行指定时长",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-start-sleep"
+    ]
+  },
+  {
+    "id": "ps-start-sleep",
+    "shell": "powershell.exe",
+    "command": "Start-Sleep",
+    "summary": "暂停执行指定时长",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-start-sleep"
+    ]
+  },
+  {
+    "id": "ps-get-service",
+    "shell": "pwsh",
+    "command": "Get-Service",
+    "summary": "查询 Windows 服务",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-service"
+    ]
+  },
+  {
+    "id": "ps-get-service",
+    "shell": "powershell.exe",
+    "command": "Get-Service",
+    "summary": "查询 Windows 服务",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-get-service"
+    ]
+  },
+  {
+    "id": "ps-test-connection",
+    "shell": "pwsh",
+    "command": "Test-Connection",
+    "summary": "向目标发送连通性探测",
+    "details": [
+      "通常发送 ICMP 回显请求"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-test-connection"
+    ]
+  },
+  {
+    "id": "ps-test-connection",
+    "shell": "powershell.exe",
+    "command": "Test-Connection",
+    "summary": "向目标发送连通性探测",
+    "details": [
+      "通常发送 ICMP 回显请求"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-test-connection"
+    ]
+  },
+  {
+    "id": "ps-invoke-webrequest",
+    "shell": "pwsh",
+    "command": "Invoke-WebRequest",
+    "summary": "发送 Web 请求并返回响应",
+    "details": [
+      "访问指定服务，使用 -OutFile 时可能写入文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-invoke-webrequest"
+    ]
+  },
+  {
+    "id": "ps-invoke-webrequest",
+    "shell": "powershell.exe",
+    "command": "Invoke-WebRequest",
+    "summary": "发送 Web 请求并返回响应",
+    "details": [
+      "访问指定服务，使用 -OutFile 时可能写入文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-invoke-webrequest"
+    ]
+  },
+  {
+    "id": "ps-invoke-restmethod",
+    "shell": "pwsh",
+    "command": "Invoke-RestMethod",
+    "summary": "调用 Web 接口并解析响应",
+    "details": [
+      "访问指定服务，使用 -OutFile 时可能写入文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-invoke-restmethod"
+    ]
+  },
+  {
+    "id": "ps-invoke-restmethod",
+    "shell": "powershell.exe",
+    "command": "Invoke-RestMethod",
+    "summary": "调用 Web 接口并解析响应",
+    "details": [
+      "访问指定服务，使用 -OutFile 时可能写入文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "ps-invoke-restmethod"
+    ]
+  },
+  {
+    "id": "windows-ping",
+    "shell": "pwsh",
+    "command": "ping",
+    "summary": "发送 ICMP 回显请求以检查连通性",
+    "details": [
+      "向目标发送网络探测请求"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "windows-ping"
+    ]
+  },
+  {
+    "id": "windows-ping",
+    "shell": "pwsh",
+    "command": "ping -n 2 127.0.0.1",
+    "summary": "发送 ICMP 回显请求以检查连通性，发送 2 次",
+    "details": [
+      "向目标发送网络探测请求"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "windows-ping"
+    ]
+  },
+  {
+    "id": "windows-ping",
+    "shell": "powershell.exe",
+    "command": "ping",
+    "summary": "发送 ICMP 回显请求以检查连通性",
+    "details": [
+      "向目标发送网络探测请求"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "windows-ping"
+    ]
+  },
+  {
+    "id": "windows-ping",
+    "shell": "powershell.exe",
+    "command": "ping -n 2 127.0.0.1",
+    "summary": "发送 ICMP 回显请求以检查连通性，发送 2 次",
+    "details": [
+      "向目标发送网络探测请求"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "windows-ping"
+    ]
+  },
+  {
+    "id": "git-status",
+    "shell": "pwsh",
+    "command": "git status",
+    "summary": "读取 Git 工作区与暂存区状态",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-status"
+    ]
+  },
+  {
+    "id": "git-status",
+    "shell": "pwsh",
+    "command": "git status -sb",
+    "summary": "读取 Git 工作区与暂存区状态，使用简短格式，包含分支信息",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-status"
+    ]
+  },
+  {
+    "id": "git-status",
+    "shell": "powershell.exe",
+    "command": "git status",
+    "summary": "读取 Git 工作区与暂存区状态",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-status"
+    ]
+  },
+  {
+    "id": "git-status",
+    "shell": "powershell.exe",
+    "command": "git status -sb",
+    "summary": "读取 Git 工作区与暂存区状态，使用简短格式，包含分支信息",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-status"
+    ]
+  },
+  {
+    "id": "git-status",
+    "shell": "bash",
+    "command": "git status",
+    "summary": "读取 Git 工作区与暂存区状态",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-status"
+    ]
+  },
+  {
+    "id": "git-status",
+    "shell": "bash",
+    "command": "git status -sb",
+    "summary": "读取 Git 工作区与暂存区状态，使用简短格式，包含分支信息",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-status"
+    ]
+  },
+  {
+    "id": "git-diff",
+    "shell": "pwsh",
+    "command": "git diff",
+    "summary": "查看 Git 差异",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-diff"
+    ]
+  },
+  {
+    "id": "git-diff",
+    "shell": "pwsh",
+    "command": "git diff --cached",
+    "summary": "查看 Git 差异，查看已暂存的变更",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-diff"
+    ]
+  },
+  {
+    "id": "git-diff",
+    "shell": "powershell.exe",
+    "command": "git diff",
+    "summary": "查看 Git 差异",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-diff"
+    ]
+  },
+  {
+    "id": "git-diff",
+    "shell": "powershell.exe",
+    "command": "git diff --cached",
+    "summary": "查看 Git 差异，查看已暂存的变更",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-diff"
+    ]
+  },
+  {
+    "id": "git-diff",
+    "shell": "bash",
+    "command": "git diff",
+    "summary": "查看 Git 差异",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-diff"
+    ]
+  },
+  {
+    "id": "git-diff",
+    "shell": "bash",
+    "command": "git diff --cached",
+    "summary": "查看 Git 差异，查看已暂存的变更",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-diff"
+    ]
+  },
+  {
+    "id": "git-log",
+    "shell": "pwsh",
+    "command": "git log",
+    "summary": "读取 Git 提交记录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-log"
+    ]
+  },
+  {
+    "id": "git-log",
+    "shell": "powershell.exe",
+    "command": "git log",
+    "summary": "读取 Git 提交记录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-log"
+    ]
+  },
+  {
+    "id": "git-log",
+    "shell": "bash",
+    "command": "git log",
+    "summary": "读取 Git 提交记录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-log"
+    ]
+  },
+  {
+    "id": "git-add",
+    "shell": "pwsh",
+    "command": "git add",
+    "summary": "把指定路径的当前内容加入 Git 暂存区",
+    "details": [
+      "更新 Git 暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-add"
+    ]
+  },
+  {
+    "id": "git-add",
+    "shell": "powershell.exe",
+    "command": "git add",
+    "summary": "把指定路径的当前内容加入 Git 暂存区",
+    "details": [
+      "更新 Git 暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-add"
+    ]
+  },
+  {
+    "id": "git-add",
+    "shell": "bash",
+    "command": "git add",
+    "summary": "把指定路径的当前内容加入 Git 暂存区",
+    "details": [
+      "更新 Git 暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-add"
+    ]
+  },
+  {
+    "id": "git-commit",
+    "shell": "pwsh",
+    "command": "git commit",
+    "summary": "创建一个 Git 本地提交",
+    "details": [
+      "更新本地提交历史"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-commit"
+    ]
+  },
+  {
+    "id": "git-commit",
+    "shell": "powershell.exe",
+    "command": "git commit",
+    "summary": "创建一个 Git 本地提交",
+    "details": [
+      "更新本地提交历史"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-commit"
+    ]
+  },
+  {
+    "id": "git-commit",
+    "shell": "bash",
+    "command": "git commit",
+    "summary": "创建一个 Git 本地提交",
+    "details": [
+      "更新本地提交历史"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-commit"
+    ]
+  },
+  {
+    "id": "git-push",
+    "shell": "pwsh",
+    "command": "git push",
+    "summary": "向远端仓库推送提交",
+    "details": [
+      "可能通过网络更改远端仓库内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-push"
+    ]
+  },
+  {
+    "id": "git-push",
+    "shell": "powershell.exe",
+    "command": "git push",
+    "summary": "向远端仓库推送提交",
+    "details": [
+      "可能通过网络更改远端仓库内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-push"
+    ]
+  },
+  {
+    "id": "git-push",
+    "shell": "bash",
+    "command": "git push",
+    "summary": "向远端仓库推送提交",
+    "details": [
+      "可能通过网络更改远端仓库内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-push"
+    ]
+  },
+  {
+    "id": "git-pull",
+    "shell": "pwsh",
+    "command": "git pull",
+    "summary": "从远端获取并整合提交",
+    "details": [
+      "可能访问网络并更改本地分支与工作区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-pull"
+    ]
+  },
+  {
+    "id": "git-pull",
+    "shell": "powershell.exe",
+    "command": "git pull",
+    "summary": "从远端获取并整合提交",
+    "details": [
+      "可能访问网络并更改本地分支与工作区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-pull"
+    ]
+  },
+  {
+    "id": "git-pull",
+    "shell": "bash",
+    "command": "git pull",
+    "summary": "从远端获取并整合提交",
+    "details": [
+      "可能访问网络并更改本地分支与工作区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-pull"
+    ]
+  },
+  {
+    "id": "git-checkout",
+    "shell": "pwsh",
+    "command": "git checkout",
+    "summary": "切换分支或恢复路径内容",
+    "details": [
+      "可能更改当前分支或工作区文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-checkout"
+    ]
+  },
+  {
+    "id": "git-checkout",
+    "shell": "powershell.exe",
+    "command": "git checkout",
+    "summary": "切换分支或恢复路径内容",
+    "details": [
+      "可能更改当前分支或工作区文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-checkout"
+    ]
+  },
+  {
+    "id": "git-checkout",
+    "shell": "bash",
+    "command": "git checkout",
+    "summary": "切换分支或恢复路径内容",
+    "details": [
+      "可能更改当前分支或工作区文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-checkout"
+    ]
+  },
+  {
+    "id": "git-version",
+    "shell": "pwsh",
+    "command": "git --version",
+    "summary": "显示 Git 版本",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-version"
+    ]
+  },
+  {
+    "id": "git-version",
+    "shell": "powershell.exe",
+    "command": "git --version",
+    "summary": "显示 Git 版本",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-version"
+    ]
+  },
+  {
+    "id": "git-version",
+    "shell": "bash",
+    "command": "git --version",
+    "summary": "显示 Git 版本",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-version"
+    ]
+  },
+  {
+    "id": "git-rev-parse-show-toplevel",
+    "shell": "pwsh",
+    "command": "git rev-parse --show-toplevel",
+    "summary": "显示 Git 工作树根目录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-rev-parse-show-toplevel"
+    ]
+  },
+  {
+    "id": "git-rev-parse-show-toplevel",
+    "shell": "powershell.exe",
+    "command": "git rev-parse --show-toplevel",
+    "summary": "显示 Git 工作树根目录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-rev-parse-show-toplevel"
+    ]
+  },
+  {
+    "id": "git-rev-parse-show-toplevel",
+    "shell": "bash",
+    "command": "git rev-parse --show-toplevel",
+    "summary": "显示 Git 工作树根目录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-rev-parse-show-toplevel"
+    ]
+  },
+  {
+    "id": "git-ls-files",
+    "shell": "pwsh",
+    "command": "git ls-files",
+    "summary": "列出 Git 索引或工作树中的文件",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-ls-files"
+    ]
+  },
+  {
+    "id": "git-ls-files",
+    "shell": "powershell.exe",
+    "command": "git ls-files",
+    "summary": "列出 Git 索引或工作树中的文件",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-ls-files"
+    ]
+  },
+  {
+    "id": "git-ls-files",
+    "shell": "bash",
+    "command": "git ls-files",
+    "summary": "列出 Git 索引或工作树中的文件",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-ls-files"
+    ]
+  },
+  {
+    "id": "git-check-ignore",
+    "shell": "pwsh",
+    "command": "git check-ignore",
+    "summary": "检查路径匹配的 Git 忽略规则",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-check-ignore"
+    ]
+  },
+  {
+    "id": "git-check-ignore",
+    "shell": "powershell.exe",
+    "command": "git check-ignore",
+    "summary": "检查路径匹配的 Git 忽略规则",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-check-ignore"
+    ]
+  },
+  {
+    "id": "git-check-ignore",
+    "shell": "bash",
+    "command": "git check-ignore",
+    "summary": "检查路径匹配的 Git 忽略规则",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-check-ignore"
+    ]
+  },
+  {
+    "id": "git-grep",
+    "shell": "pwsh",
+    "command": "git grep",
+    "summary": "搜索 Git 文件中的文本",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-grep"
+    ]
+  },
+  {
+    "id": "git-grep",
+    "shell": "powershell.exe",
+    "command": "git grep",
+    "summary": "搜索 Git 文件中的文本",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-grep"
+    ]
+  },
+  {
+    "id": "git-grep",
+    "shell": "bash",
+    "command": "git grep",
+    "summary": "搜索 Git 文件中的文本",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-grep"
+    ]
+  },
+  {
+    "id": "git-show",
+    "shell": "pwsh",
+    "command": "git show",
+    "summary": "查看 Git 对象的内容",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-show"
+    ]
+  },
+  {
+    "id": "git-show",
+    "shell": "powershell.exe",
+    "command": "git show",
+    "summary": "查看 Git 对象的内容",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-show"
+    ]
+  },
+  {
+    "id": "git-show",
+    "shell": "bash",
+    "command": "git show",
+    "summary": "查看 Git 对象的内容",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-show"
+    ]
+  },
+  {
+    "id": "git-blame",
+    "shell": "pwsh",
+    "command": "git blame",
+    "summary": "查看每行最后一次修改的提交",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-blame"
+    ]
+  },
+  {
+    "id": "git-blame",
+    "shell": "powershell.exe",
+    "command": "git blame",
+    "summary": "查看每行最后一次修改的提交",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-blame"
+    ]
+  },
+  {
+    "id": "git-blame",
+    "shell": "bash",
+    "command": "git blame",
+    "summary": "查看每行最后一次修改的提交",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-blame"
+    ]
+  },
+  {
+    "id": "git-reflog",
+    "shell": "pwsh",
+    "command": "git reflog",
+    "summary": "查看或管理 Git 引用更新记录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-reflog"
+    ]
+  },
+  {
+    "id": "git-reflog",
+    "shell": "powershell.exe",
+    "command": "git reflog",
+    "summary": "查看或管理 Git 引用更新记录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-reflog"
+    ]
+  },
+  {
+    "id": "git-reflog",
+    "shell": "bash",
+    "command": "git reflog",
+    "summary": "查看或管理 Git 引用更新记录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-reflog"
+    ]
+  },
+  {
+    "id": "git-merge-base",
+    "shell": "pwsh",
+    "command": "git merge-base",
+    "summary": "查找 Git 提交的共同祖先",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-merge-base"
+    ]
+  },
+  {
+    "id": "git-merge-base",
+    "shell": "powershell.exe",
+    "command": "git merge-base",
+    "summary": "查找 Git 提交的共同祖先",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-merge-base"
+    ]
+  },
+  {
+    "id": "git-merge-base",
+    "shell": "bash",
+    "command": "git merge-base",
+    "summary": "查找 Git 提交的共同祖先",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-merge-base"
+    ]
+  },
+  {
+    "id": "git-describe",
+    "shell": "pwsh",
+    "command": "git describe",
+    "summary": "用附近的 Git 引用描述提交",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-describe"
+    ]
+  },
+  {
+    "id": "git-describe",
+    "shell": "powershell.exe",
+    "command": "git describe",
+    "summary": "用附近的 Git 引用描述提交",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-describe"
+    ]
+  },
+  {
+    "id": "git-describe",
+    "shell": "bash",
+    "command": "git describe",
+    "summary": "用附近的 Git 引用描述提交",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-describe"
+    ]
+  },
+  {
+    "id": "git-init",
+    "shell": "pwsh",
+    "command": "git init",
+    "summary": "初始化 Git 仓库",
+    "details": [
+      "创建或重新初始化仓库元数据"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-init"
+    ]
+  },
+  {
+    "id": "git-init",
+    "shell": "powershell.exe",
+    "command": "git init",
+    "summary": "初始化 Git 仓库",
+    "details": [
+      "创建或重新初始化仓库元数据"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-init"
+    ]
+  },
+  {
+    "id": "git-init",
+    "shell": "bash",
+    "command": "git init",
+    "summary": "初始化 Git 仓库",
+    "details": [
+      "创建或重新初始化仓库元数据"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-init"
+    ]
+  },
+  {
+    "id": "git-clone",
+    "shell": "pwsh",
+    "command": "git clone",
+    "summary": "克隆 Git 仓库",
+    "details": [
+      "可能联网并创建本地仓库"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-clone"
+    ]
+  },
+  {
+    "id": "git-clone",
+    "shell": "powershell.exe",
+    "command": "git clone",
+    "summary": "克隆 Git 仓库",
+    "details": [
+      "可能联网并创建本地仓库"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-clone"
+    ]
+  },
+  {
+    "id": "git-clone",
+    "shell": "bash",
+    "command": "git clone",
+    "summary": "克隆 Git 仓库",
+    "details": [
+      "可能联网并创建本地仓库"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-clone"
+    ]
+  },
+  {
+    "id": "git-remote-v",
+    "shell": "pwsh",
+    "command": "git remote -v",
+    "summary": "列出 Git 远端及其地址",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-remote-v"
+    ]
+  },
+  {
+    "id": "git-remote-v",
+    "shell": "powershell.exe",
+    "command": "git remote -v",
+    "summary": "列出 Git 远端及其地址",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-remote-v"
+    ]
+  },
+  {
+    "id": "git-remote-v",
+    "shell": "bash",
+    "command": "git remote -v",
+    "summary": "列出 Git 远端及其地址",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-remote-v"
+    ]
+  },
+  {
+    "id": "git-fetch",
+    "shell": "pwsh",
+    "command": "git fetch",
+    "summary": "从 Git 远端获取对象和引用",
+    "details": [
+      "可能访问网络并更新本地远端跟踪引用"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-fetch"
+    ]
+  },
+  {
+    "id": "git-fetch",
+    "shell": "powershell.exe",
+    "command": "git fetch",
+    "summary": "从 Git 远端获取对象和引用",
+    "details": [
+      "可能访问网络并更新本地远端跟踪引用"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-fetch"
+    ]
+  },
+  {
+    "id": "git-fetch",
+    "shell": "bash",
+    "command": "git fetch",
+    "summary": "从 Git 远端获取对象和引用",
+    "details": [
+      "可能访问网络并更新本地远端跟踪引用"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-fetch"
+    ]
+  },
+  {
+    "id": "git-config",
+    "shell": "pwsh",
+    "command": "git config",
+    "summary": "读取或修改 Git 配置",
+    "details": [
+      "写入模式会更改配置"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-config"
+    ]
+  },
+  {
+    "id": "git-config",
+    "shell": "powershell.exe",
+    "command": "git config",
+    "summary": "读取或修改 Git 配置",
+    "details": [
+      "写入模式会更改配置"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-config"
+    ]
+  },
+  {
+    "id": "git-config",
+    "shell": "bash",
+    "command": "git config",
+    "summary": "读取或修改 Git 配置",
+    "details": [
+      "写入模式会更改配置"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-config"
+    ]
+  },
+  {
+    "id": "git-branch",
+    "shell": "pwsh",
+    "command": "git branch",
+    "summary": "查看或管理 Git 分支",
+    "details": [
+      "创建、移动或删除模式会修改分支引用"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-branch"
+    ]
+  },
+  {
+    "id": "git-branch",
+    "shell": "powershell.exe",
+    "command": "git branch",
+    "summary": "查看或管理 Git 分支",
+    "details": [
+      "创建、移动或删除模式会修改分支引用"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-branch"
+    ]
+  },
+  {
+    "id": "git-branch",
+    "shell": "bash",
+    "command": "git branch",
+    "summary": "查看或管理 Git 分支",
+    "details": [
+      "创建、移动或删除模式会修改分支引用"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-branch"
+    ]
+  },
+  {
+    "id": "git-switch",
+    "shell": "pwsh",
+    "command": "git switch",
+    "summary": "切换 Git 分支",
+    "details": [
+      "可能更改工作区，丢弃选项可能覆盖未提交修改"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-switch"
+    ]
+  },
+  {
+    "id": "git-switch",
+    "shell": "powershell.exe",
+    "command": "git switch",
+    "summary": "切换 Git 分支",
+    "details": [
+      "可能更改工作区，丢弃选项可能覆盖未提交修改"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-switch"
+    ]
+  },
+  {
+    "id": "git-switch",
+    "shell": "bash",
+    "command": "git switch",
+    "summary": "切换 Git 分支",
+    "details": [
+      "可能更改工作区，丢弃选项可能覆盖未提交修改"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-switch"
+    ]
+  },
+  {
+    "id": "git-merge",
+    "shell": "pwsh",
+    "command": "git merge",
+    "summary": "合并 Git 提交历史",
+    "details": [
+      "可能更新分支、暂存区和工作区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-merge"
+    ]
+  },
+  {
+    "id": "git-merge",
+    "shell": "powershell.exe",
+    "command": "git merge",
+    "summary": "合并 Git 提交历史",
+    "details": [
+      "可能更新分支、暂存区和工作区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-merge"
+    ]
+  },
+  {
+    "id": "git-merge",
+    "shell": "bash",
+    "command": "git merge",
+    "summary": "合并 Git 提交历史",
+    "details": [
+      "可能更新分支、暂存区和工作区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-merge"
+    ]
+  },
+  {
+    "id": "git-rebase",
+    "shell": "pwsh",
+    "command": "git rebase",
+    "summary": "将 Git 提交重新应用到新的基点",
+    "details": [
+      "可能重写本地提交并更改工作区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-rebase"
+    ]
+  },
+  {
+    "id": "git-rebase",
+    "shell": "powershell.exe",
+    "command": "git rebase",
+    "summary": "将 Git 提交重新应用到新的基点",
+    "details": [
+      "可能重写本地提交并更改工作区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-rebase"
+    ]
+  },
+  {
+    "id": "git-rebase",
+    "shell": "bash",
+    "command": "git rebase",
+    "summary": "将 Git 提交重新应用到新的基点",
+    "details": [
+      "可能重写本地提交并更改工作区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-rebase"
+    ]
+  },
+  {
+    "id": "git-cherry-pick",
+    "shell": "pwsh",
+    "command": "git cherry-pick",
+    "summary": "应用指定 Git 提交的改动",
+    "details": [
+      "可能更新暂存区、工作区及提交历史"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-cherry-pick"
+    ]
+  },
+  {
+    "id": "git-cherry-pick",
+    "shell": "powershell.exe",
+    "command": "git cherry-pick",
+    "summary": "应用指定 Git 提交的改动",
+    "details": [
+      "可能更新暂存区、工作区及提交历史"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-cherry-pick"
+    ]
+  },
+  {
+    "id": "git-cherry-pick",
+    "shell": "bash",
+    "command": "git cherry-pick",
+    "summary": "应用指定 Git 提交的改动",
+    "details": [
+      "可能更新暂存区、工作区及提交历史"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-cherry-pick"
+    ]
+  },
+  {
+    "id": "git-revert",
+    "shell": "pwsh",
+    "command": "git revert",
+    "summary": "创建反转指定改动的 Git 提交",
+    "details": [
+      "可能更新暂存区、工作区及提交历史"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-revert"
+    ]
+  },
+  {
+    "id": "git-revert",
+    "shell": "powershell.exe",
+    "command": "git revert",
+    "summary": "创建反转指定改动的 Git 提交",
+    "details": [
+      "可能更新暂存区、工作区及提交历史"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-revert"
+    ]
+  },
+  {
+    "id": "git-revert",
+    "shell": "bash",
+    "command": "git revert",
+    "summary": "创建反转指定改动的 Git 提交",
+    "details": [
+      "可能更新暂存区、工作区及提交历史"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-revert"
+    ]
+  },
+  {
+    "id": "git-tag",
+    "shell": "pwsh",
+    "command": "git tag",
+    "summary": "列出或管理 Git 标签",
+    "details": [
+      "创建或删除模式会更改标签引用"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-tag"
+    ]
+  },
+  {
+    "id": "git-tag",
+    "shell": "powershell.exe",
+    "command": "git tag",
+    "summary": "列出或管理 Git 标签",
+    "details": [
+      "创建或删除模式会更改标签引用"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-tag"
+    ]
+  },
+  {
+    "id": "git-tag",
+    "shell": "bash",
+    "command": "git tag",
+    "summary": "列出或管理 Git 标签",
+    "details": [
+      "创建或删除模式会更改标签引用"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-tag"
+    ]
+  },
+  {
+    "id": "git-restore",
+    "shell": "pwsh",
+    "command": "git restore",
+    "summary": "从指定来源恢复 Git 路径",
+    "details": [
+      "可能覆盖工作区内容或暂存内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-restore"
+    ]
+  },
+  {
+    "id": "git-restore",
+    "shell": "powershell.exe",
+    "command": "git restore",
+    "summary": "从指定来源恢复 Git 路径",
+    "details": [
+      "可能覆盖工作区内容或暂存内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-restore"
+    ]
+  },
+  {
+    "id": "git-restore",
+    "shell": "bash",
+    "command": "git restore",
+    "summary": "从指定来源恢复 Git 路径",
+    "details": [
+      "可能覆盖工作区内容或暂存内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-restore"
+    ]
+  },
+  {
+    "id": "git-reset",
+    "shell": "pwsh",
+    "command": "git reset",
+    "summary": "重置 Git 引用或暂存区",
+    "details": [
+      "硬重置可能丢弃已跟踪文件的本地改动"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-reset"
+    ]
+  },
+  {
+    "id": "git-reset",
+    "shell": "powershell.exe",
+    "command": "git reset",
+    "summary": "重置 Git 引用或暂存区",
+    "details": [
+      "硬重置可能丢弃已跟踪文件的本地改动"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-reset"
+    ]
+  },
+  {
+    "id": "git-reset",
+    "shell": "bash",
+    "command": "git reset",
+    "summary": "重置 Git 引用或暂存区",
+    "details": [
+      "硬重置可能丢弃已跟踪文件的本地改动"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-reset"
+    ]
+  },
+  {
+    "id": "git-clean",
+    "shell": "pwsh",
+    "command": "git clean",
+    "summary": "清理 Git 工作树中未跟踪的文件",
+    "details": [
+      "删除模式可能移除未跟踪文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-clean"
+    ]
+  },
+  {
+    "id": "git-clean",
+    "shell": "powershell.exe",
+    "command": "git clean",
+    "summary": "清理 Git 工作树中未跟踪的文件",
+    "details": [
+      "删除模式可能移除未跟踪文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-clean"
+    ]
+  },
+  {
+    "id": "git-clean",
+    "shell": "bash",
+    "command": "git clean",
+    "summary": "清理 Git 工作树中未跟踪的文件",
+    "details": [
+      "删除模式可能移除未跟踪文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-clean"
+    ]
+  },
+  {
+    "id": "git-rm",
+    "shell": "pwsh",
+    "command": "git rm",
+    "summary": "移除 Git 跟踪的文件",
+    "details": [
+      "通常从暂存区和工作树移除文件，使用 --cached 时仅处理暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-rm"
+    ]
+  },
+  {
+    "id": "git-rm",
+    "shell": "powershell.exe",
+    "command": "git rm",
+    "summary": "移除 Git 跟踪的文件",
+    "details": [
+      "通常从暂存区和工作树移除文件，使用 --cached 时仅处理暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-rm"
+    ]
+  },
+  {
+    "id": "git-rm",
+    "shell": "bash",
+    "command": "git rm",
+    "summary": "移除 Git 跟踪的文件",
+    "details": [
+      "通常从暂存区和工作树移除文件，使用 --cached 时仅处理暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-rm"
+    ]
+  },
+  {
+    "id": "git-mv",
+    "shell": "pwsh",
+    "command": "git mv",
+    "summary": "移动或重命名 Git 跟踪的路径",
+    "details": [
+      "可能移动工作区文件并更新暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-mv"
+    ]
+  },
+  {
+    "id": "git-mv",
+    "shell": "powershell.exe",
+    "command": "git mv",
+    "summary": "移动或重命名 Git 跟踪的路径",
+    "details": [
+      "可能移动工作区文件并更新暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-mv"
+    ]
+  },
+  {
+    "id": "git-mv",
+    "shell": "bash",
+    "command": "git mv",
+    "summary": "移动或重命名 Git 跟踪的路径",
+    "details": [
+      "可能移动工作区文件并更新暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-mv"
+    ]
+  },
+  {
+    "id": "git-stash-list",
+    "shell": "pwsh",
+    "command": "git stash list",
+    "summary": "列出 Git 暂存的工作进度",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-stash-list"
+    ]
+  },
+  {
+    "id": "git-stash-list",
+    "shell": "powershell.exe",
+    "command": "git stash list",
+    "summary": "列出 Git 暂存的工作进度",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-stash-list"
+    ]
+  },
+  {
+    "id": "git-stash-list",
+    "shell": "bash",
+    "command": "git stash list",
+    "summary": "列出 Git 暂存的工作进度",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-stash-list"
+    ]
+  },
+  {
+    "id": "git-stash-show",
+    "shell": "pwsh",
+    "command": "git stash show",
+    "summary": "查看 Git 暂存的工作进度",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-stash-show"
+    ]
+  },
+  {
+    "id": "git-stash-show",
+    "shell": "powershell.exe",
+    "command": "git stash show",
+    "summary": "查看 Git 暂存的工作进度",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-stash-show"
+    ]
+  },
+  {
+    "id": "git-stash-show",
+    "shell": "bash",
+    "command": "git stash show",
+    "summary": "查看 Git 暂存的工作进度",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-stash-show"
+    ]
+  },
+  {
+    "id": "git-stash-push",
+    "shell": "pwsh",
+    "command": "git stash push",
+    "summary": "保存当前 Git 工作进度",
+    "details": [
+      "保存工作进度后可能回退工作区及暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-stash-push"
+    ]
+  },
+  {
+    "id": "git-stash-push",
+    "shell": "powershell.exe",
+    "command": "git stash push",
+    "summary": "保存当前 Git 工作进度",
+    "details": [
+      "保存工作进度后可能回退工作区及暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-stash-push"
+    ]
+  },
+  {
+    "id": "git-stash-push",
+    "shell": "bash",
+    "command": "git stash push",
+    "summary": "保存当前 Git 工作进度",
+    "details": [
+      "保存工作进度后可能回退工作区及暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-stash-push"
+    ]
+  },
+  {
+    "id": "git-stash-pop",
+    "shell": "pwsh",
+    "command": "git stash pop",
+    "summary": "恢复并尝试移除 Git 暂存的工作进度",
+    "details": [
+      "可能更新工作区和暂存区，应用成功后移除该条目"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-stash-pop"
+    ]
+  },
+  {
+    "id": "git-stash-pop",
+    "shell": "powershell.exe",
+    "command": "git stash pop",
+    "summary": "恢复并尝试移除 Git 暂存的工作进度",
+    "details": [
+      "可能更新工作区和暂存区，应用成功后移除该条目"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-stash-pop"
+    ]
+  },
+  {
+    "id": "git-stash-pop",
+    "shell": "bash",
+    "command": "git stash pop",
+    "summary": "恢复并尝试移除 Git 暂存的工作进度",
+    "details": [
+      "可能更新工作区和暂存区，应用成功后移除该条目"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-stash-pop"
+    ]
+  },
+  {
+    "id": "git-worktree-list",
+    "shell": "pwsh",
+    "command": "git worktree list",
+    "summary": "列出 Git 工作树",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-worktree-list"
+    ]
+  },
+  {
+    "id": "git-worktree-list",
+    "shell": "powershell.exe",
+    "command": "git worktree list",
+    "summary": "列出 Git 工作树",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-worktree-list"
+    ]
+  },
+  {
+    "id": "git-worktree-list",
+    "shell": "bash",
+    "command": "git worktree list",
+    "summary": "列出 Git 工作树",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-worktree-list"
+    ]
+  },
+  {
+    "id": "git-worktree-add",
+    "shell": "pwsh",
+    "command": "git worktree add",
+    "summary": "添加 Git 工作树",
+    "details": [
+      "创建关联工作树，选项可能创建分支"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-worktree-add"
+    ]
+  },
+  {
+    "id": "git-worktree-add",
+    "shell": "powershell.exe",
+    "command": "git worktree add",
+    "summary": "添加 Git 工作树",
+    "details": [
+      "创建关联工作树，选项可能创建分支"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-worktree-add"
+    ]
+  },
+  {
+    "id": "git-worktree-add",
+    "shell": "bash",
+    "command": "git worktree add",
+    "summary": "添加 Git 工作树",
+    "details": [
+      "创建关联工作树，选项可能创建分支"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-worktree-add"
+    ]
+  },
+  {
+    "id": "git-worktree-remove",
+    "shell": "pwsh",
+    "command": "git worktree remove",
+    "summary": "移除 Git 工作树",
+    "details": [
+      "删除关联工作树，强制模式可能删除未提交内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-worktree-remove"
+    ]
+  },
+  {
+    "id": "git-worktree-remove",
+    "shell": "powershell.exe",
+    "command": "git worktree remove",
+    "summary": "移除 Git 工作树",
+    "details": [
+      "删除关联工作树，强制模式可能删除未提交内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-worktree-remove"
+    ]
+  },
+  {
+    "id": "git-worktree-remove",
+    "shell": "bash",
+    "command": "git worktree remove",
+    "summary": "移除 Git 工作树",
+    "details": [
+      "删除关联工作树，强制模式可能删除未提交内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-worktree-remove"
+    ]
+  },
+  {
+    "id": "git-ls-remote",
+    "shell": "pwsh",
+    "command": "git ls-remote",
+    "summary": "列出远端 Git 引用",
+    "details": [
+      "可能访问远端仓库"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-ls-remote"
+    ]
+  },
+  {
+    "id": "git-ls-remote",
+    "shell": "powershell.exe",
+    "command": "git ls-remote",
+    "summary": "列出远端 Git 引用",
+    "details": [
+      "可能访问远端仓库"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-ls-remote"
+    ]
+  },
+  {
+    "id": "git-ls-remote",
+    "shell": "bash",
+    "command": "git ls-remote",
+    "summary": "列出远端 Git 引用",
+    "details": [
+      "可能访问远端仓库"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-ls-remote"
+    ]
+  },
+  {
+    "id": "git-show-ref",
+    "shell": "pwsh",
+    "command": "git show-ref",
+    "summary": "列出或验证本地 Git 引用",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-show-ref"
+    ]
+  },
+  {
+    "id": "git-show-ref",
+    "shell": "powershell.exe",
+    "command": "git show-ref",
+    "summary": "列出或验证本地 Git 引用",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-show-ref"
+    ]
+  },
+  {
+    "id": "git-show-ref",
+    "shell": "bash",
+    "command": "git show-ref",
+    "summary": "列出或验证本地 Git 引用",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-show-ref"
+    ]
+  },
+  {
+    "id": "git-ls-tree",
+    "shell": "pwsh",
+    "command": "git ls-tree",
+    "summary": "列出 Git 树对象中的条目",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-ls-tree"
+    ]
+  },
+  {
+    "id": "git-ls-tree",
+    "shell": "powershell.exe",
+    "command": "git ls-tree",
+    "summary": "列出 Git 树对象中的条目",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-ls-tree"
+    ]
+  },
+  {
+    "id": "git-ls-tree",
+    "shell": "bash",
+    "command": "git ls-tree",
+    "summary": "列出 Git 树对象中的条目",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-ls-tree"
+    ]
+  },
+  {
+    "id": "git-submodule-status",
+    "shell": "pwsh",
+    "command": "git submodule status",
+    "summary": "查看 Git 子模块状态",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-submodule-status"
+    ]
+  },
+  {
+    "id": "git-submodule-status",
+    "shell": "powershell.exe",
+    "command": "git submodule status",
+    "summary": "查看 Git 子模块状态",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-submodule-status"
+    ]
+  },
+  {
+    "id": "git-submodule-status",
+    "shell": "bash",
+    "command": "git submodule status",
+    "summary": "查看 Git 子模块状态",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-submodule-status"
+    ]
+  },
+  {
+    "id": "git-apply",
+    "shell": "pwsh",
+    "command": "git apply",
+    "summary": "应用 Git 补丁",
+    "details": [
+      "可能更改工作区或暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-apply"
+    ]
+  },
+  {
+    "id": "git-apply",
+    "shell": "pwsh",
+    "command": "git apply --check example.patch",
+    "summary": "检查 Git 补丁能否应用",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-apply"
+    ]
+  },
+  {
+    "id": "git-apply",
+    "shell": "powershell.exe",
+    "command": "git apply",
+    "summary": "应用 Git 补丁",
+    "details": [
+      "可能更改工作区或暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-apply"
+    ]
+  },
+  {
+    "id": "git-apply",
+    "shell": "powershell.exe",
+    "command": "git apply --check example.patch",
+    "summary": "检查 Git 补丁能否应用",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-apply"
+    ]
+  },
+  {
+    "id": "git-apply",
+    "shell": "bash",
+    "command": "git apply",
+    "summary": "应用 Git 补丁",
+    "details": [
+      "可能更改工作区或暂存区"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-apply"
+    ]
+  },
+  {
+    "id": "git-apply",
+    "shell": "bash",
+    "command": "git apply --check example.patch",
+    "summary": "检查 Git 补丁能否应用",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "git-apply"
+    ]
+  },
+  {
+    "id": "bash-cd",
+    "shell": "bash",
+    "command": "cd",
+    "summary": "切换 Bash 当前工作目录",
+    "details": [
+      "更改当前 Bash 会话的目录"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-cd"
+    ]
+  },
+  {
+    "id": "bash-pwd",
+    "shell": "bash",
+    "command": "pwd",
+    "summary": "显示 Bash 当前工作目录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-pwd"
+    ]
+  },
+  {
+    "id": "bash-printf",
+    "shell": "bash",
+    "command": "printf",
+    "summary": "按格式输出文本",
+    "details": [
+      "使用 -v 时写入变量"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-printf"
+    ]
+  },
+  {
+    "id": "bash-echo",
+    "shell": "bash",
+    "command": "echo",
+    "summary": "输出文本",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-echo"
+    ]
+  },
+  {
+    "id": "bash-exit",
+    "shell": "bash",
+    "command": "exit",
+    "summary": "退出 Bash",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-exit"
+    ]
+  },
+  {
+    "id": "bash-export",
+    "shell": "bash",
+    "command": "export",
+    "summary": "导出变量供后续子进程使用",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-export"
+    ]
+  },
+  {
+    "id": "bash-test",
+    "shell": "bash",
+    "command": "test",
+    "summary": "判断条件是否成立",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-test"
+    ]
+  },
+  {
+    "id": "bash-command-v",
+    "shell": "bash",
+    "command": "command -v",
+    "summary": "查询命令将如何解析",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-command-v"
+    ]
+  },
+  {
+    "id": "bash-ls",
+    "shell": "bash",
+    "command": "ls",
+    "summary": "列出目录或文件信息",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-ls"
+    ]
+  },
+  {
+    "id": "bash-cat",
+    "shell": "bash",
+    "command": "cat",
+    "summary": "连接文件或标准输入并输出",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-cat"
+    ]
+  },
+  {
+    "id": "bash-head",
+    "shell": "bash",
+    "command": "head",
+    "summary": "读取文件或标准输入的开头",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-head"
+    ]
+  },
+  {
+    "id": "bash-tail",
+    "shell": "bash",
+    "command": "tail",
+    "summary": "读取文件或标准输入的末尾",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-tail"
+    ]
+  },
+  {
+    "id": "bash-find",
+    "shell": "bash",
+    "command": "find",
+    "summary": "按条件遍历并查找文件",
+    "details": [
+      "使用动作表达式时可能执行命令或删除文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-find"
+    ]
+  },
+  {
+    "id": "bash-grep",
+    "shell": "bash",
+    "command": "grep",
+    "summary": "在文本中查找匹配行",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-grep"
+    ]
+  },
+  {
+    "id": "bash-sed",
+    "shell": "bash",
+    "command": "sed",
+    "summary": "按编辑指令处理文本",
+    "details": [
+      "使用 -i 时可能就地编辑文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-sed"
+    ]
+  },
+  {
+    "id": "bash-awk",
+    "shell": "bash",
+    "command": "awk",
+    "summary": "按规则处理文本字段",
+    "details": [
+      "执行指定的 awk 程序"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-awk"
+    ]
+  },
+  {
+    "id": "bash-wc",
+    "shell": "bash",
+    "command": "wc",
+    "summary": "统计文本的行、单词或字节",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-wc"
+    ]
+  },
+  {
+    "id": "bash-sort",
+    "shell": "bash",
+    "command": "sort",
+    "summary": "排序文本行",
+    "details": [
+      "使用输出文件选项时写入指定文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-sort"
+    ]
+  },
+  {
+    "id": "bash-uniq",
+    "shell": "bash",
+    "command": "uniq",
+    "summary": "处理相邻的重复文本行",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-uniq"
+    ]
+  },
+  {
+    "id": "bash-cut",
+    "shell": "bash",
+    "command": "cut",
+    "summary": "提取每行的指定字段或位置",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-cut"
+    ]
+  },
+  {
+    "id": "bash-tr",
+    "shell": "bash",
+    "command": "tr",
+    "summary": "转换或删除输入中的字符",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-tr"
+    ]
+  },
+  {
+    "id": "bash-tee",
+    "shell": "bash",
+    "command": "tee",
+    "summary": "复制标准输入到标准输出和文件",
+    "details": [
+      "写入或追加到文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-tee"
+    ]
+  },
+  {
+    "id": "bash-diff",
+    "shell": "bash",
+    "command": "diff",
+    "summary": "比较文件或目录内容",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-diff"
+    ]
+  },
+  {
+    "id": "bash-mkdir",
+    "shell": "bash",
+    "command": "mkdir",
+    "summary": "创建目录",
+    "details": [
+      "可能创建父目录"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-mkdir"
+    ]
+  },
+  {
+    "id": "bash-touch",
+    "shell": "bash",
+    "command": "touch",
+    "summary": "更新文件时间戳",
+    "details": [
+      "默认创建不存在的文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-touch"
+    ]
+  },
+  {
+    "id": "bash-cp",
+    "shell": "bash",
+    "command": "cp",
+    "summary": "复制文件或目录",
+    "details": [
+      "可能覆盖已有文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-cp"
+    ]
+  },
+  {
+    "id": "bash-mv",
+    "shell": "bash",
+    "command": "mv",
+    "summary": "移动或重命名文件或目录",
+    "details": [
+      "可能覆盖已有文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-mv"
+    ]
+  },
+  {
+    "id": "bash-rm",
+    "shell": "bash",
+    "command": "rm",
+    "summary": "删除文件或目录",
+    "details": [
+      "递归选项可能删除目录中的内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-rm"
+    ]
+  },
+  {
+    "id": "bash-xargs",
+    "shell": "bash",
+    "command": "xargs",
+    "summary": "使用输入构建参数并运行命令",
+    "details": [
+      "可能多次调用指定命令"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-xargs"
+    ]
+  },
+  {
+    "id": "bash-basename",
+    "shell": "bash",
+    "command": "basename",
+    "summary": "提取路径末尾的名称",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-basename"
+    ]
+  },
+  {
+    "id": "bash-dirname",
+    "shell": "bash",
+    "command": "dirname",
+    "summary": "提取路径的目录部分",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-dirname"
+    ]
+  },
+  {
+    "id": "bash-realpath",
+    "shell": "bash",
+    "command": "realpath",
+    "summary": "解析并显示绝对路径",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-realpath"
+    ]
+  },
+  {
+    "id": "bash-readlink",
+    "shell": "bash",
+    "command": "readlink",
+    "summary": "读取符号链接或解析目标路径",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-readlink"
+    ]
+  },
+  {
+    "id": "bash-mktemp",
+    "shell": "bash",
+    "command": "mktemp",
+    "summary": "创建临时文件或目录",
+    "details": [
+      "默认创建临时文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-mktemp"
+    ]
+  },
+  {
+    "id": "bash-du",
+    "shell": "bash",
+    "command": "du",
+    "summary": "估算文件或目录占用空间",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-du"
+    ]
+  },
+  {
+    "id": "bash-df",
+    "shell": "bash",
+    "command": "df",
+    "summary": "报告文件系统可用空间",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-df"
+    ]
+  },
+  {
+    "id": "bash-printenv",
+    "shell": "bash",
+    "command": "printenv",
+    "summary": "打印环境变量值",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-printenv"
+    ]
+  },
+  {
+    "id": "bash-gzip",
+    "shell": "bash",
+    "command": "gzip",
+    "summary": "使用 gzip 压缩文件",
+    "details": [
+      "默认可能用压缩文件替换原文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-gzip"
+    ]
+  },
+  {
+    "id": "bash-gunzip",
+    "shell": "bash",
+    "command": "gunzip",
+    "summary": "解压 gzip 文件",
+    "details": [
+      "默认可能用解压结果替换原文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-gunzip"
+    ]
+  },
+  {
+    "id": "bash-unzip",
+    "shell": "bash",
+    "command": "unzip",
+    "summary": "解包或检查 ZIP 归档",
+    "details": [
+      "解包时可能创建或覆盖文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-unzip"
+    ]
+  },
+  {
+    "id": "bash-sha256sum",
+    "shell": "bash",
+    "command": "sha256sum",
+    "summary": "计算或校验 SHA-256 校验和",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-sha256sum"
+    ]
+  },
+  {
+    "id": "bash-chmod",
+    "shell": "bash",
+    "command": "chmod",
+    "summary": "更改文件或目录权限",
+    "details": [
+      "修改访问权限，实际效果取决于文件系统"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "bash-chmod"
+    ]
+  },
+  {
+    "id": "python",
+    "shell": "pwsh",
+    "command": "python",
+    "summary": "启动 Python 解释器",
+    "details": [
+      "可能执行脚本或内嵌代码；业务行为未知"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python"
+    ]
+  },
+  {
+    "id": "python",
+    "shell": "powershell.exe",
+    "command": "python",
+    "summary": "启动 Python 解释器",
+    "details": [
+      "可能执行脚本或内嵌代码；业务行为未知"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python"
+    ]
+  },
+  {
+    "id": "python",
+    "shell": "bash",
+    "command": "python",
+    "summary": "启动 Python 解释器",
+    "details": [
+      "可能执行脚本或内嵌代码；业务行为未知"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python"
+    ]
+  },
+  {
+    "id": "python3",
+    "shell": "pwsh",
+    "command": "python3",
+    "summary": "启动 Python 解释器",
+    "details": [
+      "可能执行脚本或内嵌代码；业务行为未知"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python3"
+    ]
+  },
+  {
+    "id": "python3",
+    "shell": "powershell.exe",
+    "command": "python3",
+    "summary": "启动 Python 解释器",
+    "details": [
+      "可能执行脚本或内嵌代码；业务行为未知"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python3"
+    ]
+  },
+  {
+    "id": "python3",
+    "shell": "bash",
+    "command": "python3",
+    "summary": "启动 Python 解释器",
+    "details": [
+      "可能执行脚本或内嵌代码；业务行为未知"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python3"
+    ]
+  },
+  {
+    "id": "python-launcher",
+    "shell": "pwsh",
+    "command": "py",
+    "summary": "启动 Python 解释器",
+    "details": [
+      "可能执行脚本或内嵌代码；业务行为未知"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python-launcher"
+    ]
+  },
+  {
+    "id": "python-launcher",
+    "shell": "powershell.exe",
+    "command": "py",
+    "summary": "启动 Python 解释器",
+    "details": [
+      "可能执行脚本或内嵌代码；业务行为未知"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python-launcher"
+    ]
+  },
+  {
+    "id": "python-launcher",
+    "shell": "bash",
+    "command": "py",
+    "summary": "启动 Python 解释器",
+    "details": [
+      "可能执行脚本或内嵌代码；业务行为未知"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python-launcher"
+    ]
+  },
+  {
+    "id": "node",
+    "shell": "pwsh",
+    "command": "node",
+    "summary": "启动 Node.js 解释器",
+    "details": [
+      "可能执行脚本或内嵌代码；业务行为未知"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "node"
+    ]
+  },
+  {
+    "id": "node",
+    "shell": "powershell.exe",
+    "command": "node",
+    "summary": "启动 Node.js 解释器",
+    "details": [
+      "可能执行脚本或内嵌代码；业务行为未知"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "node"
+    ]
+  },
+  {
+    "id": "node",
+    "shell": "bash",
+    "command": "node",
+    "summary": "启动 Node.js 解释器",
+    "details": [
+      "可能执行脚本或内嵌代码；业务行为未知"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "node"
+    ]
+  },
+  {
+    "id": "npm-install",
+    "shell": "pwsh",
+    "command": "npm install",
+    "summary": "安装 npm 依赖",
+    "details": [
+      "可能联网下载包并更改 node_modules 或锁文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-install"
+    ]
+  },
+  {
+    "id": "npm-install",
+    "shell": "powershell.exe",
+    "command": "npm install",
+    "summary": "安装 npm 依赖",
+    "details": [
+      "可能联网下载包并更改 node_modules 或锁文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-install"
+    ]
+  },
+  {
+    "id": "npm-install",
+    "shell": "bash",
+    "command": "npm install",
+    "summary": "安装 npm 依赖",
+    "details": [
+      "可能联网下载包并更改 node_modules 或锁文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-install"
+    ]
+  },
+  {
+    "id": "npm-test",
+    "shell": "pwsh",
+    "command": "npm test",
+    "summary": "执行项目声明的 npm 测试脚本",
+    "details": [
+      "运行 package.json 中声明的脚本，可能触发关联的生命周期脚本"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-test"
+    ]
+  },
+  {
+    "id": "npm-test",
+    "shell": "powershell.exe",
+    "command": "npm test",
+    "summary": "执行项目声明的 npm 测试脚本",
+    "details": [
+      "运行 package.json 中声明的脚本，可能触发关联的生命周期脚本"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-test"
+    ]
+  },
+  {
+    "id": "npm-test",
+    "shell": "bash",
+    "command": "npm test",
+    "summary": "执行项目声明的 npm 测试脚本",
+    "details": [
+      "运行 package.json 中声明的脚本，可能触发关联的生命周期脚本"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-test"
+    ]
+  },
+  {
+    "id": "npm-run",
+    "shell": "pwsh",
+    "command": "npm run",
+    "summary": "执行项目声明的 npm 脚本",
+    "details": [
+      "运行 package.json 中声明的脚本，可能触发关联的生命周期脚本"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-run"
+    ]
+  },
+  {
+    "id": "npm-run",
+    "shell": "powershell.exe",
+    "command": "npm run",
+    "summary": "执行项目声明的 npm 脚本",
+    "details": [
+      "运行 package.json 中声明的脚本，可能触发关联的生命周期脚本"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-run"
+    ]
+  },
+  {
+    "id": "npm-run",
+    "shell": "bash",
+    "command": "npm run",
+    "summary": "执行项目声明的 npm 脚本",
+    "details": [
+      "运行 package.json 中声明的脚本，可能触发关联的生命周期脚本"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-run"
+    ]
+  },
+  {
+    "id": "rg",
+    "shell": "pwsh",
+    "command": "rg",
+    "summary": "递归搜索匹配的文本行",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "rg"
+    ]
+  },
+  {
+    "id": "rg",
+    "shell": "powershell.exe",
+    "command": "rg",
+    "summary": "递归搜索匹配的文本行",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "rg"
+    ]
+  },
+  {
+    "id": "rg",
+    "shell": "bash",
+    "command": "rg",
+    "summary": "递归搜索匹配的文本行",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "rg"
+    ]
+  },
+  {
+    "id": "fd",
+    "shell": "pwsh",
+    "command": "fd",
+    "summary": "按名称模式查找文件和目录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "fd"
+    ]
+  },
+  {
+    "id": "fd",
+    "shell": "powershell.exe",
+    "command": "fd",
+    "summary": "按名称模式查找文件和目录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "fd"
+    ]
+  },
+  {
+    "id": "fd",
+    "shell": "bash",
+    "command": "fd",
+    "summary": "按名称模式查找文件和目录",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "fd"
+    ]
+  },
+  {
+    "id": "npm-ci",
+    "shell": "pwsh",
+    "command": "npm ci",
+    "summary": "按锁文件安装 npm 依赖",
+    "details": [
+      "安装前移除已有 node_modules，可能联网下载依赖"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-ci"
+    ]
+  },
+  {
+    "id": "npm-ci",
+    "shell": "powershell.exe",
+    "command": "npm ci",
+    "summary": "按锁文件安装 npm 依赖",
+    "details": [
+      "安装前移除已有 node_modules，可能联网下载依赖"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-ci"
+    ]
+  },
+  {
+    "id": "npm-ci",
+    "shell": "bash",
+    "command": "npm ci",
+    "summary": "按锁文件安装 npm 依赖",
+    "details": [
+      "安装前移除已有 node_modules，可能联网下载依赖"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-ci"
+    ]
+  },
+  {
+    "id": "npm-exec",
+    "shell": "pwsh",
+    "command": "npm exec",
+    "summary": "通过 npm 执行包提供的命令",
+    "details": [
+      "可能下载并执行 npm 包"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-exec"
+    ]
+  },
+  {
+    "id": "npm-exec",
+    "shell": "powershell.exe",
+    "command": "npm exec",
+    "summary": "通过 npm 执行包提供的命令",
+    "details": [
+      "可能下载并执行 npm 包"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-exec"
+    ]
+  },
+  {
+    "id": "npm-exec",
+    "shell": "bash",
+    "command": "npm exec",
+    "summary": "通过 npm 执行包提供的命令",
+    "details": [
+      "可能下载并执行 npm 包"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-exec"
+    ]
+  },
+  {
+    "id": "npm-list",
+    "shell": "pwsh",
+    "command": "npm list",
+    "summary": "列出已安装的 npm 依赖",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-list"
+    ]
+  },
+  {
+    "id": "npm-list",
+    "shell": "powershell.exe",
+    "command": "npm list",
+    "summary": "列出已安装的 npm 依赖",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-list"
+    ]
+  },
+  {
+    "id": "npm-list",
+    "shell": "bash",
+    "command": "npm list",
+    "summary": "列出已安装的 npm 依赖",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npm-list"
+    ]
+  },
+  {
+    "id": "npx",
+    "shell": "pwsh",
+    "command": "npx",
+    "summary": "通过 npm 执行包提供的命令",
+    "details": [
+      "可能下载并执行 npm 包"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npx"
+    ]
+  },
+  {
+    "id": "npx",
+    "shell": "powershell.exe",
+    "command": "npx",
+    "summary": "通过 npm 执行包提供的命令",
+    "details": [
+      "可能下载并执行 npm 包"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npx"
+    ]
+  },
+  {
+    "id": "npx",
+    "shell": "bash",
+    "command": "npx",
+    "summary": "通过 npm 执行包提供的命令",
+    "details": [
+      "可能下载并执行 npm 包"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "npx"
+    ]
+  },
+  {
+    "id": "pnpm-install",
+    "shell": "pwsh",
+    "command": "pnpm install",
+    "summary": "安装 pnpm 项目依赖",
+    "details": [
+      "可能更新依赖目录或锁文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "pnpm-install"
+    ]
+  },
+  {
+    "id": "pnpm-install",
+    "shell": "powershell.exe",
+    "command": "pnpm install",
+    "summary": "安装 pnpm 项目依赖",
+    "details": [
+      "可能更新依赖目录或锁文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "pnpm-install"
+    ]
+  },
+  {
+    "id": "pnpm-install",
+    "shell": "bash",
+    "command": "pnpm install",
+    "summary": "安装 pnpm 项目依赖",
+    "details": [
+      "可能更新依赖目录或锁文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "pnpm-install"
+    ]
+  },
+  {
+    "id": "pnpm-run",
+    "shell": "pwsh",
+    "command": "pnpm run",
+    "summary": "运行项目声明的 pnpm 脚本",
+    "details": [
+      "运行 package.json 中声明的脚本"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "pnpm-run"
+    ]
+  },
+  {
+    "id": "pnpm-run",
+    "shell": "powershell.exe",
+    "command": "pnpm run",
+    "summary": "运行项目声明的 pnpm 脚本",
+    "details": [
+      "运行 package.json 中声明的脚本"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "pnpm-run"
+    ]
+  },
+  {
+    "id": "pnpm-run",
+    "shell": "bash",
+    "command": "pnpm run",
+    "summary": "运行项目声明的 pnpm 脚本",
+    "details": [
+      "运行 package.json 中声明的脚本"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "pnpm-run"
+    ]
+  },
+  {
+    "id": "pip-install",
+    "shell": "pwsh",
+    "command": "pip install",
+    "summary": "安装 Python 软件包",
+    "details": [
+      "可能访问软件包索引并更改 Python 环境"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "pip-install"
+    ]
+  },
+  {
+    "id": "pip-install",
+    "shell": "powershell.exe",
+    "command": "pip install",
+    "summary": "安装 Python 软件包",
+    "details": [
+      "可能访问软件包索引并更改 Python 环境"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "pip-install"
+    ]
+  },
+  {
+    "id": "pip-install",
+    "shell": "bash",
+    "command": "pip install",
+    "summary": "安装 Python 软件包",
+    "details": [
+      "可能访问软件包索引并更改 Python 环境"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "pip-install"
+    ]
+  },
+  {
+    "id": "pip-show",
+    "shell": "pwsh",
+    "command": "pip show",
+    "summary": "显示已安装 Python 软件包的信息",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "pip-show"
+    ]
+  },
+  {
+    "id": "pip-show",
+    "shell": "powershell.exe",
+    "command": "pip show",
+    "summary": "显示已安装 Python 软件包的信息",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "pip-show"
+    ]
+  },
+  {
+    "id": "pip-show",
+    "shell": "bash",
+    "command": "pip show",
+    "summary": "显示已安装 Python 软件包的信息",
+    "details": [],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "pip-show"
+    ]
+  },
+  {
+    "id": "uv-sync",
+    "shell": "pwsh",
+    "command": "uv sync",
+    "summary": "同步 Python 项目环境",
+    "details": [
+      "可能更新项目环境和锁文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "uv-sync"
+    ]
+  },
+  {
+    "id": "uv-sync",
+    "shell": "powershell.exe",
+    "command": "uv sync",
+    "summary": "同步 Python 项目环境",
+    "details": [
+      "可能更新项目环境和锁文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "uv-sync"
+    ]
+  },
+  {
+    "id": "uv-sync",
+    "shell": "bash",
+    "command": "uv sync",
+    "summary": "同步 Python 项目环境",
+    "details": [
+      "可能更新项目环境和锁文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "uv-sync"
+    ]
+  },
+  {
+    "id": "uv-run",
+    "shell": "pwsh",
+    "command": "uv run",
+    "summary": "在 Python 项目环境中运行命令",
+    "details": [
+      "可能在运行前同步项目环境"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "uv-run"
+    ]
+  },
+  {
+    "id": "uv-run",
+    "shell": "powershell.exe",
+    "command": "uv run",
+    "summary": "在 Python 项目环境中运行命令",
+    "details": [
+      "可能在运行前同步项目环境"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "uv-run"
+    ]
+  },
+  {
+    "id": "uv-run",
+    "shell": "bash",
+    "command": "uv run",
+    "summary": "在 Python 项目环境中运行命令",
+    "details": [
+      "可能在运行前同步项目环境"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "uv-run"
+    ]
+  },
+  {
+    "id": "python-venv",
+    "shell": "pwsh",
+    "command": "python -m venv",
+    "summary": "创建 Python 虚拟环境",
+    "details": [
+      "使用 --clear 时可能清除现有环境目录的内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python-venv"
+    ]
+  },
+  {
+    "id": "python-venv",
+    "shell": "powershell.exe",
+    "command": "python -m venv",
+    "summary": "创建 Python 虚拟环境",
+    "details": [
+      "使用 --clear 时可能清除现有环境目录的内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python-venv"
+    ]
+  },
+  {
+    "id": "python-venv",
+    "shell": "bash",
+    "command": "python -m venv",
+    "summary": "创建 Python 虚拟环境",
+    "details": [
+      "使用 --clear 时可能清除现有环境目录的内容"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python-venv"
+    ]
+  },
+  {
+    "id": "python-pytest",
+    "shell": "pwsh",
+    "command": "python -m pytest",
+    "summary": "运行 pytest 测试",
+    "details": [
+      "可能加载项目配置和插件并执行测试代码"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python-pytest"
+    ]
+  },
+  {
+    "id": "python-pytest",
+    "shell": "powershell.exe",
+    "command": "python -m pytest",
+    "summary": "运行 pytest 测试",
+    "details": [
+      "可能加载项目配置和插件并执行测试代码"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python-pytest"
+    ]
+  },
+  {
+    "id": "python-pytest",
+    "shell": "bash",
+    "command": "python -m pytest",
+    "summary": "运行 pytest 测试",
+    "details": [
+      "可能加载项目配置和插件并执行测试代码"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "python-pytest"
+    ]
+  },
+  {
+    "id": "curl",
+    "shell": "pwsh",
+    "command": "curl.exe",
+    "summary": "在客户端和服务器之间传输数据",
+    "details": [
+      "可能访问网络并写入指定文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "curl"
+    ]
+  },
+  {
+    "id": "curl",
+    "shell": "powershell.exe",
+    "command": "curl.exe",
+    "summary": "在客户端和服务器之间传输数据",
+    "details": [
+      "可能访问网络并写入指定文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "curl"
+    ]
+  },
+  {
+    "id": "curl",
+    "shell": "bash",
+    "command": "curl",
+    "summary": "在客户端和服务器之间传输数据",
+    "details": [
+      "可能访问网络并写入指定文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "curl"
+    ]
+  },
+  {
+    "id": "tar",
+    "shell": "pwsh",
+    "command": "tar",
+    "summary": "创建、查看或解包 tar 归档",
+    "details": [
+      "创建或解包模式可能写入文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "tar"
+    ]
+  },
+  {
+    "id": "tar",
+    "shell": "powershell.exe",
+    "command": "tar",
+    "summary": "创建、查看或解包 tar 归档",
+    "details": [
+      "创建或解包模式可能写入文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "tar"
+    ]
+  },
+  {
+    "id": "tar",
+    "shell": "bash",
+    "command": "tar",
+    "summary": "创建、查看或解包 tar 归档",
+    "details": [
+      "创建或解包模式可能写入文件"
+    ],
+    "ruleVersion": 5,
+    "ruleIds": [
+      "tar"
+    ]
+  }
+]

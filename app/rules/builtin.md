@@ -321,7 +321,6 @@
         "启动另一个 PowerShell 进程"
       ]
     },
-
     {
       "id": "ps-get-location",
       "shell": "powershell",
@@ -1000,7 +999,6 @@
         "ping -n 2 127.0.0.1"
       ]
     },
-
     {
       "id": "git-status",
       "shell": "any",
@@ -1026,6 +1024,12 @@
       "command": "git",
       "subcommand": "diff",
       "summary": "查看 Git 差异",
+      "parameters": {
+        "-C": "指定工作目录",
+        "-c": "指定配置或输出格式",
+        "--git-dir": "指定 Git 数据目录",
+        "--work-tree": "指定 Git 工作树目录"
+      },
       "switches": [
         "--staged",
         "--stat",
@@ -1043,6 +1047,14 @@
       "command": "git",
       "subcommand": "log",
       "summary": "读取 Git 提交记录",
+      "parameters": {
+        "-n": "指定数量上限",
+        "--max-count": "限制提交记录条数",
+        "-C": "指定工作目录",
+        "-c": "指定配置或输出格式",
+        "--git-dir": "指定 Git 数据目录",
+        "--work-tree": "指定 Git 工作树目录"
+      },
       "switches": [
         "--oneline",
         "--graph",
@@ -1133,7 +1145,6 @@
         "可能更改当前分支或工作区文件"
       ]
     },
-
     {
       "id": "git-version",
       "shell": "any",
@@ -1428,6 +1439,14 @@
       "command": "git",
       "subcommand": "restore",
       "summary": "从指定来源恢复 Git 路径",
+      "parameters": {
+        "-s": "指定恢复来源",
+        "--source": "指定恢复来源",
+        "-C": "指定工作目录",
+        "-c": "指定配置或输出格式",
+        "--git-dir": "指定 Git 数据目录",
+        "--work-tree": "指定 Git 工作树目录"
+      },
       "switches": [
         "--staged",
         "--worktree",
@@ -1443,6 +1462,12 @@
       "command": "git",
       "subcommand": "reset",
       "summary": "重置 Git 引用或暂存区",
+      "parameters": {
+        "-C": "指定工作目录",
+        "-c": "指定配置或输出格式",
+        "--git-dir": "指定 Git 数据目录",
+        "--work-tree": "指定 Git 工作树目录"
+      },
       "switches": [
         "--soft",
         "--mixed",
@@ -1458,6 +1483,12 @@
       "command": "git",
       "subcommand": "clean",
       "summary": "清理 Git 工作树中未跟踪的文件",
+      "parameters": {
+        "-C": "指定工作目录",
+        "-c": "指定配置或输出格式",
+        "--git-dir": "指定 Git 数据目录",
+        "--work-tree": "指定 Git 工作树目录"
+      },
       "switches": [
         "-n",
         "--dry-run",
@@ -1662,7 +1693,6 @@
         "git apply --check example.patch"
       ]
     },
-
     {
       "id": "bash-cd",
       "shell": "bash",
@@ -1814,8 +1844,8 @@
       "command": "grep",
       "summary": "在文本中查找匹配行",
       "parameters": {
-        "-e": "指定搜索模式",
-        "--regexp": "指定搜索模式",
+        "-e": "指定搜索或编辑表达式",
+        "--regexp": "指定搜索表达式",
         "-f": "从文件读取搜索模式",
         "--file": "从文件读取搜索模式"
       },
@@ -1829,7 +1859,10 @@
         "-r",
         "--recursive",
         "-v",
-        "--invert-match"
+        "--invert-match",
+        "-l",
+        "--files-with-matches",
+        "-R"
       ]
     },
     {
@@ -1839,17 +1872,14 @@
       "summary": "按编辑指令处理文本",
       "parameters": {
         "-e": "添加编辑指令",
-        "-f": "从文件读取编辑指令",
-        "-i": "就地编辑文件，可指定备份后缀",
-        "--in-place": "就地编辑文件，可指定备份后缀"
+        "-f": "从文件读取编辑指令"
       },
       "switches": [
         "-n",
         "--quiet",
-        "-E"
-      ],
-      "effects": [
-        "使用 -i 时可能就地编辑文件"
+        "-E",
+        "-i",
+        "--in-place"
       ]
     },
     {
@@ -1857,6 +1887,9 @@
       "shell": "bash",
       "command": "awk",
       "summary": "按规则处理文本字段",
+      "parameters": {
+        "-F": "指定字段分隔符"
+      },
       "effects": [
         "执行指定的 awk 程序"
       ]
@@ -1917,6 +1950,12 @@
       "shell": "bash",
       "command": "cut",
       "summary": "提取每行的指定字段或位置",
+      "parameters": {
+        "-d": "指定分隔符或请求数据",
+        "--delimiter": "指定字段分隔符",
+        "-f": "指定要提取的字段",
+        "--fields": "指定要提取的字段"
+      },
       "switches": [
         "-s",
         "--only-delimited"
@@ -1972,7 +2011,7 @@
         "--verbose"
       ],
       "effects": [
-        "可能创建父目录"
+        "创建指定目录"
       ]
     },
     {
@@ -2042,7 +2081,7 @@
         "--interactive"
       ],
       "effects": [
-        "递归选项可能删除目录中的内容"
+        "删除指定文件或目录"
       ]
     },
     {
@@ -2050,6 +2089,10 @@
       "shell": "bash",
       "command": "xargs",
       "summary": "使用输入构建参数并运行命令",
+      "parameters": {
+        "-n": "指定数量上限",
+        "--max-args": "限制每次调用的参数个数"
+      },
       "switches": [
         "-0",
         "--null",
@@ -2226,7 +2269,6 @@
         "修改访问权限，实际效果取决于文件系统"
       ]
     },
-
     {
       "id": "python",
       "shell": "any",
@@ -2287,11 +2329,20 @@
       "command": "npm",
       "subcommand": "install",
       "summary": "安装 npm 依赖",
+      "parameters": {
+        "--prefix": "指定 npm 项目目录",
+        "--workspace": "选择工作区",
+        "-w": "选择工作区"
+      },
       "switches": [
         "--save-dev",
         "--global",
         "--ignore-scripts",
-        "--package-lock-only"
+        "--package-lock-only",
+        "-D",
+        "--dry-run",
+        "-g",
+        "--offline"
       ],
       "effects": [
         "可能联网下载包并更改 node_modules 或锁文件"
@@ -2303,6 +2354,14 @@
       "command": "npm",
       "subcommand": "test",
       "summary": "执行项目声明的 npm 测试脚本",
+      "parameters": {
+        "--prefix": "指定 npm 项目目录",
+        "--workspace": "选择工作区",
+        "-w": "选择工作区"
+      },
+      "switches": [
+        "--ignore-scripts"
+      ],
       "effects": [
         "运行 package.json 中声明的脚本，可能触发关联的生命周期脚本"
       ]
@@ -2314,13 +2373,17 @@
       "subcommand": "run",
       "summary": "执行项目声明的 npm 脚本",
       "parameters": {
-        "--workspace": "选择工作区"
+        "--workspace": "选择工作区",
+        "--prefix": "指定 npm 项目目录",
+        "-w": "选择工作区"
       },
+      "switches": [
+        "--ignore-scripts"
+      ],
       "effects": [
         "运行 package.json 中声明的脚本，可能触发关联的生命周期脚本"
       ]
     },
-
     {
       "id": "rg",
       "shell": "any",
@@ -2330,7 +2393,9 @@
         "-g": "筛选路径模式",
         "--glob": "筛选路径模式",
         "-t": "筛选文件类型",
-        "--type": "筛选文件类型"
+        "--type": "筛选文件类型",
+        "-e": "指定搜索或编辑表达式",
+        "--regexp": "指定搜索表达式"
       },
       "switches": [
         "-n",
@@ -2342,7 +2407,12 @@
         "--files",
         "--hidden",
         "-l",
-        "--files-with-matches"
+        "--files-with-matches",
+        "-r",
+        "-R",
+        "--recursive",
+        "-v",
+        "--invert-match"
       ]
     },
     {
@@ -2372,7 +2442,10 @@
       "subcommand": "ci",
       "summary": "按锁文件安装 npm 依赖",
       "parameters": {
-        "--omit": "排除指定依赖类型"
+        "--omit": "排除指定依赖类型",
+        "--prefix": "指定 npm 项目目录",
+        "--workspace": "选择工作区",
+        "-w": "选择工作区"
       },
       "switches": [
         "--ignore-scripts"
@@ -2388,10 +2461,14 @@
       "subcommand": "exec",
       "summary": "通过 npm 执行包提供的命令",
       "parameters": {
-        "--package": "指定提供命令的包"
+        "--package": "指定提供命令的包",
+        "--prefix": "指定 npm 项目目录",
+        "--workspace": "选择工作区",
+        "-w": "选择工作区"
       },
       "switches": [
-        "--yes"
+        "--yes",
+        "--ignore-scripts"
       ],
       "effects": [
         "可能下载并执行 npm 包"
@@ -2435,11 +2512,19 @@
       "command": "pnpm",
       "subcommand": "install",
       "summary": "安装 pnpm 项目依赖",
+      "parameters": {
+        "--dir": "指定项目目录",
+        "-C": "指定工作目录",
+        "--filter": "选择工作区项目"
+      },
       "switches": [
         "--frozen-lockfile",
         "--offline",
         "--ignore-scripts",
-        "--prod"
+        "--prod",
+        "-D",
+        "--save-dev",
+        "--lockfile-only"
       ],
       "effects": [
         "可能更新依赖目录或锁文件"
@@ -2451,6 +2536,15 @@
       "command": "pnpm",
       "subcommand": "run",
       "summary": "运行项目声明的 pnpm 脚本",
+      "parameters": {
+        "--dir": "指定项目目录",
+        "-C": "指定工作目录",
+        "--filter": "选择工作区项目"
+      },
+      "switches": [
+        "--offline",
+        "--ignore-scripts"
+      ],
       "effects": [
         "运行 package.json 中声明的脚本"
       ]
@@ -2491,6 +2585,10 @@
       "command": "uv",
       "subcommand": "sync",
       "summary": "同步 Python 项目环境",
+      "parameters": {
+        "--project": "指定 Python 项目目录",
+        "--directory": "切换工作目录"
+      },
       "switches": [
         "--locked",
         "--frozen",
@@ -2507,6 +2605,10 @@
       "command": "uv",
       "subcommand": "run",
       "summary": "在 Python 项目环境中运行命令",
+      "parameters": {
+        "--project": "指定 Python 项目目录",
+        "--directory": "切换工作目录"
+      },
       "switches": [
         "--no-sync",
         "--locked",
@@ -2560,7 +2662,16 @@
       "summary": "在客户端和服务器之间传输数据",
       "parameters": {
         "-o": "指定输出文件",
-        "--output": "指定输出文件"
+        "--output": "指定输出文件",
+        "-X": "指定请求方法",
+        "--request": "指定请求方法",
+        "-d": "指定分隔符或请求数据",
+        "--data": "提交请求数据",
+        "--data-raw": "提交文本请求数据",
+        "--data-binary": "按原样提交请求数据",
+        "--json": "提交 JSON 请求数据",
+        "-H": "添加请求头",
+        "--header": "添加请求头"
       },
       "switches": [
         "-I",
@@ -2568,10 +2679,14 @@
         "-L",
         "--location",
         "-s",
-        "--silent"
+        "--silent",
+        "-S",
+        "--show-error",
+        "-f",
+        "--fail"
       ],
       "effects": [
-        "可能访问网络并写入指定文件"
+        "访问网络"
       ]
     },
     {
@@ -2592,6 +2707,1094 @@
       ],
       "effects": [
         "创建或解包模式可能写入文件"
+      ]
+    },
+    {
+      "id": "ps-compress-archive",
+      "shell": "powershell",
+      "command": "Compress-Archive",
+      "summary": "将指定文件或目录压缩为 ZIP 文件",
+      "parameters": {
+        "-Path": "指定来源路径",
+        "-LiteralPath": "按原样指定来源路径",
+        "-DestinationPath": "指定目标路径",
+        "-CompressionLevel": "指定压缩程度"
+      },
+      "switches": [
+        "-Force",
+        "-Update",
+        "-WhatIf"
+      ],
+      "effects": [
+        "写入 ZIP 压缩文件"
+      ],
+      "examples": [
+        "Compress-Archive a.txt a.zip"
+      ]
+    },
+    {
+      "id": "ps-expand-archive",
+      "shell": "powershell",
+      "command": "Expand-Archive",
+      "summary": "将 ZIP 压缩包解压到指定位置",
+      "parameters": {
+        "-Path": "指定来源路径",
+        "-LiteralPath": "按原样指定来源路径",
+        "-DestinationPath": "指定目标路径"
+      },
+      "switches": [
+        "-Force",
+        "-WhatIf"
+      ],
+      "effects": [
+        "创建解压后的文件"
+      ],
+      "examples": [
+        "Expand-Archive a.zip out"
+      ]
+    },
+    {
+      "id": "ps-get-nettcpconnection",
+      "shell": "powershell",
+      "command": "Get-NetTCPConnection",
+      "summary": "查看当前 TCP 连接",
+      "parameters": {
+        "-LocalPort": "筛选本地端口",
+        "-RemotePort": "筛选远程端口",
+        "-State": "筛选连接状态",
+        "-OwningProcess": "筛选所属进程 ID"
+      },
+      "examples": [
+        "Get-NetTCPConnection -LocalPort 443"
+      ]
+    },
+    {
+      "id": "ps-test-netconnection",
+      "shell": "powershell",
+      "command": "Test-NetConnection",
+      "summary": "检查主机或端口的网络连通性",
+      "parameters": {
+        "-ComputerName": "指定要检查的主机",
+        "-Port": "指定要检查的 TCP 端口",
+        "-InformationLevel": "选择显示信息的详细程度"
+      },
+      "switches": [
+        "-TraceRoute"
+      ],
+      "effects": [
+        "访问网络进行连通性检查"
+      ],
+      "examples": [
+        "Test-NetConnection example.com -Port 443"
+      ]
+    },
+    {
+      "id": "bash-jq",
+      "shell": "bash",
+      "command": "jq",
+      "summary": "读取并提取 JSON 数据",
+      "switches": [
+        "-r",
+        "--raw-output",
+        "-c",
+        "--compact-output"
+      ],
+      "examples": [
+        "jq -r '.name' data.json"
+      ]
+    },
+    {
+      "id": "bash-stat",
+      "shell": "bash",
+      "command": "stat",
+      "summary": "查看文件属性",
+      "parameters": {
+        "-c": "指定配置或输出格式",
+        "--format": "指定输出格式"
+      },
+      "switches": [
+        "-L",
+        "--dereference"
+      ],
+      "examples": [
+        "stat a.txt"
+      ]
+    },
+    {
+      "id": "bash-file",
+      "shell": "bash",
+      "command": "file",
+      "summary": "识别文件类型",
+      "switches": [
+        "-b",
+        "--brief",
+        "-i",
+        "--mime",
+        "-L",
+        "--dereference"
+      ],
+      "examples": [
+        "file a.txt"
+      ]
+    },
+    {
+      "id": "bash-ps",
+      "shell": "bash",
+      "command": "ps",
+      "summary": "查看进程信息",
+      "parameters": {
+        "-p": "指定进程 ID",
+        "--pid": "指定进程 ID",
+        "-o": "指定显示的进程字段",
+        "--format": "指定输出格式"
+      },
+      "switches": [
+        "-e",
+        "-A",
+        "-f"
+      ],
+      "examples": [
+        "ps -ef"
+      ]
+    },
+    {
+      "id": "pnpm-exec",
+      "shell": "any",
+      "command": "pnpm",
+      "subcommand": "exec",
+      "summary": "在项目环境中执行工具",
+      "parameters": {
+        "--dir": "指定项目目录",
+        "-C": "指定工作目录",
+        "--filter": "选择工作区项目"
+      },
+      "switches": [
+        "-r",
+        "--recursive"
+      ],
+      "effects": [
+        "执行指定工具，影响取决于工具本身"
+      ],
+      "examples": [
+        "pnpm exec eslint src"
+      ]
+    },
+    {
+      "id": "npm-uninstall",
+      "shell": "any",
+      "command": "npm",
+      "subcommand": "uninstall",
+      "summary": "移除 npm 依赖",
+      "parameters": {
+        "--prefix": "指定 npm 项目目录",
+        "--workspace": "选择工作区",
+        "-w": "选择工作区"
+      },
+      "switches": [
+        "--global",
+        "-g",
+        "--ignore-scripts",
+        "--no-save",
+        "--dry-run"
+      ],
+      "effects": [
+        "更改依赖目录、依赖声明或锁文件"
+      ],
+      "examples": [
+        "npm uninstall lodash"
+      ]
+    },
+    {
+      "id": "pip-list",
+      "shell": "any",
+      "command": "pip",
+      "subcommand": "list",
+      "summary": "列出已安装的 Python 包",
+      "parameters": {
+        "--format": "指定输出格式",
+        "--path": "查看指定路径中的 Python 包"
+      },
+      "switches": [
+        "--outdated",
+        "--uptodate",
+        "--local",
+        "--user"
+      ],
+      "examples": [
+        "pip list --format=json"
+      ]
+    },
+    {
+      "id": "uv-add",
+      "shell": "any",
+      "command": "uv",
+      "subcommand": "add",
+      "summary": "为 Python 项目添加依赖",
+      "parameters": {
+        "--project": "指定 Python 项目目录",
+        "--directory": "切换工作目录",
+        "--group": "选择项目依赖组",
+        "--optional": "指定可选依赖组"
+      },
+      "switches": [
+        "--dev",
+        "--offline",
+        "--no-sync",
+        "--frozen",
+        "--locked"
+      ],
+      "effects": [
+        "更改项目依赖声明、锁文件或环境"
+      ],
+      "examples": [
+        "uv add requests --dev"
+      ]
+    },
+    {
+      "id": "ps-get-clipboard",
+      "shell": "powershell",
+      "command": "Get-Clipboard",
+      "summary": "读取剪贴板中的文本并输出",
+      "parameters": {},
+      "switches": [
+        "-Raw"
+      ],
+      "examples": [
+        "Get-Clipboard -Raw"
+      ]
+    },
+    {
+      "id": "ps-set-clipboard",
+      "shell": "powershell",
+      "command": "Set-Clipboard",
+      "summary": "将文本写入剪贴板",
+      "parameters": {
+        "-Value": "写入的文本"
+      },
+      "switches": [
+        "-Append",
+        "-PassThru",
+        "-WhatIf"
+      ],
+      "effects": [
+        "更改剪贴板中的文本"
+      ],
+      "examples": [
+        "Set-Clipboard -Value hello"
+      ]
+    },
+    {
+      "id": "ps-get-computerinfo",
+      "shell": "powershell",
+      "command": "Get-ComputerInfo",
+      "summary": "查看本机操作系统与硬件信息",
+      "parameters": {
+        "-Property": "选择信息字段"
+      },
+      "switches": [],
+      "examples": [
+        "Get-ComputerInfo -Property OsName,OsVersion"
+      ]
+    },
+    {
+      "id": "ps-get-ciminstance",
+      "shell": "powershell",
+      "command": "Get-CimInstance",
+      "summary": "查询系统管理信息并输出对象",
+      "parameters": {
+        "-ClassName": "查询的 CIM 类",
+        "-Namespace": "CIM 命名空间",
+        "-Filter": "筛选条件",
+        "-ComputerName": "目标计算机",
+        "-Query": "查询语句",
+        "-Property": "选择字段"
+      },
+      "switches": [
+        "-KeyOnly"
+      ],
+      "examples": [
+        "Get-CimInstance Win32_OperatingSystem"
+      ]
+    },
+    {
+      "id": "ps-get-psdrive",
+      "shell": "powershell",
+      "command": "Get-PSDrive",
+      "summary": "列出 PowerShell 驱动器及其根路径",
+      "parameters": {
+        "-Name": "驱动器名称",
+        "-PSProvider": "提供程序",
+        "-Scope": "查询作用域"
+      },
+      "switches": [],
+      "examples": [
+        "Get-PSDrive -PSProvider FileSystem"
+      ]
+    },
+    {
+      "id": "ps-get-executionpolicy",
+      "shell": "powershell",
+      "command": "Get-ExecutionPolicy",
+      "summary": "查看 PowerShell 脚本执行策略",
+      "parameters": {
+        "-Scope": "查询作用域"
+      },
+      "switches": [
+        "-List"
+      ],
+      "examples": [
+        "Get-ExecutionPolicy -List"
+      ]
+    },
+    {
+      "id": "ps-resolve-dnsname",
+      "shell": "powershell",
+      "command": "Resolve-DnsName",
+      "summary": "查询名称对应的 DNS 记录",
+      "parameters": {
+        "-Name": "查询名称",
+        "-Type": "记录类型",
+        "-Server": "DNS 服务器"
+      },
+      "switches": [
+        "-DnsOnly",
+        "-NoHostsFile",
+        "-QuickTimeout",
+        "-TcpOnly",
+        "-CacheOnly"
+      ],
+      "effects": [
+        "可能向 DNS 服务器发送查询"
+      ],
+      "examples": [
+        "Resolve-DnsName example.com -Type A"
+      ]
+    },
+    {
+      "id": "ps-get-netipaddress",
+      "shell": "powershell",
+      "command": "Get-NetIPAddress",
+      "summary": "查看网络接口上的 IP 地址与前缀信息",
+      "parameters": {
+        "-InterfaceAlias": "接口名称",
+        "-InterfaceIndex": "接口编号",
+        "-AddressFamily": "地址族",
+        "-IPAddress": "IP 地址",
+        "-Type": "地址类型",
+        "-AddressState": "地址状态"
+      },
+      "switches": [],
+      "examples": [
+        "Get-NetIPAddress -AddressFamily IPv4"
+      ]
+    },
+    {
+      "id": "npm-outdated",
+      "shell": "any",
+      "command": "npm",
+      "subcommand": "outdated",
+      "summary": "查询依赖的当前版本、允许更新版本和最新版本",
+      "parameters": {
+        "--prefix": "指定项目目录",
+        "--workspace": "选择工作区",
+        "-w": "选择工作区"
+      },
+      "switches": [
+        "--global",
+        "-g",
+        "--json",
+        "--long",
+        "--all",
+        "--offline"
+      ],
+      "effects": [
+        "访问软件包索引查询版本"
+      ],
+      "examples": [
+        "npm outdated --json"
+      ]
+    },
+    {
+      "id": "npm-update",
+      "shell": "any",
+      "command": "npm",
+      "subcommand": "update",
+      "summary": "在版本约束内更新依赖",
+      "parameters": {
+        "--prefix": "指定项目目录",
+        "--workspace": "选择工作区",
+        "-w": "选择工作区"
+      },
+      "switches": [
+        "--global",
+        "-g",
+        "--dry-run",
+        "--ignore-scripts",
+        "--no-save",
+        "--save",
+        "--offline",
+        "--package-lock-only"
+      ],
+      "effects": [
+        "可能访问软件包索引并更新依赖"
+      ],
+      "examples": [
+        "npm update lodash --dry-run"
+      ]
+    },
+    {
+      "id": "pnpm-add",
+      "shell": "any",
+      "command": "pnpm",
+      "subcommand": "add",
+      "summary": "为项目添加依赖",
+      "parameters": {
+        "--dir": "指定项目目录",
+        "-C": "指定项目目录",
+        "--filter": "选择工作区"
+      },
+      "switches": [
+        "--save-dev",
+        "-D",
+        "--save-prod",
+        "-P",
+        "--save-optional",
+        "-O",
+        "--global",
+        "-g",
+        "--offline",
+        "--ignore-scripts",
+        "--lockfile-only",
+        "--save-exact",
+        "-E"
+      ],
+      "effects": [
+        "更改项目依赖声明和锁文件"
+      ],
+      "examples": [
+        "pnpm add -D typescript"
+      ]
+    },
+    {
+      "id": "pnpm-remove",
+      "shell": "any",
+      "command": "pnpm",
+      "subcommand": "remove",
+      "summary": "移除项目依赖",
+      "parameters": {
+        "--dir": "指定项目目录",
+        "-C": "指定项目目录",
+        "--filter": "选择工作区"
+      },
+      "switches": [
+        "--global",
+        "-g",
+        "--save-dev",
+        "-D",
+        "--save-prod",
+        "-P",
+        "--save-optional",
+        "-O",
+        "--ignore-scripts"
+      ],
+      "effects": [
+        "更改依赖目录、依赖声明和锁文件"
+      ],
+      "examples": [
+        "pnpm remove lodash"
+      ]
+    },
+    {
+      "id": "pnpm-list",
+      "shell": "any",
+      "command": "pnpm",
+      "subcommand": "list",
+      "summary": "列出已安装依赖的版本与依赖树",
+      "parameters": {
+        "--dir": "指定项目目录",
+        "-C": "指定项目目录",
+        "--filter": "选择工作区",
+        "--depth": "依赖树深度"
+      },
+      "switches": [
+        "--json",
+        "--long",
+        "--global",
+        "-g",
+        "--recursive",
+        "-r",
+        "--prod",
+        "-P",
+        "--dev",
+        "-D"
+      ],
+      "examples": [
+        "pnpm list --depth 1"
+      ]
+    },
+    {
+      "id": "pnpm-why",
+      "shell": "any",
+      "command": "pnpm",
+      "subcommand": "why",
+      "summary": "显示哪些包依赖指定的包",
+      "parameters": {
+        "--dir": "指定项目目录",
+        "-C": "指定项目目录",
+        "--filter": "选择工作区"
+      },
+      "switches": [
+        "--json",
+        "--recursive",
+        "-r",
+        "--long"
+      ],
+      "examples": [
+        "pnpm why lodash"
+      ]
+    },
+    {
+      "id": "pip-uninstall",
+      "shell": "any",
+      "command": "pip",
+      "subcommand": "uninstall",
+      "summary": "从 Python 环境卸载软件包",
+      "parameters": {
+        "-r": "从文件读取包名",
+        "--requirement": "从文件读取包名"
+      },
+      "switches": [
+        "-y",
+        "--yes"
+      ],
+      "effects": [
+        "移除 Python 环境中已安装的软件包"
+      ],
+      "examples": [
+        "pip uninstall -y requests"
+      ]
+    },
+    {
+      "id": "pip-freeze",
+      "shell": "any",
+      "command": "pip",
+      "subcommand": "freeze",
+      "summary": "按 requirements 格式输出已安装 Python 包及版本",
+      "parameters": {
+        "--exclude": "排除指定包",
+        "--path": "查看指定安装路径",
+        "-r": "沿用文件中的顺序与注释",
+        "--requirement": "沿用文件中的顺序与注释"
+      },
+      "switches": [
+        "--all",
+        "--local",
+        "--user",
+        "--exclude-editable"
+      ],
+      "examples": [
+        "pip freeze --all"
+      ]
+    },
+    {
+      "id": "pip-check",
+      "shell": "any",
+      "command": "pip",
+      "subcommand": "check",
+      "summary": "检查已安装 Python 包的依赖是否缺失或版本冲突",
+      "parameters": {},
+      "switches": [],
+      "examples": [
+        "pip check"
+      ]
+    },
+    {
+      "id": "uv-remove",
+      "shell": "any",
+      "command": "uv",
+      "subcommand": "remove",
+      "summary": "从 Python 项目移除依赖",
+      "parameters": {
+        "--project": "指定项目目录",
+        "--directory": "切换工作目录",
+        "--group": "选择依赖组",
+        "--optional": "选择可选依赖组"
+      },
+      "switches": [
+        "--dev",
+        "--no-sync",
+        "--offline",
+        "--frozen",
+        "--locked"
+      ],
+      "effects": [
+        "更改项目依赖声明、锁文件或环境"
+      ],
+      "examples": [
+        "uv remove requests --no-sync"
+      ]
+    },
+    {
+      "id": "uv-lock",
+      "shell": "any",
+      "command": "uv",
+      "subcommand": "lock",
+      "summary": "解析项目依赖并生成或更新 uv.lock",
+      "parameters": {
+        "--project": "指定项目目录",
+        "--directory": "切换工作目录",
+        "--upgrade-package": "更新指定包"
+      },
+      "switches": [
+        "--check",
+        "--check-exists",
+        "--upgrade",
+        "-U",
+        "--locked",
+        "--offline"
+      ],
+      "effects": [
+        "可能访问软件包索引并更新锁文件"
+      ],
+      "examples": [
+        "uv lock --check"
+      ]
+    },
+    {
+      "id": "uv-tree",
+      "shell": "any",
+      "command": "uv",
+      "subcommand": "tree",
+      "summary": "显示 Python 项目的依赖树",
+      "parameters": {
+        "--project": "指定项目目录",
+        "--directory": "切换工作目录",
+        "--depth": "依赖树深度",
+        "--package": "选择包",
+        "--group": "选择依赖组"
+      },
+      "switches": [
+        "--locked",
+        "--frozen",
+        "--offline",
+        "--invert",
+        "--no-dedupe"
+      ],
+      "effects": [
+        "可能解析依赖并更新锁文件"
+      ],
+      "examples": [
+        "uv tree --frozen"
+      ]
+    },
+    {
+      "id": "git-bisect",
+      "shell": "any",
+      "command": "git",
+      "subcommand": "bisect",
+      "summary": "用二分查找定位引入问题的 Git 提交",
+      "parameters": {
+        "-C": "指定仓库目录"
+      },
+      "switches": [
+        "--no-checkout",
+        "--first-parent"
+      ],
+      "effects": [
+        "可能切换检出的提交并更改二分查找状态"
+      ],
+      "examples": [
+        "git bisect start HEAD v1.0"
+      ]
+    },
+    {
+      "id": "git-archive",
+      "shell": "any",
+      "command": "git",
+      "subcommand": "archive",
+      "summary": "将指定 Git 提交中的文件导出为归档",
+      "parameters": {
+        "-C": "指定仓库目录",
+        "-o": "归档输出文件",
+        "--output": "归档输出文件",
+        "--format": "归档格式",
+        "--prefix": "归档内路径前缀",
+        "--remote": "远程仓库"
+      },
+      "switches": [
+        "--list",
+        "-l",
+        "--verbose",
+        "-v"
+      ],
+      "examples": [
+        "git archive --format=zip -o source.zip HEAD"
+      ]
+    },
+    {
+      "id": "git-shortlog",
+      "shell": "any",
+      "command": "git",
+      "subcommand": "shortlog",
+      "summary": "按作者汇总 Git 提交记录",
+      "parameters": {
+        "-C": "指定仓库目录",
+        "--author": "筛选作者",
+        "--since": "开始时间",
+        "--group": "分组方式"
+      },
+      "switches": [
+        "-s",
+        "--summary",
+        "-n",
+        "--numbered",
+        "-e",
+        "--email",
+        "--all",
+        "--no-merges"
+      ],
+      "examples": [
+        "git shortlog -sn HEAD"
+      ]
+    },
+    {
+      "id": "git-submodule-update",
+      "shell": "any",
+      "command": "git",
+      "subcommand": "submodule update",
+      "summary": "将 Git 子模块更新到记录的提交",
+      "parameters": {
+        "-C": "指定仓库目录",
+        "--depth": "克隆深度",
+        "--jobs": "并行任务数",
+        "-j": "并行任务数"
+      },
+      "switches": [
+        "--init",
+        "--recursive",
+        "--remote",
+        "--checkout",
+        "--merge",
+        "--rebase",
+        "--force",
+        "--no-fetch"
+      ],
+      "effects": [
+        "更改子模块工作树，必要时克隆或获取提交"
+      ],
+      "examples": [
+        "git submodule update --init --recursive"
+      ]
+    },
+    {
+      "id": "git-rev-list",
+      "shell": "any",
+      "command": "git",
+      "subcommand": "rev-list",
+      "summary": "列出 Git 提交历史中的提交对象",
+      "parameters": {
+        "-C": "仓库目录",
+        "-n": "最多提交数",
+        "--max-count": "最多提交数",
+        "--since": "开始时间",
+        "--until": "结束时间"
+      },
+      "switches": [
+        "--count",
+        "--all",
+        "--objects",
+        "--reverse",
+        "--first-parent",
+        "--no-merges"
+      ],
+      "effects": [],
+      "examples": [
+        "git rev-list --count HEAD"
+      ]
+    },
+    {
+      "id": "git-cat-file",
+      "shell": "any",
+      "command": "git",
+      "subcommand": "cat-file",
+      "summary": "查看 Git 对象的内容或属性",
+      "parameters": {
+        "-C": "仓库目录"
+      },
+      "switches": [
+        "-p",
+        "-t",
+        "-s",
+        "-e",
+        "--batch",
+        "--batch-check",
+        "--batch-all-objects"
+      ],
+      "effects": [],
+      "examples": [
+        "git cat-file -p HEAD"
+      ]
+    },
+    {
+      "id": "npm-view",
+      "shell": "any",
+      "command": "npm",
+      "subcommand": "view",
+      "summary": "查询 npm 包的发布信息",
+      "parameters": {
+        "--registry": "软件包索引",
+        "--prefix": "项目目录",
+        "--workspace": "工作区",
+        "-w": "工作区"
+      },
+      "switches": [
+        "--json",
+        "--offline"
+      ],
+      "effects": [
+        "访问软件包索引查询信息"
+      ],
+      "examples": [
+        "npm view react version"
+      ]
+    },
+    {
+      "id": "npm-pack",
+      "shell": "any",
+      "command": "npm",
+      "subcommand": "pack",
+      "summary": "将 npm 包打包为归档",
+      "parameters": {
+        "--pack-destination": "归档输出目录",
+        "--prefix": "项目目录",
+        "--workspace": "工作区",
+        "-w": "工作区"
+      },
+      "switches": [
+        "--dry-run",
+        "--json",
+        "--ignore-scripts",
+        "--offline"
+      ],
+      "effects": [],
+      "examples": [
+        "npm pack --dry-run"
+      ]
+    },
+    {
+      "id": "npm-audit",
+      "shell": "any",
+      "command": "npm",
+      "subcommand": "audit",
+      "summary": "检查 npm 项目依赖的已知安全漏洞",
+      "parameters": {
+        "--audit-level": "失败阈值",
+        "--omit": "排除依赖类型",
+        "--registry": "软件包索引",
+        "--prefix": "项目目录"
+      },
+      "switches": [
+        "--json",
+        "--force",
+        "--dry-run",
+        "--package-lock-only",
+        "--ignore-scripts"
+      ],
+      "effects": [
+        "向软件包索引发送依赖信息并查询漏洞报告"
+      ],
+      "examples": [
+        "npm audit --json"
+      ]
+    },
+    {
+      "id": "uv-venv",
+      "shell": "any",
+      "command": "uv",
+      "subcommand": "venv",
+      "summary": "创建 Python 虚拟环境",
+      "parameters": {
+        "--python": "Python 解释器",
+        "-p": "Python 解释器",
+        "--prompt": "环境提示名称",
+        "--project": "项目目录",
+        "--directory": "工作目录"
+      },
+      "switches": [
+        "--seed",
+        "--clear",
+        "--allow-existing",
+        "--system-site-packages",
+        "--offline"
+      ],
+      "effects": [],
+      "examples": [
+        "uv venv .venv"
+      ]
+    },
+    {
+      "id": "uv-pip-install",
+      "shell": "any",
+      "command": "uv",
+      "subcommand": "pip install",
+      "summary": "向 Python 环境安装软件包",
+      "parameters": {
+        "-r": "依赖清单",
+        "--requirement": "依赖清单",
+        "-e": "可编辑安装项目",
+        "--editable": "可编辑安装项目",
+        "--python": "Python 解释器",
+        "-p": "Python 解释器",
+        "--target": "安装目录",
+        "--prefix": "安装前缀",
+        "--project": "项目目录",
+        "--directory": "工作目录"
+      },
+      "switches": [
+        "--upgrade",
+        "-U",
+        "--system",
+        "--offline",
+        "--dry-run",
+        "--no-deps"
+      ],
+      "effects": [],
+      "examples": [
+        "uv pip install -r requirements.txt"
+      ]
+    },
+    {
+      "id": "uv-pip-show",
+      "shell": "any",
+      "command": "uv",
+      "subcommand": "pip show",
+      "summary": "显示已安装 Python 包的版本、位置与依赖信息",
+      "parameters": {
+        "--python": "Python 解释器",
+        "-p": "Python 解释器",
+        "--project": "项目目录",
+        "--directory": "工作目录"
+      },
+      "switches": [
+        "--files",
+        "-f",
+        "--system"
+      ],
+      "effects": [],
+      "examples": [
+        "uv pip show requests"
+      ]
+    },
+    {
+      "id": "python-compileall",
+      "shell": "any",
+      "command": "python",
+      "subcommand": "-m compileall",
+      "summary": "编译 Python 源码并生成字节码缓存",
+      "parameters": {
+        "-j": "并行任务数",
+        "-x": "排除路径正则",
+        "-d": "字节码记录路径",
+        "-s": "移除记录路径前缀",
+        "-p": "添加记录路径前缀",
+        "-o": "优化级别",
+        "-i": "文件清单"
+      },
+      "switches": [
+        "-q",
+        "-f",
+        "-l",
+        "-b"
+      ],
+      "effects": [
+        "创建或更新 .pyc 字节码缓存文件"
+      ],
+      "examples": [
+        "python -m compileall -q src"
+      ]
+    },
+    {
+      "id": "tsc",
+      "shell": "any",
+      "command": "tsc",
+      "summary": "编译 TypeScript 项目",
+      "parameters": {
+        "--project": "项目配置",
+        "-p": "项目配置",
+        "--outDir": "输出目录",
+        "--target": "输出语言版本",
+        "--module": "模块格式"
+      },
+      "switches": [
+        "--noEmit",
+        "--emitDeclarationOnly",
+        "--declaration",
+        "--build",
+        "-b",
+        "--watch",
+        "-w",
+        "--noEmitOnError",
+        "--listFiles",
+        "--pretty",
+        "--incremental",
+        "--version",
+        "-v",
+        "--help",
+        "-h"
+      ],
+      "effects": [],
+      "examples": [
+        "tsc --noEmit -p tsconfig.json"
+      ]
+    },
+    {
+      "id": "ruff-check",
+      "shell": "any",
+      "command": "ruff",
+      "subcommand": "check",
+      "summary": "检查 Python 代码中的规则问题",
+      "parameters": {
+        "--select": "选择规则",
+        "--ignore": "忽略规则",
+        "--config": "配置文件",
+        "--output-format": "输出格式",
+        "--exclude": "排除路径"
+      },
+      "switches": [
+        "--fix",
+        "--no-fix",
+        "--fix-only",
+        "--unsafe-fixes",
+        "--diff",
+        "--watch",
+        "-w",
+        "--no-cache",
+        "--exit-zero"
+      ],
+      "effects": [],
+      "examples": [
+        "ruff check src --fix"
+      ]
+    },
+    {
+      "id": "ruff-format",
+      "shell": "any",
+      "command": "ruff",
+      "subcommand": "format",
+      "summary": "格式化 Python 代码",
+      "parameters": {
+        "--config": "配置文件",
+        "--line-length": "行长度",
+        "--exclude": "排除路径"
+      },
+      "switches": [
+        "--check",
+        "--diff",
+        "--no-cache"
+      ],
+      "effects": [],
+      "examples": [
+        "ruff format --check src"
       ]
     }
   ]

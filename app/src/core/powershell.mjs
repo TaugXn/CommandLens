@@ -30,6 +30,14 @@ function statementHead(source) {
   return source.slice(start).match(/^([a-z]+)(?=[\s({;]|$)/i)?.[1].toLowerCase() ?? "";
 }
 
+export function powerShellAssignment(source) {
+  const text = source.slice(skipPowerShellTrivia(source, 0));
+  const match = /^(?:\[([\w.\[\]]+)\]\s*)?(\$(?:\{[^}\r\n]+\}|[\p{L}\p{N}_]+(?::[\p{L}\p{N}_]+)?))((?:\.[\p{L}\p{N}_]+|\[(?:"[^"\r\n]*"|'[^'\r\n]*'|[\w$]+)\])*)\s*(\?\?=|[+*/%-]?=)(?!=)\s*/u.exec(text);
+  if (!match) return null;
+  const [, type, variable, member, operator] = match;
+  return { type, variable, member, operator, value: text.slice(match[0].length) };
+}
+
 export function powerShellStatement(source, atGroupStart) {
   if (!atGroupStart) return "";
   const start = skipPowerShellTrivia(source, 0);
@@ -64,10 +72,10 @@ function findHereStringEnd(source, index) {
   while (cursor < source.length) {
     const lineEnd = skipLineEnd(source, cursor);
     const line = source.slice(cursor, lineEnd).replace(/\r$/, "");
-    if (line.startsWith(terminator)) return cursor + 2;
+    if (line.startsWith(terminator) && /^(?:\s|[;|)\]}]|$)/.test(line.slice(2))) return cursor + 2;
     cursor = lineEnd + (lineEnd < source.length ? 1 : 0);
   }
-  return source.length;
+  return -2;
 }
 
 function findBalancedExpression(source, start, nesting = 0) {
@@ -99,6 +107,7 @@ function findBalancedExpression(source, start, nesting = 0) {
       continue;
     }
     const hereEnd = char === "@" ? findHereStringEnd(source, index) : -1;
+    if (hereEnd === -2) return source.length;
     if (hereEnd >= 0) { index = hereEnd - 1; continue; }
     if (char === "<" && next === "#") { blockCommentDepth = 1; index += 1; continue; }
     if (char === "#") { index = skipLineEnd(source, index); continue; }
@@ -155,6 +164,7 @@ export function splitPowerShell(source, allowLeadingPipe = true) {
     }
 
     const hereEnd = char === "@" ? findHereStringEnd(source, index) : -1;
+    if (hereEnd === -2) return null;
     if (hereEnd >= 0) { index = hereEnd - 1; continue; }
     if (char === "<" && next === "#") { blockCommentDepth = 1; index += 1; continue; }
     if (char === "#" && (index === 0 || /\s/.test(source[index - 1]) || "([{,;|".includes(source[index - 1]))) { index = skipLineEnd(source, index) - 1; continue; }
@@ -191,7 +201,9 @@ export function splitPowerShell(source, allowLeadingPipe = true) {
       const following = skipPowerShellTrivia(source, index + 1);
       const head = statementHead(source.slice(stageStart, index));
       const nextHead = statementHead(source.slice(following));
+      const assignment = !stages.length && powerShellAssignment(source.slice(stageStart, index));
       if (following < source.length && (allowLeadingPipe && source[following] === "|" && source[following + 1] !== "|"
+        || assignment && skipPowerShellTrivia(assignment.value, 0) === assignment.value.length
         || source[following] === "{" && (Object.hasOwn(blockStatements, head) || head === "do")
         || lastTopLevelBlockEnd >= stageStart && (
           head === "if" && ["elseif", "else"].includes(nextHead)
@@ -222,7 +234,7 @@ function readQuoted(source, start) {
   let variable = false;
   for (let index = start + 1; index < source.length; index += 1) {
     const char = source[index];
-    if (quote === "'" && char === "'" && source[index + 1] === "'") { value += "'"; index += 1; continue; }
+    if (char === quote && source[index + 1] === quote) { value += quote; index += 1; continue; }
     if (quote === '"' && char === "`") {
       if (index + 1 < source.length) value += source[++index];
       continue;
@@ -249,6 +261,8 @@ export function tokenizePowerShell(source) {
   while (index < source.length) {
     const char = source[index];
     if (/\s/.test(char)) { index += 1; continue; }
+    if (char === "\x60" && source[index + 1] === "\n") { index += 2; continue; }
+    if (char === "\x60" && source.slice(index + 1, index + 3) === "\r\n") { index += 3; continue; }
     if (char === "#") { index = skipLineEnd(source, index); continue; }
     if (char === "<" && source[index + 1] === "#") {
       index += 2;
@@ -262,29 +276,30 @@ export function tokenizePowerShell(source) {
     }
     const hereEnd = char === "@" ? findHereStringEnd(source, index) : -1;
     if (hereEnd >= 0) {
-      tokens.push({ value: "<内嵌多行文本>", opaque: true });
+      tokens.push({ value: "<内嵌多行文本>", opaque: true, raw: source.slice(index, hereEnd), hereString: true, expandable: source[index + 1] === '"' });
       index = hereEnd;
       continue;
     }
     if ((char === "$" || char === "@") && OPEN_TO_CLOSE.has(source[index + 1])) {
       const end = findBalancedExpression(source, index);
-      tokens.push({ value: "<动态表达式>", opaque: true, variable: char === "$" && source[index + 1] === "{" });
+      tokens.push({ value: "<动态表达式>", opaque: true, raw: source.slice(index, end), variable: char === "$" && source[index + 1] === "{" });
       index = end;
       continue;
     }
     if (char === "{") {
       const end = findBalancedExpression(source, index);
-      tokens.push({ value: "<脚本块>", opaque: true });
+      tokens.push({ value: "<脚本块>", opaque: true, raw: source.slice(index, end) });
       index = end;
       continue;
     }
     if (char === "'" || char === '"') {
       const token = readQuoted(source, index);
-      tokens.push({ value: token.value, quoted: true, dynamic: token.dynamic, variable: token.variable });
+      tokens.push({ value: token.value, quoted: true, dynamic: token.dynamic, variable: token.variable, raw: source.slice(index, token.end) });
       index = token.end;
       continue;
     }
 
+    const start = index;
     let value = "";
     let inlineQuoted = false;
     let dynamic = false;
@@ -313,7 +328,7 @@ export function tokenizePowerShell(source) {
       value += current;
       index += 1;
     }
-    if (value) tokens.push({ value, ...(inlineQuoted ? { inlineQuoted, dynamic } : {}) });
+    if (value) tokens.push({ value, raw: source.slice(start, index), ...(inlineQuoted ? { inlineQuoted, dynamic } : {}) });
     else index += 1;
   }
   return tokens;

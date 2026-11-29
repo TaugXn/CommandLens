@@ -1,14 +1,17 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { defineApp } from "./sdk/app-contract/server-client.js";
-import { createHanaAdapter } from "./src/adapters/hana.mjs";
+import { compactHanaFileEvent, compactHanaResult, createHanaAdapter } from "./src/adapters/hana.mjs";
+import { filePresentation } from "./src/core/file-ops.mjs";
 import { canonicalShell, explainCommand, EXPLANATION_VERSION, mergeRules, parseRuleMarkdown } from "./src/core/explain.mjs";
 import { createRuleFiles } from "./src/core/rule-files.mjs";
+import { checkRelease } from "./src/core/releases.mjs";
 import {
   createEmptyState,
   MAX_COMMAND_LENGTH,
   MAX_OUTPUT_LENGTH,
   MAX_RECORDS,
+  limitOutput,
   mergeCommandEvent,
   pruneRecords,
   recordsForSession,
@@ -40,6 +43,9 @@ function restoreState(saved) {
   state.nextRevision = Math.max(maxRevision + 1, Number(saved.nextRevision) || 1);
   state.clearRevision = Math.max(0, Number(saved.clearRevision) || 0);
   for (const record of state.records) {
+    record.kind ??= "terminal";
+    if (record.kind === "file") record.fileView = filePresentation(record.fileActions ?? [], record.fileActionsIncomplete, record.workdir);
+    Object.assign(record, limitOutput(typeof record.output === "string" ? record.output : "", record.outputTruncated === true));
     record.terminalTaskSettled = record.terminalTaskSettled === true;
     record.terminalId ??= record.processId ?? null;
     record.revision ??= state.nextRevision++;
@@ -55,7 +61,8 @@ function safeErrorText(error) {
 }
 
 function deferredEvent(event, sessionPath, createdAt = Date.now()) {
-  if (!event || event.toolName !== "exec_command" || !["tool_execution_start", "tool_execution_end"].includes(event.type)) return null;
+  if (!event || !["exec_command", "write", "edit"].includes(event.toolName) || !["tool_execution_start", "tool_execution_end"].includes(event.type)) return null;
+  if (event.toolName !== "exec_command") return { event: compactHanaFileEvent(event, MAX_COMMAND_LENGTH), sessionPath, createdAt, rootIdAtObservation: null };
   const copy = { type: event.type, toolName: event.toolName, toolCallId: event.toolCallId, isError: event.isError === true };
   if (event.type === "tool_execution_start") {
     const args = event.args && typeof event.args === "object" ? event.args : {};
@@ -65,26 +72,7 @@ function deferredEvent(event, sessionPath, createdAt = Date.now()) {
       workdir: typeof args.workdir === "string" ? args.workdir.slice(0, 1024) : null,
     };
   } else {
-    const details = event.result?.details && typeof event.result.details === "object" ? event.result.details : {};
-    const exec = details.execCommand && typeof details.execCommand === "object" ? details.execCommand : {};
-    const task = details.backgroundTask && typeof details.backgroundTask === "object" ? details.backgroundTask : {};
-    const selectedExec = {};
-    for (const key of ["processId", "shell", "shellFamily", "shellRequested", "workdir", "exitCode", "durationMs", "truncated", "stdout", "stderr", "output"]) {
-      if (exec[key] !== undefined) selectedExec[key] = typeof exec[key] === "string" ? exec[key].slice(0, MAX_OUTPUT_LENGTH + 1) : exec[key];
-    }
-    copy.result = {
-      details: {
-        execCommand: selectedExec,
-        backgroundTask: { taskId: task.taskId, processId: task.processId },
-        output: typeof details.output === "string" ? details.output.slice(0, MAX_OUTPUT_LENGTH + 1) : undefined,
-        outputPreviewTruncated: details.outputPreviewTruncated === true,
-        truncation: details.truncation ? true : undefined,
-        exitCode: Number.isInteger(details.exitCode) ? details.exitCode : undefined,
-      },
-      content: Array.isArray(event.result?.content)
-        ? event.result.content.filter((item) => item?.type === "text" && typeof item.text === "string").slice(0, 1).map((item) => ({ type: "text", text: item.text.slice(0, MAX_OUTPUT_LENGTH + 1) }))
-        : undefined,
-    };
+    copy.result = compactHanaResult(event.result);
   }
   return { event: copy, sessionPath, createdAt, rootIdAtObservation: null };
 }
@@ -129,6 +117,7 @@ export default defineApp(async (sdk) => {
 
   function refreshExplanations(rulesChanged) {
     for (const record of state.records) {
+      if (record.kind === "file") continue;
       if ((!rulesChanged && record.ruleVersion === EXPLANATION_VERSION) || record.commandTruncated || !record.command
         || !["powershell", "bash"].includes(canonicalShell(record.shell))) continue;
       record.explanation = explain(record.command, record.shell);
@@ -146,7 +135,7 @@ export default defineApp(async (sdk) => {
       state.ruleError = null;
       refreshExplanations(rulesChanged);
       await schedulePersist();
-      return { ok: true, count: result.rules.length, backup: result.backup };
+      return { ok: true, count: result.rules.length, backup: result.backup, migrated: result.migrated, preservedCustom: result.preservedCustom, conflicts: result.conflicts };
     } catch (error) {
       state.ruleError = safeErrorText(error);
       await schedulePersist();
@@ -213,7 +202,6 @@ export default defineApp(async (sdk) => {
     const afterRecord = state.records.find((record) => record.id === id);
     const after = afterRecord ? JSON.stringify(afterRecord) : null;
     if (before !== after) {
-      state.records = pruneRecords(state.records);
       const updatedRecord = state.records.find((record) => record.id === id);
       if (updatedRecord) updatedRecord.revision = state.nextRevision++;
       pruneBindings();
@@ -241,9 +229,9 @@ export default defineApp(async (sdk) => {
       return;
     }
     if (state.blockedSessionIds.includes(identity.rootSessionId)) return;
-    if (eventName === "exec_command" && event.type === "tool_execution_start"
+    if (["exec_command", "write", "edit"].includes(eventName) && event.type === "tool_execution_start"
       && (!rootIdAtObservation || identity.rootSessionId !== rootIdAtObservation)) return;
-    if (eventName === "exec_command" && event.type === "tool_execution_end" && eventCallId
+    if (["exec_command", "write", "edit"].includes(eventName) && event.type === "tool_execution_end" && eventCallId
       && !state.records.some((record) => record.sessionId === identity.sessionId && record.commandId === eventCallId)) {
       if (allowBuffer && rootIdAtObservation) {
         const deferred = deferredEvent(event, sessionPath);
@@ -257,7 +245,7 @@ export default defineApp(async (sdk) => {
     }
     const normalized = adapter(event, sessionPath, identity, state.records, explain);
     if (normalized) await applyNormalized(normalized);
-    if (eventName === "exec_command" && event.type === "tool_execution_start") await replayPendingEvents();
+    if (["exec_command", "write", "edit"].includes(eventName) && event.type === "tool_execution_start") await replayPendingEvents();
   }
 
   async function replayPendingEvents() {
@@ -268,7 +256,7 @@ export default defineApp(async (sdk) => {
       const identity = identityByPath.get(item.sessionPath);
       if (!identity || identity.rootSessionId !== item.rootIdAtObservation) { pendingEvents.push(item); continue; }
       const event = item.event;
-      if (event.type === "tool_execution_end" && event.toolName === "exec_command"
+      if (event.type === "tool_execution_end" && ["exec_command", "write", "edit"].includes(event.toolName)
         && !state.records.some((record) => record.sessionId === identity.sessionId && record.commandId === event.toolCallId)) {
         pendingEvents.push(item);
         continue;
@@ -398,7 +386,7 @@ export default defineApp(async (sdk) => {
       try { await sdk.logger.warn("命令透镜子 Agent 关联刷新失败。", safeErrorText(error)); } catch { /* task fields stay local */ }
     });
   }, 5000);
-  taskRefreshTimer.unref?.();
+  taskRefreshTimer.unref();
 
   function clearRecords(context, sessionId = null) {
     const pending = eventQueue.then(async () => {
@@ -431,7 +419,7 @@ export default defineApp(async (sdk) => {
       const incremental = Number.isSafeInteger(parsedAfter) && parsedAfter >= 0;
       const sessionRecords = active ? recordsForSession(state, active.sessionId) : [];
       const cleared = incremental && parsedAfter < state.clearRevision;
-      const visibleRecords = incremental && !cleared ? sessionRecords.filter((record) => (record.revision ?? 0) > parsedAfter) : sessionRecords;
+      const visibleRecords = incremental && !cleared ? sessionRecords.filter((record) => record.revision > parsedAfter) : sessionRecords;
       return context.json({
         session: active ? { sessionId: active.sessionId, title: active.title, agentId: active.agentId } : null,
         records: visibleRecords,
@@ -504,6 +492,10 @@ export default defineApp(async (sdk) => {
     });
 
     app.get("/rules-file", (context) => context.json({ path: ruleFiles.path }));
+    app.post("/updates/check", async (context) => {
+      try { return context.json(await checkRelease({ fetcher: sdk.network.fetch.bind(sdk.network) })); }
+      catch (error) { return context.json({ error: safeErrorText(error) }, 422); }
+    });
     app.post("/rules/reload", (context) => updateRules(context));
     app.post("/rules/replace-defaults", (context) => updateRules(context, true));
   });

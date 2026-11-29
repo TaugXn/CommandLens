@@ -1,4 +1,5 @@
 import { replaceRecordList } from "./record-list.mjs";
+import { bindControls } from "./controls.mjs";
 
 const list = document.getElementById("records");
 const status = document.getElementById("status");
@@ -11,10 +12,10 @@ async function update() {
     if (!response.ok) throw new Error();
     const json = await response.text();
     if (json !== previous) {
-      replaceRecordList(list, JSON.parse(json));
+      replaceRecordList(list, JSON.parse(json), document.querySelector("main").dataset.host);
       previous = json;
     }
-    status.textContent = list.childElementCount ? "" : "当前会话暂无命令记录";
+    status.textContent = list.childElementCount ? "" : "当前会话暂无记录";
   } catch {
     status.textContent = "无法读取当前会话";
   } finally {
@@ -23,3 +24,9 @@ async function update() {
 }
 
 update();
+bindControls(async (action) => {
+  const response = await fetch(`./control/${action}`, { method: "POST" });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error ?? "操作失败");
+  return result;
+}, async () => { previous = undefined; });

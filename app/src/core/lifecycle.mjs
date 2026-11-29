@@ -1,8 +1,14 @@
+import { filePresentation } from "./file-ops.mjs";
+
 export const RECORD_SCHEMA_VERSION = 1;
 export const RECORD_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_RECORDS = 400;
 export const MAX_COMMAND_LENGTH = 8_000;
-export const MAX_OUTPUT_LENGTH = 1_500;
+export const MAX_OUTPUT_LENGTH = 500;
+
+export function limitOutput(output = "", outputTruncated = false) {
+  return { output: output.slice(-MAX_OUTPUT_LENGTH), outputTruncated: outputTruncated || output.length > MAX_OUTPUT_LENGTH };
+}
 
 export function createEmptyState() {
   return {
@@ -31,10 +37,7 @@ export function pruneRecords(records, now = Date.now()) {
 function appendOutput(previous, next, mode) {
   if (typeof next !== "string" || !next) return { output: previous.output, outputTruncated: previous.outputTruncated };
   const combined = mode === "append" ? `${previous.output}${next}` : next;
-  return {
-    output: combined.slice(-MAX_OUTPUT_LENGTH),
-    outputTruncated: previous.outputTruncated || combined.length > MAX_OUTPUT_LENGTH,
-  };
+  return limitOutput(combined, previous.outputTruncated);
 }
 
 function truncateCommand(command) {
@@ -62,6 +65,8 @@ export function mergeCommandEvent(state, event, now = Date.now()) {
       sessionId: event.sessionId,
       source: event.source === "child" ? "child" : "main",
       commandId: event.commandId,
+      kind: event.kind === "file" ? "file" : "terminal",
+      toolName: event.toolName ?? null,
       processId: null,
       terminalId: null,
       taskId: null,
@@ -89,8 +94,23 @@ export function mergeCommandEvent(state, event, now = Date.now()) {
     records.push(record);
   } else {
     record = records[index];
-    if (["succeeded", "failed", "unknown"].includes(record.status)
+    if (["succeeded", "failed", "rejected", "unknown"].includes(record.status)
       && !(record.status === "unknown" && (event.type === "command.running" || event.type === "command.exited" || event.processId))) return state;
+  }
+
+  if (record.kind === "file") {
+    if (event.fileActions) {
+      record.fileActions = event.fileActions;
+      record.fileActionsIncomplete = event.fileActionsIncomplete === true;
+      record.fileView = filePresentation(record.fileActions, record.fileActionsIncomplete, event.workdir ?? record.workdir);
+      record.explanation = { summary: record.fileView.summary, details: [], effects: [] };
+    }
+    if (typeof event.rawCommand === "string") {
+      const clipped = truncateCommand(event.rawCommand);
+      record.command = clipped.command;
+      record.commandTruncated = clipped.truncated || event.commandTruncated === true;
+    }
+    if (Number.isFinite(event.endedAt)) record.endedAt = event.endedAt;
   }
 
   if (typeof event.processId === "string" && event.processId) record.processId = event.processId;
@@ -106,7 +126,8 @@ export function mergeCommandEvent(state, event, now = Date.now()) {
   if (event.type === "command.unknown") record.status = "unknown";
   if (event.type === "command.failed") record.status = "failed";
   if (event.type === "command.exited") {
-    record.status = Number.isInteger(event.exitCode) ? (event.exitCode === 0 ? "succeeded" : "failed") : "unknown";
+    record.status = record.kind === "file" ? (["succeeded", "failed", "rejected"].includes(event.toolStatus) ? event.toolStatus : "unknown")
+      : Number.isInteger(event.exitCode) ? (event.exitCode === 0 ? "succeeded" : "failed") : "unknown";
     record.exitCode = Number.isInteger(event.exitCode) ? event.exitCode : null;
     record.endedAt = Number.isFinite(event.endedAt) ? event.endedAt : now;
     if (event.terminalTaskSettled === true) record.terminalTaskSettled = true;

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { link, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { mergeRules, parseCompleteRuleMarkdown, parseRuleMarkdown } from "./explain.mjs";
 
 const MAX_RULE_FILE_BYTES = 256_000;
@@ -28,17 +29,11 @@ function replaceBlock(markdown, block, document) {
   return markdown.slice(0, block.start) + serialize(document, newline) + markdown.slice(block.end);
 }
 
-function effectiveRules(document) {
-  return mergeRules(
-    document.builtinRules.map((rule) => ({ ...rule, source: "built-in" })),
-    document.customRules.map((rule) => ({ ...rule, source: "rules.md" })),
-  );
-}
-
 export function createRuleFiles(rulesDir, bundledRules) {
   const path = join(rulesDir, "rules.md");
   const legacyPath = join(rulesDir, "user-rules.md");
   const defaults = bundledRules.map(({ source, ...rule }) => rule);
+  const defaultById = new Map(defaults.map((rule) => [rule.id, rule]));
   const defaultIds = defaults.map((rule) => rule.id);
   const digest = createHash("sha256").update(JSON.stringify(defaults)).digest("hex");
   let openPath = path;
@@ -69,6 +64,8 @@ export function createRuleFiles(rulesDir, bundledRules) {
     const markdown = await readOptional(path);
     let document;
     let backup = null;
+    let migrated = 0;
+    let conflicts = [];
     if (markdown === null) {
       if (replace) throw new Error("rules.md: 请先完成规则迁移。");
       const legacy = await readOptional(legacyPath);
@@ -99,16 +96,23 @@ export function createRuleFiles(rulesDir, bundledRules) {
       const newDefaults = defaults.filter((rule) => !seen.has(rule.id));
       if (replace || newDefaults.length) {
         const existing = new Set(document.builtinRules.map((rule) => rule.id));
+        const customIds = new Set(document.customRules.map((rule) => rule.id));
+        const additions = document.builtinRules.filter((rule) => !seen.has(rule.id) && (replace || defaultById.has(rule.id)));
+        const preserved = additions.filter((rule) => !customIds.has(rule.id));
+        migrated = preserved.length;
+        conflicts = additions.filter((rule) => customIds.has(rule.id) || defaultById.has(rule.id)).map((rule) => rule.id);
         const updated = {
           ...document,
-          builtinRules: replace ? defaults : [...document.builtinRules, ...newDefaults.filter((rule) => !existing.has(rule.id))],
+          builtinRules: replace ? defaults
+            : [...document.builtinRules, ...newDefaults.filter((rule) => !existing.has(rule.id))],
+          customRules: [...document.customRules, ...preserved],
           processedBuiltinIds: [...new Set([...seen, ...defaultIds])],
           acceptedDefaults: replace ? digest : document.acceptedDefaults,
         };
         const next = replaceBlock(markdown, block, updated);
         checkSize(next, "rules.md");
         parseCompleteRuleMarkdown(next);
-        if (replace) {
+        if (replace || migrated) {
           const backupPath = join(rulesDir, `rules-backup-${randomUUID()}.md`);
           await writeFile(backupPath, markdown, { flag: "wx" });
           backup = basename(backupPath);
@@ -117,9 +121,16 @@ export function createRuleFiles(rulesDir, bundledRules) {
       }
     }
     return {
-      rules: effectiveRules(document),
+      rules: mergeRules(
+        document.builtinRules.map((rule) => ({ ...rule, source: "built-in",
+          ...(isDeepStrictEqual(rule, defaultById.get(rule.id)) ? {} : { edited: true }) })),
+        document.customRules.map((rule) => ({ ...rule, source: "rules.md" })),
+      ),
       updateAvailable: document.acceptedDefaults !== digest,
       backup,
+      migrated,
+      preservedCustom: document.customRules.length,
+      conflicts,
     };
   }
 

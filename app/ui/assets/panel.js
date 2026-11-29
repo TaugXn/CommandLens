@@ -10,6 +10,7 @@ const feedback = byId("feedback");
 const records = new Map();
 const expanded = new Set();
 const outputExpanded = new Set();
+const originalExpanded = new Set();
 let activeSession = null;
 let revision = 0;
 let pinnedToBottom = true;
@@ -76,12 +77,13 @@ function isAtBottom() {
   return list.scrollHeight - list.scrollTop - list.clientHeight <= 2;
 }
 
-function statusLabel(status, exitCode) {
+function statusLabel(status, exitCode, file = false) {
   if (status === "pending") return ["…", "处理中"];
   if (status === "running") return ["↻", "运行中"];
-  if (status === "succeeded") return ["✓", "进程正常退出"];
+  if (status === "succeeded") return ["✓", file ? "工具调用成功" : "进程正常退出"];
+  if (status === "rejected") return ["×", "工具调用被拒绝"];
   if (status === "failed") return ["×", Number.isInteger(exitCode) ? `失败，退出码 ${exitCode}` : "失败"];
-  return ["?", "宿主未提供确定的退出状态"];
+  return ["?", file ? "宿主未提供确定的工具结果" : "宿主未提供确定的退出状态"];
 }
 
 function textElement(tag, className, value) {
@@ -92,6 +94,7 @@ function textElement(tag, className, value) {
 }
 
 function renderRecord(record) {
+  const isFile = record.kind === "file";
   const article = document.createElement("article");
   article.className = `record-card${expanded.has(record.id) ? " expanded" : ""}`;
   article.setAttribute("role", "listitem");
@@ -104,16 +107,20 @@ function renderRecord(record) {
   const line = document.createElement("span");
   line.className = "record-command-line";
   const badge = textElement("span", `source-badge${record.source === "child" ? " child" : ""}`, record.source === "child" ? "子" : "主");
-  const command = textElement("span", "command-text", record.command || "（命令原文不可用）");
-  const [icon, label] = statusLabel(record.status, record.exitCode);
+  const type = textElement("span", "type-badge", isFile ? record.fileView.label : "终端");
+  const command = textElement("span", "command-text", isFile ? record.fileView.title : record.command || "（命令原文不可用）");
+  const [icon, label] = statusLabel(record.status, record.exitCode, isFile);
   const status = textElement("span", `status-badge ${record.status}`, icon);
   status.setAttribute("role", "img");
   status.setAttribute("aria-label", label);
-  line.append(badge, command, status);
-  const summary = textElement("span", "record-summary", record.explanation?.summary ?? "解释暂不可用。");
+  line.append(badge, type, command, status);
+  const summaryText = isFile ? record.fileView.summary : record.explanation?.summary ?? "解释暂不可用。";
+  const summary = textElement("span", "record-summary", !isFile && expanded.has(record.id)
+    ? record.explanation?.summaryLines?.join("\n") || summaryText : summaryText);
   const characters = Array.from(command.textContent.replace(/\s+/gu, " ").trim());
   const preview = characters.length > 100 ? `${characters.slice(0, 99).join("")}…` : characters.join("");
-  article.title = `${preview}\n${summary.textContent}`;
+  article.title = isFile ? record.fileView.items.map((item) => item.description).join("\n") : `${preview}\n${summaryText}`;
+  if (isFile) summary.hidden = !summaryText;
   button.append(line, summary);
   button.addEventListener("click", () => {
     if (expanded.has(record.id)) expanded.delete(record.id);
@@ -125,6 +132,36 @@ function renderRecord(record) {
   if (expanded.has(record.id)) {
     const detail = document.createElement("div");
     detail.className = "record-details";
+    if (isFile) {
+      if (record.fileView.incomplete) detail.append(textElement("p", "detail-description", "宿主提供的文件明细不完整，仅列出已识别的文件。"));
+      for (const item of record.fileView.items) {
+        const row = document.createElement("div");
+        row.className = "file-item";
+        row.append(textElement("span", "detail-heading", item.label), textElement("p", "file-path",
+          item.targetPath ? `原路径：${item.path}\n目标路径：${item.targetPath}` : item.path));
+        if (item.note) row.append(textElement("p", "detail-description", item.note));
+        detail.append(row);
+      }
+      for (const [key, state, title, text] of [
+        ["original", originalExpanded, `工具原文${record.commandTruncated ? "（不完整）" : ""}`,
+          `${record.commandTruncated ? "以下为已保存的原文片段。\n" : ""}${record.toolName}\n${record.command}`],
+        ["result", outputExpanded, `执行结果${record.outputTruncated || record.hostOutputTruncated ? "（不完整）" : ""}`, record.output || "无输出"],
+      ]) {
+        const section = document.createElement("details");
+        section.className = "output-details";
+        section.dataset.section = key;
+        section.open = state.has(record.id);
+        section.addEventListener("toggle", () => {
+          if (!section.isConnected) return;
+          if (section.open) state.add(record.id);
+          else state.delete(record.id);
+        });
+        section.append(textElement("summary", "", title), textElement("pre", "output-full", text));
+        detail.append(section);
+      }
+      article.append(detail);
+      return article;
+    }
     const commandHeader = document.createElement("div");
     commandHeader.className = "detail-topline";
     commandHeader.append(textElement("p", "detail-heading", record.commandTruncated ? "已保存的命令片段" : "命令原文"));
@@ -139,14 +176,13 @@ function renderRecord(record) {
     });
     commandHeader.append(copy);
     detail.append(commandHeader, textElement("pre", "command-full", record.command ?? ""));
-    detail.append(textElement("p", "detail-description", `说明：\n${summary.textContent}`));
 
     const detailList = document.createElement("ul");
     detailList.className = "detail-list";
-    const lines = [...(record.explanation?.details ?? [])];
-    if (record.commandTruncated) lines.push("命令原文超过本地保存上限，已截断。可展开的内容不包含被丢弃部分。");
+    const lines = record.explanation?.effects ?? [];
     for (const line of lines) detailList.append(textElement("li", "", line));
-    if (lines.length) detail.append(detailList);
+    if (lines.length) detail.append(textElement("p", "detail-heading", "可能导致："), detailList);
+    if (record.commandTruncated) detail.append(textElement("p", "detail-list", "命令原文超过本地保存上限，已截断。可展开的内容不包含被丢弃部分。"));
 
     if (record.errorMessage) detail.append(textElement("p", "detail-list", record.errorMessage));
     if (record.output || record.outputTruncated || record.hostOutputTruncated) {
@@ -170,8 +206,8 @@ function renderRecord(record) {
 
 function renderList(shouldFollow = pinnedToBottom) {
   const previousTop = list.scrollTop;
-  const focusedRecord = document.activeElement?.closest?.("[data-record-id]")?.dataset.recordId ?? null;
-  const focusTarget = [".record-main", ".copy-button", ".output-details summary"].find((selector) => document.activeElement?.matches(selector));
+  const focusedRecord = document.activeElement.closest("[data-record-id]")?.dataset.recordId ?? null;
+  const focusTarget = [".record-main", ".copy-button", ".output-details summary"].find((selector) => document.activeElement.matches(selector));
   list.replaceChildren();
   const values = [...records.values()].sort((a, b) => a.startedAt - b.startedAt || a.sequence - b.sequence);
   emptyState.hidden = values.length > 0;
@@ -194,24 +230,22 @@ function updateScrollButton() {
 
 function applySnapshot(snapshot, full) {
   if (snapshot.session?.sessionId !== activeSession?.sessionId) return;
-  if (Number.isFinite(snapshot.revision) && snapshot.revision < revision) return;
+  if (snapshot.revision < revision) return;
   let changed = false;
   if (full || snapshot.cleared) {
-    const incoming = new Map((snapshot.records ?? []).map((record) => [record.id, record]));
+    const incoming = new Map(snapshot.records.map((record) => [record.id, record]));
     if (incoming.size !== records.size || [...incoming].some(([id, record]) => JSON.stringify(records.get(id)) !== JSON.stringify(record))) changed = true;
     records.clear();
     for (const [id, record] of incoming) records.set(id, record);
   }
-  if (Number.isFinite(snapshot.recordFloorSequence)) {
-    for (const [id, record] of records) {
-      if (record.sequence < snapshot.recordFloorSequence || record.startedAt < Date.now() - snapshot.retentionDays * 24 * 60 * 60 * 1000) {
-        records.delete(id);
-        changed = true;
-      }
+  for (const [id, record] of records) {
+    if (record.sequence < snapshot.recordFloorSequence || record.startedAt < Date.now() - snapshot.retentionDays * 24 * 60 * 60 * 1000) {
+      records.delete(id);
+      changed = true;
     }
   }
   if (!full && !snapshot.cleared) {
-    for (const record of snapshot.records ?? []) {
+    for (const record of snapshot.records) {
       const existing = records.get(record.id);
       if (JSON.stringify(existing) !== JSON.stringify(record)) {
         records.set(record.id, record);
@@ -219,7 +253,7 @@ function applySnapshot(snapshot, full) {
       }
     }
   }
-  revision = Number.isFinite(snapshot.revision) ? snapshot.revision : revision;
+  revision = snapshot.revision;
   const notices = [snapshot.ruleError, snapshot.permissionNotice, snapshot.trackingNotice, snapshot.persistenceWarning].filter(Boolean);
   byId("rule-upgrade").hidden = !snapshot.defaultRulesUpdateAvailable;
   showNotice(notices.join(" · "), Boolean(snapshot.ruleError || snapshot.persistenceWarning), notice);
@@ -243,7 +277,8 @@ async function chooseSession(session) {
   records.clear();
   expanded.clear();
   outputExpanded.clear();
-  emptyState.textContent = session ? "当前聊天还没有可显示的终端命令" : "尚未选择聊天";
+  originalExpanded.clear();
+  emptyState.textContent = session ? "当前聊天还没有可显示的记录" : "尚未选择聊天";
   showNotice("");
   renderList(false);
   try {
@@ -325,6 +360,7 @@ async function clearRecords(sessionId = null) {
     if (sessionId !== null && session !== activeSession) return true;
     expanded.clear();
     outputExpanded.clear();
+    originalExpanded.clear();
     if (clearedAt > revision) {
       revision = clearedAt;
       records.clear();
@@ -332,7 +368,7 @@ async function clearRecords(sessionId = null) {
     }
     await loadSnapshot(true);
     if (sessionId === null || session === activeSession) {
-      showNotice(sessionId === null ? "全部命令记录已清空。" : "当前聊天的命令记录已清空。");
+      showNotice(sessionId === null ? "全部记录已清空。" : "当前聊天的记录已清空。");
     }
     return true;
   } catch (error) { showNotice(error.message || "清空记录失败。", true); }
@@ -342,9 +378,9 @@ async function replaceDefaults() {
   const button = byId("replace-defaults");
   button.disabled = true;
   try {
-    const { backup } = await api("/rules/replace-defaults", { method: "POST" });
+    const { backup, migrated, preservedCustom, conflicts } = await api("/rules/replace-defaults", { method: "POST" });
     await loadSnapshot(true);
-    showNotice(`默认规则已替换。备份文件：${backup}`);
+    showNotice(`默认规则已更新，保留自定义规则 ${preservedCustom} 条，其中从默认区迁入 ${migrated} 条。${conflicts?.length ? `同 ID 冲突保留自定义区优先：${conflicts.join("、")}。` : ""}备份文件：${backup}`);
   } catch (error) {
     showNotice(error.message || "替换默认规则失败。", true);
     await loadSnapshot(true).catch(() => {});
@@ -352,12 +388,21 @@ async function replaceDefaults() {
 }
 
 byId("replace-defaults").addEventListener("click", () => confirmAction(
-  "用随包版本替换整个默认区？手动修改、删除和添加的默认条目会重置。自定义区及笔记会保留，同 ID 的自定义规则仍优先。",
-  "备份并替换",
+  "更新随包默认规则？默认区已有内置规则的改写和删除会重置。自行新增的规则、自定义区及笔记会保留，同 ID 的自定义规则仍优先。",
+  "保留自增规则并更新",
   replaceDefaults,
 ));
 
 const actions = new Map([
+  ["check-update", async () => {
+    showNotice("检查中… 当前版本 1.0.0");
+    try {
+      const result = await api("/updates/check", { method: "POST" });
+      showNotice(result.available ? `可更新到 ${result.version}。${result.notes}\n请让 Agent 运行 update.mjs download hana，校验后通过 extension_manager 提交安装审阅，并在确认后查询结果。`
+        : `已是最新版（当前 ${result.current}，最新正式版 ${result.version}）。`);
+      return true;
+    } catch (error) { showNotice(`检查失败：${error.message}，可重试。`, true); return false; }
+  }],
   ["open-rules", openRules],
   ["reload-rules", reloadRules],
   ["clear-records", () => {
@@ -366,9 +411,9 @@ const actions = new Map([
       showNotice("尚未选择聊天。", true);
       return false;
     }
-    return confirmAction("清空当前聊天的全部命令记录？规则文件会保留。", "清空记录", () => clearRecords(sessionId));
+    return confirmAction("清空当前聊天的全部记录？规则文件会保留。", "清空记录", () => clearRecords(sessionId));
   }],
-  ["clear-all-records", () => confirmAction("清空所有聊天的命令记录？规则文件会保留。", "清空所有记录", () => clearRecords())],
+  ["clear-all-records", () => confirmAction("清空所有聊天的记录？规则文件会保留。", "清空所有记录", () => clearRecords())],
 ]);
 for (const [id, run] of actions) byId(id).addEventListener("click", run);
 

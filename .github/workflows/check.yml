@@ -1,0 +1,21 @@
+name: Checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: npm test
+      - run: node scripts/build-dsh.mjs --check
+      - run: npm run package:windows
+      - run: npm run check:release -- --windows-only --write-checksums
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-package-and-checks
+          path: artifacts/
+      - run: Write-Output 'Hana build and official archive validation require the matching local Creator/SDK; run the full release check on that machine.'

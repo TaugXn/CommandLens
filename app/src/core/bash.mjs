@@ -84,6 +84,7 @@ export function parseBash(source) {
   let summary = "";
   let awaitingCommand = false;
   let atCommandStart = true;
+  const hereDocuments = [];
 
   function finishStage() {
     if (redirect) return false;
@@ -112,13 +113,26 @@ export function parseBash(source) {
 
     const operator = source.slice(index).match(bashRedirect)?.[0];
     if (operator) {
-      if (redirect || /^(\d+)?<<-?$/.test(operator)) return null;
+      if (redirect) return null;
       redirect = operator;
       index += operator.length;
       continue;
     }
     const control = source.slice(index).match(bashControlOperator)?.[0];
     if (control) {
+      let afterDocument = index + 1;
+      if (control === "\n" && hereDocuments.length) {
+        for (const { delimiter, stripTabs } of hereDocuments.splice(0)) {
+          let found = false;
+          while (afterDocument < source.length) {
+            const end = source.indexOf("\n", afterDocument);
+            const line = source.slice(afterDocument, end < 0 ? source.length : end).replace(/\r$/, "");
+            afterDocument = end < 0 ? source.length : end + 1;
+            if ((stripTabs ? line.replace(/^\t+/, "") : line) === delimiter) { found = true; break; }
+          }
+          if (!found) return null;
+        }
+      }
       if (!finishStage() || control === "&" || awaitingCommand && control !== "\n") return null;
       if (control === "\n" && awaitingCommand) { index += 1; continue; }
       const pipe = control === "|" || control === "|&";
@@ -130,7 +144,7 @@ export function parseBash(source) {
       }
       awaitingCommand = pipe || condition;
       atCommandStart = true;
-      index += control.length;
+      index = control === "\n" ? afterDocument : index + control.length;
       continue;
     }
 
@@ -139,6 +153,8 @@ export function parseBash(source) {
     index = word.end;
     const { token } = word;
     if (redirect) {
+      if (/^(\d+)?<<-?$/.test(redirect) && (token.dynamic || !token.value)) return null;
+      if (/^(\d+)?<<-?$/.test(redirect)) hereDocuments.push({ delimiter: token.value, stripTabs: redirect.endsWith("-") });
       redirections.push({ operator: redirect, target: token });
       redirect = "";
       continue;
@@ -169,7 +185,7 @@ export function parseBash(source) {
     tokens.push(token);
     atCommandStart = false;
   }
-  if (!finishStage() || awaitingCommand || blocks.length) return null;
+  if (!finishStage() || awaitingCommand || blocks.length || hereDocuments.length) return null;
   if (stages.length) groups.push({ joiner, stages });
   return groups;
 }

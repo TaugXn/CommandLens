@@ -41,11 +41,13 @@ async function main() {
   const columns = Math.max(1, (Number(process.env.COLUMNS) || 80) - 2);
   const rows = Math.max(1, Math.min(10, Math.floor((Number(process.env.LINES) || 24) / 5)) - originalLines);
   const records = await recentCommands("claude", sessionId);
-  for (const record of records.slice(0, rows)) {
+  for (const record of records.slice(-rows)) {
     const status = statusLabels[record.status];
     const exit = record.exitCode === null ? "" : ` (${record.exitCode})`;
-    const description = record.explanation.summary ? ` · ${record.explanation.summary}` : "";
-    process.stdout.write(`${fit(`${status}${exit}  ${record.command}${description}`, columns)}\n`);
+    const summary = record.kind === "file" ? record.fileView.summary : record.explanation.summary;
+    const description = summary ? ` · ${summary}` : "";
+    const content = record.kind === "file" ? `[${record.fileView.label}] ${record.fileView.title}` : record.command;
+    process.stdout.write(`${fit(`${status}${exit}  ${content}${description}`, columns)}\n`);
   }
 }
 

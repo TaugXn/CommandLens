@@ -16,7 +16,7 @@ const script = (name) => fileURLToPath(new URL(`../integrations/${name}`, import
 test("native MCP panel has a read-only thread entry and keeps selected records out of tool content", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "command-lens-mcp-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const env = { ...process.env, COMMANDLENS_DATA_DIR: dir };
+  const env = { ...process.env, COMMANDLENS_DATA_DIR: dir, CODEX_HOME: path.join(dir, "codex-home") };
   const run = (name, args, input) => execFileSync(process.execPath, [script(name), ...args], { env, input, encoding: "utf8" });
   const capture = (session, command, phase, response) => run("hooks/capture.mjs", ["codex"], JSON.stringify({
     session_id: session, cwd: "fixture project", tool_use_id: "same", hook_event_name: phase,
@@ -37,7 +37,7 @@ test("native MCP panel has a read-only thread entry and keeps selected records o
   assert.equal(resources.resources[0].uri, uri);
   for (const tool of catalog.tools) {
     assert.deepEqual(tool._meta.ui.visibility, ["app"]);
-    assert.equal(tool.annotations.readOnlyHint, true);
+    assert.equal(tool.annotations.readOnlyHint, tool.name !== "manage_panel");
   }
   const [open, page, unselected, first, second] = startMcp(
     ["tools/call", { name: entry.name, arguments: {} }], ["resources/read", { uri }],
@@ -53,7 +53,7 @@ test("native MCP panel has a read-only thread entry and keeps selected records o
   assert.deepEqual(first.content, []);
   assert.deepEqual(second.content, []);
   assert.deepEqual(first._meta.records.map(({ command, status, details }) => ({ command, status, details })), [{
-    command: "Copy-Item source.txt target.txt", status: "已提交", details: ["创建目标副本，同名项可能被覆盖"],
+    command: "Copy-Item source.txt target.txt", status: "已提交", details: ["创建目标副本到「target.txt」，同名项可能被覆盖"],
   }]);
   assert.deepEqual(second._meta.records.map(({ command, output, details }) => ({ command, output, details })), [{
     command: "Get-Location", output: "second output", details: [],
@@ -70,7 +70,7 @@ test("native MCP panel has a read-only thread entry and keeps selected records o
 
 test("the shared Codex link survives a restart and keeps chats separate", { timeout: 15_000 }, async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "command-lens-panel-"));
-  const env = { ...process.env, COMMANDLENS_DATA_DIR: dir };
+  const env = { ...process.env, COMMANDLENS_DATA_DIR: dir, CODEX_HOME: path.join(dir, "codex-home") };
   const config = path.join(dir, "codex-panel.json");
   const reservation = createServer();
   let service;

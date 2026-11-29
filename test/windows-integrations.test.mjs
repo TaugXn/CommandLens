@@ -47,7 +47,7 @@ test("Codex ignores exit codes printed by the command itself", () => {
 test("Windows record cleanup deletes only the requested data and ignores late results", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "command-lens-clear-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const env = { ...process.env, COMMANDLENS_DATA_DIR: dir };
+  const env = { ...process.env, COMMANDLENS_DATA_DIR: dir, CODEX_HOME: path.join(dir, "codex-home") };
   const script = (name) => fileURLToPath(new URL(`../integrations/${name}`, import.meta.url));
   const capture = (host, session, command, phase) => execFileSync(process.execPath, [script("hooks/capture.mjs"), host], {
     env, input: JSON.stringify({ ...hook, session_id: session, tool_use_id: command, hook_event_name: phase,
@@ -217,7 +217,7 @@ test("the whole command summary has one tooltip and expands to command, translat
 
 test("Windows expanded explanations show rule details only when present", async () => {
   const { parseRuleMarkdown } = await import("../app/src/core/explain.mjs");
-  const rules = parseRuleMarkdown(await readFile(new URL("../app/rules/builtin.md", import.meta.url), "utf8"));
+  const rules = parseRuleMarkdown(await readFile(new URL("../app/rules/builtin.md", import.meta.url), "utf8"), "built-in");
   const element = (tag, props, ...children) => ({ tag, props, children });
   const detail = (command) => {
     const [record] = commandRecords("first", [fromHook("claude", {
@@ -226,8 +226,45 @@ test("Windows expanded explanations show rule details only when present", async 
     return renderCommandBox(element, panelRecord(record)).children[1].children[1];
   };
   const [summary, notes] = detail("Copy-Item source.txt target.txt").children;
-  assert.match(summary, /^说明：\n复制文件或目录/);
-  assert.equal(notes.props["aria-label"], "补充说明");
-  assert.deepEqual(notes.children.map(({ children }) => children[0]), ["创建目标副本，同名项可能被覆盖"]);
+  assert.match(summary, /^说明：\n将「source.txt」复制到「target.txt」/);
+  assert.equal(notes.props["aria-label"], "命令影响");
+  assert.equal(notes.children[0], "可能导致：");
+  assert.deepEqual(notes.children[1].children.map(({ children }) => children[0]), ["创建目标副本到「target.txt」，同名项可能被覆盖"]);
   assert.deepEqual(detail("Get-Location").children, ["说明：\n查看当前工作目录"]);
+});
+
+test("PowerShell 0.6.0 B08: Windows panels recompute damaged historical summaries and keep saved partial records", async () => {
+  const { EXPLANATION_VERSION, parseRuleMarkdown } = await import("../app/src/core/explain.mjs");
+  const rules = parseRuleMarkdown(await readFile(new URL("../app/rules/builtin.md", import.meta.url), "utf8"), "built-in");
+  const command = `$unresolved = Custom-Setup; 1..8 | Where-Object { $_.name -match '^alpha.*$' } | Out-File -FilePath log.txt -Append`;
+  const event = fromHook("claude", { ...hook, tool_name: "PowerShell", hook_event_name: "PreToolUse", tool_input: { command } });
+  const original = "为 PowerShell 变量赋值；1..8 词典未定义 → 按条件筛选对象 → 将格式化输出写入文件，文件「log.txt」，追加到末尾";
+  const regression = "执行尚未解释的 Custom-Setup；执行尚未解释的 1..8 → 按暂未解析的条件筛选 → 将格式化输出写入文件，文件「log.txt」，追加到末尾";
+  const summary = original.replace("1..8 词典未定义", "生成从 1 到 8 的整数序列").replace("为 PowerShell 变量赋值", "Custom-Setup 词典未定义，将该命令的输出保存到 $unresolved");
+  const details = ["向文件追加格式化输出到「log.txt」"];
+  for (const historical of [{ summary: original, details, ruleVersion: 3 }, { summary: regression, details, ruleVersion: 4 }]) {
+    const [record] = commandRecords("first", [{ ...event, explanation: historical }], rules);
+    assert.deepEqual(record.explanation, { summary, summaryLines: ["Custom-Setup 词典未定义，将该命令的输出保存到 $unresolved", summary.slice("Custom-Setup 词典未定义，将该命令的输出保存到 $unresolved；".length)], details, effects: details, ruleVersion: EXPLANATION_VERSION, ruleIds: ["ps-where-object", "ps-out-file"] });
+    const [partial] = commandRecords("first", [{ ...event, rawCommand: command.slice(0, 40), commandTruncated: true, explanation: historical }], rules);
+    assert.deepEqual(partial.explanation, historical);
+    const element = (tag, props, ...children) => ({ tag, props, children });
+    const box = renderCommandBox(element, panelRecord(record));
+    assert.equal(box.children[0].children[0].children[1].children[0], summary);
+    assert.equal(box.props.title.split("\n")[1], summary);
+    const [translation, supplements] = box.children[1].children[1].children;
+    assert.equal(translation, `说明：\n${record.explanation.summaryLines.join("\n")}`);
+    assert.deepEqual(supplements.children[1].children.map(({ children }) => children[0]), details);
+  }
+});
+
+test("0.7.0 partial historical notes are not relabelled as effects", () => {
+  const element = (tag, props, ...children) => ({ tag, props, children });
+  const [record] = commandRecords("first", [fromHook("claude", {
+    ...hook, tool_name: "PowerShell", hook_event_name: "PreToolUse", tool_input: { command: "$a=1" },
+  })].map((event) => ({ ...event, commandTruncated: true,
+    explanation: { summary: "旧摘要", details: ["第 1 步：结果保存到 $a"], ruleVersion: 5 } })), []);
+  const box = renderCommandBox(element, panelRecord(record));
+  const serialized = JSON.stringify(box);
+  assert.doesNotMatch(serialized, /可能导致|结果保存到/);
+  assert.match(serialized, /旧摘要.*命令原文已截断/);
 });

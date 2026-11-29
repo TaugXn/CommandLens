@@ -10,12 +10,20 @@ function element(tag, props, ...children) {
   return node;
 }
 
-export function replaceRecordList(list, records) {
+export function replaceRecordList(list, records, host) {
+  const scroller = list.ownerDocument.scrollingElement;
+  const previousTop = scroller.scrollTop;
+  const follow = !list.childElementCount || scroller.scrollHeight - previousTop - scroller.clientHeight <= 2;
   const openIds = new Set(Array.from(list.querySelectorAll("li > details[open]"),
     (details) => details.parentElement.dataset.recordId));
+  const sections = new Map(Array.from(list.querySelectorAll("li"), (row) => [row.dataset.recordId,
+    new Set(Array.from(row.querySelectorAll("details[data-section][open]"), (details) => details.dataset.section))]));
   list.replaceChildren(...records.map((record) => {
-    const box = renderCommandBox(element, record);
+    const box = renderCommandBox(element, record, host);
     box.open = openIds.has(record.id);
-    return element("li", { "data-record-id": record.id }, box);
+    const row = element("li", { "data-record-id": record.id }, box);
+    for (const details of row.querySelectorAll("details[data-section]")) details.open = sections.get(record.id)?.has(details.dataset.section) ?? false;
+    return row;
   }));
+  scroller.scrollTop = follow ? scroller.scrollHeight : previousTop;
 }

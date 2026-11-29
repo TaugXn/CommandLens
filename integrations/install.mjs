@@ -62,17 +62,20 @@ async function configure(host, action, override) {
   }
   const hooks = settings.hooks ?? {};
   if (!hooks || typeof hooks !== "object" || Array.isArray(hooks)) throw new Error("hooks 配置需要是 JSON 对象。");
-  const matcher = claude ? "^(Bash|PowerShell)$" : "^(Bash|exec_command)$";
+  const matcher = claude ? "^(Bash|PowerShell|Write|Edit)$" : "^(Bash|exec_command|apply_patch)$";
   const events = claude ? ["PreToolUse", "PostToolUse", "PostToolUseFailure"] : ["PreToolUse", "PostToolUse"];
   for (const phase of events) {
     if (hooks[phase] === undefined && action === "uninstall") continue;
     const groups = hooks[phase] ?? [];
     if (!Array.isArray(groups)) throw new Error(`${phase} 需要是数组。`);
     if (action === "install") {
-      if (!groups.some((group) => group.hooks?.some((hook) => hook.command === capture))) {
-        groups.push({ matcher, hooks: [{ type: "command", command: capture, timeout: 5, async: true }] });
-      }
-      hooks[phase] = groups;
+      // Split our handler out of mixed groups so other handlers keep their matcher.
+      hooks[phase] = groups.flatMap((group) => {
+        if (!group.hooks?.some((hook) => hook.command === capture)) return [group];
+        const remaining = group.hooks.filter((hook) => hook.command !== capture);
+        return remaining.length ? [{ ...group, hooks: remaining }] : [];
+      });
+      hooks[phase].push({ matcher, hooks: [{ type: "command", command: capture, timeout: 5, async: true }] });
     } else {
       hooks[phase] = groups.flatMap((group) => {
         if (!group.hooks?.some((hook) => hook.command === saved.capture)) return [group];

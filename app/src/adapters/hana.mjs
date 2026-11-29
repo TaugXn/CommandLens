@@ -1,12 +1,9 @@
 import { shellVariant } from "../core/explain.mjs";
-import { findProcessRecord } from "../core/lifecycle.mjs";
-
-function resultDetails(result) {
-  return result && typeof result === "object" && result.details && typeof result.details === "object" ? result.details : {};
-}
+import { findProcessRecord, limitOutput } from "../core/lifecycle.mjs";
+import { fileToolInput } from "../core/file-ops.mjs";
 
 function executionDetails(result) {
-  const details = resultDetails(result);
+  const details = result?.details && typeof result.details === "object" ? result.details : {};
   return {
     details,
     exec: details.execCommand && typeof details.execCommand === "object" ? details.execCommand : {},
@@ -54,8 +51,38 @@ function terminalIdOf(exec, task, details, processId) {
   return typeof value === "string" || typeof value === "number" ? String(value) : null;
 }
 
-function isWriteStdin(name) {
-  return name === "write_stdin";
+export function compactHanaResult(result) {
+  const { details, exec, backgroundTask } = executionDetails(result);
+  const output = outputText(exec, result, details, true);
+  const clipped = limitOutput(output);
+  const { processId, terminalId, shell, shellFamily, shellRequested, workdir, exitCode, durationMs } = exec;
+  return { details: {
+    execCommand: { processId, terminalId, shell, shellFamily, shellRequested, workdir, exitCode, durationMs },
+    backgroundTask: { taskId: backgroundTask.taskId, processId: backgroundTask.processId, terminalId: backgroundTask.terminalId },
+    taskId: details.taskId, terminalId: details.terminalId, exitCode: details.exitCode, durationMs: details.durationMs,
+    output: clipped.output,
+    outputPreviewTruncated: clipped.outputTruncated || hostOutputTruncated(exec, details, output),
+  } };
+}
+
+function hanaFileResult(event) {
+  const result = event.result ?? event.partialResult;
+  if (result?.fileOutcome) return result.fileOutcome;
+  const details = result?.details ?? {};
+  const output = outputText({}, result, details, true);
+  const rejected = details.staleWriteRefused === true || /permission.*denied|access.*denied|refused/i.test(details.errorCode ?? "");
+  const failed = event.isError === true || result?.isError === true || Boolean(details.errorCode)
+    || /^(?:Error:|[A-Z][A-Z_0-9]+:|Could not (?:edit|find)|Cannot |No replacement|Found \d+ occurrences|oldText|Edit tool input is invalid)/.test(output);
+  const succeeded = /^Successfully (?:wrote \d+ bytes to |replaced \d+ block\(s\) in )/.test(output) || Boolean(details.sessionFile);
+  return { ...limitOutput(output), toolStatus: rejected ? "rejected" : failed ? "failed" : succeeded ? "succeeded" : "unknown",
+    operation: details.sessionFile?.operation };
+}
+
+export function compactHanaFileEvent(event, limit) {
+  const input = fileToolInput("hana", event.toolName, event.args);
+  return { ...event, args: undefined,
+    ...(input ? { fileInput: { ...input, rawCommand: input.rawCommand.slice(0, limit), commandTruncated: input.rawCommand.length > limit } } : {}),
+    ...(event.type === "tool_execution_end" ? { result: { fileOutcome: hanaFileResult(event) } } : { result: undefined }) };
 }
 
 export function createHanaAdapter() {
@@ -72,7 +99,25 @@ export function createHanaAdapter() {
     const { details, exec, backgroundTask } = executionDetails(result);
     const callId = typeof event.toolCallId === "string" ? event.toolCallId : "";
 
-    if (isWriteStdin(toolName)) {
+    if (["write", "edit"].includes(toolName) && callId) {
+      const existing = records.find((record) => record.sessionId === identity.sessionId && record.commandId === callId);
+      const file = event.fileInput ?? fileToolInput("hana", toolName, args)
+        ?? (existing?.kind === "file" ? { kind: "file", toolName, fileActions: existing.fileActions } : null);
+      if (!file) return null;
+      const outcome = hanaFileResult(event);
+      const fileActions = file.fileActions.map((item) => toolName === "write" && outcome.toolStatus === "succeeded"
+        ? { ...item, action: outcome.operation === "created" ? "create" : "write",
+          ...(outcome.operation === "modified" ? { note: "已有内容将被替换" } : {}) } : item);
+      return {
+        schemaVersion: 1, sessionId: identity.sessionId, rootSessionId: identity.rootSessionId, source: identity.source,
+        commandId: callId, ...file, fileActions,
+        type: isStart ? "command.submitted" : isEnd ? "command.exited" : "command.output",
+        ...(isStart ? { startedAt: Date.now() } : isEnd ? { endedAt: Date.now() } : {}),
+        output: outcome.output, hostOutputTruncated: outcome.outputTruncated, toolStatus: outcome.toolStatus,
+      };
+    }
+
+    if (toolName === "write_stdin") {
       if (isStart) {
         const processId = processIdOf(args, {}, {});
         if (callId && processId) stdinCalls.set(`${identity.sessionId}\u0000${callId}`, processId);

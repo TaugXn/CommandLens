@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Script } from "node:vm";
+import { dshClient } from "./build-dsh.mjs";
+import { CURRENT_VERSION } from "../app/src/core/releases.mjs";
+import { verifyChecksum } from "../integrations/update.mjs";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const windowsOnly = process.argv.includes("--windows-only");
+const report = { version: CURRENT_VERSION, checks: [], manual: "Codex、DSH、Hana 桌面验收和匿名 GitHub 安装需另外记录。Claude 使用隔离回归验收。" };
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, { encoding: "utf8", windowsHide: true, ...options });
+  assert.equal(result.status, 0, result.error?.message ?? `${result.stderr}\n${result.stdout}`);
+  return result.stdout;
+}
+async function check(label, fn) { await fn(); report.checks.push(label); console.log(`通过：${label}`); }
+async function json(file) { return JSON.parse(await readFile(file, "utf8")); }
+const dir = await mkdtemp(path.join(tmpdir(), "commandlens-release-"));
+try {
+  await check("源码版本、标签和生成客户端一致", async () => {
+    for (const file of ["package.json", "app/manifest.json", "integrations/dsh/package.json"]) assert.equal((await json(path.join(root, file))).version, CURRENT_VERSION);
+    assert.match(await readFile(path.join(root, "integrations/codex-mcp.mjs"), "utf8"), new RegExp(`const version = "${CURRENT_VERSION.replaceAll(".", "\\.")}"`));
+    const tag = process.env.RELEASE_TAG ?? (process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : `v${CURRENT_VERSION}`);
+    assert.equal(tag, `v${CURRENT_VERSION}`);
+    assert.equal((await readFile(path.join(root, "integrations/dsh/client.js"), "utf8")).replaceAll("\r\n", "\n"), await dshClient());
+  });
+  const names = [`command-lens-windows-${CURRENT_VERSION}.zip`, ...windowsOnly ? [] : [`app-command-lens-${CURRENT_VERSION}.zip`]];
+  await check("安装包完整性与 SHA-256", async () => {
+    const sumsFile = path.join(root, "artifacts/SHA256SUMS.txt");
+    const digests = [];
+    for (const name of names) digests.push(`${createHash("sha256").update(await readFile(path.join(root, "artifacts", name))).digest("hex")}  ${name}`);
+    if (process.argv.includes("--write-checksums")) await writeFile(sumsFile, digests.join("\n") + "\n");
+    const sums = await readFile(sumsFile, "utf8");
+    if (!windowsOnly) assert.equal(sums.trim().split(/\r?\n/).length, names.length, "校验文件含旧包或漏项");
+    for (const name of names) {
+      const zip = path.join(root, "artifacts", name);
+      verifyChecksum(await readFile(zip), name, sums);
+      const entries = run("tar", ["-tf", zip]).trim().split(/\r?\n/);
+      assert.ok(entries.every((entry) => !entry.includes("\\") && !entry.split("/").includes("..") && !entry.startsWith("/") && !entry.includes(":")));
+      const destination = path.join(dir, name, ...name.startsWith("app-") ? ["command-lens"] : []); await mkdir(destination, { recursive: true });
+      run("tar", ["-xf", zip, "-C", destination]);
+    }
+  });
+  await check("Windows 包内版本、入口与 DSH 工厂可加载", async () => {
+    const stage = path.join(dir, names[0], `command-lens-windows-${CURRENT_VERSION}`);
+    assert.equal((await json(path.join(stage, "package.json"))).version, CURRENT_VERSION);
+    const metadata = await json(path.join(stage, "release.json")); assert.equal(metadata.version, CURRENT_VERSION);
+    for (const file of metadata.files) await readFile(path.join(stage, file));
+    const mcp = run(process.execPath, [path.join(stage, "integrations/codex-mcp.mjs")], { input: '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n' });
+    assert.equal(JSON.parse(mcp).result.serverInfo.version, CURRENT_VERSION);
+    const client = await readFile(path.join(stage, "integrations/dsh/client.js"), "utf8");
+    let plugin;
+    new Script(client).runInNewContext({ window: { __ModuleLoader__: { load: ({ factory }) => { plugin = factory((name) => { assert.equal(name, "react"); return {}; }); } } } });
+    assert.equal(typeof plugin.apply, "function");
+    assert.ok(plugin.inject.includes("connection"));
+    const env = { ...process.env, COMMANDLENS_DATA_DIR: path.join(dir, "isolated-data") };
+    const rules = JSON.parse(run(process.execPath, [path.join(stage, "integrations/user-rules.mjs"), "reload"], { env }));
+    assert.equal(rules.ok, true);
+    const config = path.join(dir, "claude-settings.json");
+    await writeFile(config, JSON.stringify({ unrelated: true, statusLine: { type: "command", command: "echo preserved" } }));
+    for (const action of ["install", "install", "uninstall"]) run(process.execPath, [path.join(stage, "integrations/install.mjs"), action, "claude", config], { env });
+    assert.deepEqual(await json(config), { unrelated: true, statusLine: { type: "command", command: "echo preserved" } });
+  });
+  if (!windowsOnly) await check("Hana 官方目录／归档校验与两包解释器一致", async () => {
+    const server = process.env.HANA_SERVER_ROOT || process.env.HANA_ROOT;
+    assert.ok(server, "缺少 HANA_SERVER_ROOT；Hana 官方验证未运行。");
+    const validation = path.join(server, "scripts/validate-app.mjs");
+    const archive = path.join(root, "artifacts", names[1]);
+    run(process.env.NODE_EXE || process.execPath, [validation, "--archive", archive, "--json"]);
+    const hanaDir = path.join(dir, names[1], "command-lens");
+    run(process.env.NODE_EXE || process.execPath, [validation, "--dir", hanaDir, "--json"]);
+    assert.equal((await json(path.join(hanaDir, "manifest.json"))).version, CURRENT_VERSION);
+    for (const file of ["explain.mjs", "powershell.mjs", "bash.mjs", "script-input.mjs", "releases.mjs"]) {
+      assert.deepEqual(await readFile(path.join(hanaDir, "src/core", file)), await readFile(path.join(root, "app/src/core", file)));
+      assert.deepEqual(await readFile(path.join(hanaDir, "src/core", file)), await readFile(path.join(dir, names[0], `command-lens-windows-${CURRENT_VERSION}`, "app/src/core", file)));
+    }
+    const listing = run("tar", ["-tf", archive]);
+    for (const entry of ["manifest.json", "index.js", "src/core/explain.mjs", "src/core/releases.mjs", "rules/builtin.md", "ui/panel.html", "LICENSE", "sdk/LICENSE-APACHE-2.0.txt"]) assert.ok(listing.includes(entry), entry);
+  });
+  if (!windowsOnly) await check("Hana 后端隔离规则／事件／检查更新回归", async () => {
+    run(process.env.NODE_EXE || process.execPath, [path.join(root, "scripts/check-hana.mjs")]);
+  });
+  await check("文档对应两个发布资产", async () => {
+    const readme = await readFile(path.join(root, "README.md"), "utf8");
+    const notes = await readFile(path.join(root, `RELEASE-${CURRENT_VERSION}.md`), "utf8");
+    for (const name of [`command-lens-windows-${CURRENT_VERSION}.zip`, `app-command-lens-${CURRENT_VERSION}.zip`, "SHA256SUMS.txt"]) { assert.ok(readme.includes(name), name); assert.ok(notes.includes(name), name); }
+  });
+  report.ok = true;
+} catch (error) { report.ok = false; report.error = error.message; process.exitCode = 1; console.error(error.message); }
+finally {
+  // This directory is allocated by mkdtemp under the system temporary directory.
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(path.join(root, "artifacts"), { recursive: true });
+  await writeFile(path.join(root, "artifacts/release-check.json"), JSON.stringify(report, null, 2) + "\n");
+}

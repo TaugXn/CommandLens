@@ -1,13 +1,38 @@
 {
-  "name": "command-lens",
+  "name": "command-lens-dsh",
   "private": true,
-  "version": "0.5.0",
+  "version": "1.0.0",
   "license": "MIT",
   "type": "module",
   "scripts": {
     "test": "node --test",
     "build": "node scripts/build.mjs",
     "package": "node scripts/package.mjs",
-    "package:windows": "node scripts/package-windows.mjs"
+    "package:windows": "node scripts/package-windows.mjs",
+    "build:dsh": "node scripts/build-dsh.mjs",
+    "check:release": "node scripts/check-release.mjs",
+    "test:dom": "node scripts/check-panel-dom.mjs"
+  },
+  "exports": {
+    ".": "./integrations/dsh/index.mjs",
+    "./client": "./integrations/dsh/client.js"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-session": "0.2.1-rc.5",
+    "@deepseek-ai/dsh-typert-protocol": "0.2.1-rc.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./integrations/dsh/cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-api-gateway"
+      ],
+      "platform": "web"
+    }
   }
 }

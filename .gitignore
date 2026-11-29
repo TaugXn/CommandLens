@@ -3,9 +3,14 @@
 /ARCHITECTURE.md
 /RESEARCH.md
 /AGENTS.md
+/PLAN-*.md
+/RULE-REVIEW-*.md
+/NEWREADME.md
+/RELEASE-0.*.md
 
 # Local dependencies, test environments, and packaged output
 node_modules/
+/.pnpm-store/
 /dist/
 /artifacts/
 /.local/
