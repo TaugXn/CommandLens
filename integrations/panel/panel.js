@@ -1,5 +1,4 @@
 import { replaceRecordList } from "./record-list.mjs";
-import { bindControls } from "./controls.mjs";
 
 const list = document.getElementById("records");
 const status = document.getElementById("status");
@@ -24,9 +23,3 @@ async function update() {
 }
 
 update();
-bindControls(async (action) => {
-  const response = await fetch(`./control/${action}`, { method: "POST" });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? "操作失败");
-  return result;
-}, async () => { previous = undefined; });

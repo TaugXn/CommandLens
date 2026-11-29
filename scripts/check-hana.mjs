@@ -29,7 +29,6 @@ const receipt = () => ({ ready: Promise.resolve(), disposeAsync: async () => {} 
 await app.apply({
   dataDir,
   models: {}, tools: {}, hooks: {}, media: {}, providers: {},
-  network: { fetch: async (url) => { networkCalls++; assert.equal(url,"https://api.github.com/repos/TaugXn/CommandLens/releases/latest"); if(networkFails) throw new Error("fixture network unavailable"); return Response.json({tag_name:"v1.1.0",assets:["command-lens-windows-1.1.0.zip","app-command-lens-1.1.0.zip","SHA256SUMS.txt"].map(name=>({name,browser_download_url:"https://github.com/TaugXn/CommandLens/releases/download/v1.1.0/"+name}))}); } },
   storage: { global: {
     get: (key, fallback) => storage.has(key) ? structuredClone(storage.get(key)) : fallback,
     set: (key, value) => storage.set(key, structuredClone(value)),
@@ -128,7 +127,4 @@ assert.equal(await readFile(rulesPath, "utf8"), stateBeforeClear);
 console.log("V2 QA passed: legacy recovery, existing summaries migration, clipped/unknown records retained, rules survive clearing.");
 
 
-assert.equal(networkCalls,0);
-const update = await route("POST /updates/check"); assert.equal(update.status,200);assert.equal(update.result.available,true);assert.equal(update.result.version,"1.1.0");
-networkFails=true;assert.equal((await route("POST /updates/check")).status,422);
-console.log("Hana manual update check reports network failure; no startup checks.");
+assert.equal(routes.has("POST /updates/check"), false);

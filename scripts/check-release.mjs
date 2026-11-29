@@ -7,10 +7,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
 import { dshClient } from "./build-dsh.mjs";
-import { CURRENT_VERSION } from "../app/src/core/releases.mjs";
-import { verifyChecksum } from "../integrations/update.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+const { version: CURRENT_VERSION } = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 const windowsOnly = process.argv.includes("--windows-only");
 const report = { version: CURRENT_VERSION, checks: [], manual: "Codex、DSH、Hana 桌面验收和匿名 GitHub 安装需另外记录。Claude 使用隔离回归验收。" };
 function run(command, args, options = {}) {
@@ -39,7 +38,8 @@ try {
     if (!windowsOnly) assert.equal(sums.trim().split(/\r?\n/).length, names.length, "校验文件含旧包或漏项");
     for (const name of names) {
       const zip = path.join(root, "artifacts", name);
-      verifyChecksum(await readFile(zip), name, sums);
+      const digest = createHash("sha256").update(await readFile(zip)).digest("hex");
+      assert.deepEqual(sums.trim().split(/\r?\n/).filter((line) => line.endsWith(`  ${name}`)), [`${digest}  ${name}`], `SHA-256 校验失败：${name}`);
       const entries = run("tar", ["-tf", zip]).trim().split(/\r?\n/);
       assert.ok(entries.every((entry) => !entry.includes("\\") && !entry.split("/").includes("..") && !entry.startsWith("/") && !entry.includes(":")));
       const destination = path.join(dir, name, ...name.startsWith("app-") ? ["command-lens"] : []); await mkdir(destination, { recursive: true });
@@ -57,10 +57,8 @@ try {
     let plugin;
     new Script(client).runInNewContext({ window: { __ModuleLoader__: { load: ({ factory }) => { plugin = factory((name) => { assert.equal(name, "react"); return {}; }); } } } });
     assert.equal(typeof plugin.apply, "function");
-    assert.ok(plugin.inject.includes("connection"));
+    assert.ok(plugin.inject.includes("sessions"));
     const env = { ...process.env, COMMANDLENS_DATA_DIR: path.join(dir, "isolated-data") };
-    const rules = JSON.parse(run(process.execPath, [path.join(stage, "integrations/user-rules.mjs"), "reload"], { env }));
-    assert.equal(rules.ok, true);
     const config = path.join(dir, "claude-settings.json");
     await writeFile(config, JSON.stringify({ unrelated: true, statusLine: { type: "command", command: "echo preserved" } }));
     for (const action of ["install", "install", "uninstall"]) run(process.execPath, [path.join(stage, "integrations/install.mjs"), action, "claude", config], { env });
@@ -75,14 +73,14 @@ try {
     const hanaDir = path.join(dir, names[1], "command-lens");
     run(process.env.NODE_EXE || process.execPath, [validation, "--dir", hanaDir, "--json"]);
     assert.equal((await json(path.join(hanaDir, "manifest.json"))).version, CURRENT_VERSION);
-    for (const file of ["explain.mjs", "powershell.mjs", "bash.mjs", "script-input.mjs", "releases.mjs"]) {
+    for (const file of ["explain.mjs", "powershell.mjs", "bash.mjs", "script-input.mjs"]) {
       assert.deepEqual(await readFile(path.join(hanaDir, "src/core", file)), await readFile(path.join(root, "app/src/core", file)));
       assert.deepEqual(await readFile(path.join(hanaDir, "src/core", file)), await readFile(path.join(dir, names[0], `command-lens-windows-${CURRENT_VERSION}`, "app/src/core", file)));
     }
     const listing = run("tar", ["-tf", archive]);
-    for (const entry of ["manifest.json", "index.js", "src/core/explain.mjs", "src/core/releases.mjs", "rules/builtin.md", "ui/panel.html", "LICENSE", "sdk/LICENSE-APACHE-2.0.txt"]) assert.ok(listing.includes(entry), entry);
+    for (const entry of ["manifest.json", "index.js", "src/core/explain.mjs", "rules/builtin.md", "ui/panel.html", "LICENSE", "sdk/LICENSE-APACHE-2.0.txt"]) assert.ok(listing.includes(entry), entry);
   });
-  if (!windowsOnly) await check("Hana 后端隔离规则／事件／检查更新回归", async () => {
+  if (!windowsOnly) await check("Hana 后端隔离规则／事件回归", async () => {
     run(process.env.NODE_EXE || process.execPath, [path.join(root, "scripts/check-hana.mjs")]);
   });
   await check("文档对应两个发布资产", async () => {

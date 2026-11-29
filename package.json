@@ -11,15 +11,15 @@
     "package:windows": "node scripts/package-windows.mjs",
     "build:dsh": "node scripts/build-dsh.mjs",
     "check:release": "node scripts/check-release.mjs",
-    "test:dom": "node scripts/check-panel-dom.mjs"
+    "test:dom": "node scripts/check-panel-dom.mjs",
+    "test:hana-ui": "node scripts/check-hana-ui.mjs"
   },
   "exports": {
     ".": "./integrations/dsh/index.mjs",
     "./client": "./integrations/dsh/client.js"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-session": "0.2.1-rc.5",
-    "@deepseek-ai/dsh-typert-protocol": "0.2.1-rc.5"
+    "@deepseek-ai/dsh-session": "0.2.1-rc.5"
   },
   "dsh": {
     "bundle": {
@@ -29,8 +29,7 @@
       "inject": [
         "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-client-ui-renderer",
-        "@deepseek-ai/dsh-client-ui-sidebar-right",
-        "@deepseek-ai/dsh-api-gateway"
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
       ],
       "platform": "web"
     }

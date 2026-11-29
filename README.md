@@ -19,8 +19,8 @@
 - 查看命令、参数、管道、赋值和脚本输入的说明，展开原文与有限输出。
 - 同时显示终端调用与原生文件工具的新建、写入、修改、删除、移动、重命名。
 - 按会话查看记录，区分宿主报告的成功、失败、拒绝和结果未知。
-- 手动添加或修改本地翻译，重新加载后更新可重新解释的历史记录。
-- 用户点击检查更新时访问 GitHub；命令采集、保存和解释在本地进行，不调用模型。
+- Hana 支持手动添加或修改本地翻译，重新加载后更新可重新解释的历史记录。
+- 命令采集、保存和解释在本地进行，不调用模型。
 
 ## 怎么实现
 
@@ -102,7 +102,7 @@ $sums = (Invoke-WebRequest $sumsAsset[0].browser_download_url).Content
 $line = @($sums -split '\r?\n' | Where-Object { $_ -match ('^[a-fA-F0-9]{64}\s+\*?' + [regex]::Escape($name) + '$') })
 if ($line.Count -ne 1 -or (Get-FileHash $zip -Algorithm SHA256).Hash -ne ($line[0] -split '\s+')[0]) { throw 'SHA-256 校验失败' }
 $base = Join-Path $env:LOCALAPPDATA 'Programs/CommandLens'
-if (Test-Path (Join-Path $base "command-lens-windows-$v")) { throw '目标目录已存在，请使用包内 update.mjs 更新' }
+if (Test-Path (Join-Path $base "command-lens-windows-$v")) { throw '目标目录已存在，请按更新说明替换原安装目录' }
 Expand-Archive $zip -DestinationPath $base
 Set-Location (Join-Path $base "command-lens-windows-$v")
 node integrations/install.mjs install $hostName
@@ -123,15 +123,15 @@ Hana：将示例中的资产名改成 `app-command-lens-$v.zip`，使用同样�
 - Codex 原生／浏览器面板自动刷新，DSH 随事件更新，Hana 定时读取快照。自动刷新保留展开和阅读位置。
 - 清理 Codex／Claude：运行 `node integrations/install.mjs clear codex --all` 或 `clear codex --session '会话ID'`；Claude 将 codex 换为 claude。Hana 在卡头菜单清理当前／全部聊天。规则和宿主聊天历史保留。
 
-## 自己添加／修改翻译
+## Hana 自己添加／修改翻译
 
 按“找到实际文件 → 编辑 → 保存 → 重新加载 → 样例验证”操作。
 
 | 宿主 | 文件定位与重载 |
 | --- | --- |
-| Codex／Claude | 默认 %LOCALAPPDATA%\CommandLens\rules\rules.md；设置 COMMANDLENS_DATA_DIR 时跟随该目录。运行 `node integrations/user-rules.mjs path` 返回实际路径；reload 校验并重载。共用面板提供“规则文件／重新加载”。 |
-| DSH | 侧栏“规则文件／重新加载”返回后端实际使用的绝对路径。使用相同用户数据根；宿主运行用户或 COMMANDLENS_DATA_DIR 决定实际路径。 |
 | Hana | 卡头“打开规则文件”定位 App 数据目录中的 rules/rules.md，保存后选择“重新加载”。菜单不可用时使用卡内按钮。 |
+
+Codex／Claude 沿用安装目录中的 `app/rules/builtin.md`，读取记录时采用该文件；DSH 使用生成客户端中的随包词典。
 
 rules.md 是 Markdown 文件，在唯一的 json 围栏块里保存 JSON。程序生成 `version: 2`、builtinRules、customRules、processedBuiltinIds、acceptedDefaults。保留现有元数据和规则，只向 customRules 追加对象；笔记写在围栏外。JSON 不写注释，不留尾随逗号。
 
@@ -161,24 +161,15 @@ rules.md 是 Markdown 文件，在唯一的 json 围栏块里保存 JSON。程�
 
 PowerShell 命令匹配忽略大小写，Bash 保留大小写语义。自定义区同 ID 优先。新增命令规则不改变赋值、here-string 等语法解析能力。
 
-保存后重新加载，确认规则数量和预期说明。无效文件反馈位置并保留上一份有效规则；Codex／Claude 下一次读取记录或状态栏时也会加载。升级程序保留用户文件。“保留自增规则并更新”会备份、更新随包默认词典，将默认区中的用户新增 ID 迁入自定义区，保留原自定义区和笔记；原内置规则的改写／删除会重置。同 ID 冲突保留已有自定义区并提示。备份在同目录的 rules-backup-*.md。
+保存后重新加载，确认规则数量和预期说明。无效文件反馈位置并保留上一份有效规则。Hana 安装新包后，随包默认词典有变化时显示原有的词典更新提示，按钮为“保留自增规则并更新词典”。确认后先备份，再将默认区中的用户新增 ID 迁入自定义区，保留原自定义区和笔记；原内置规则的改写／删除会重置。同 ID 冲突保留已有自定义区并提示。备份在同目录的 rules-backup-*.md。
 
 Agent 应先读取实际文件，只改目标自定义规则，保留其他规则及元数据；校验 JSON、ID 和允许字段，重载后比较说明并报告结果。
 
 ## 更新和卸载
 
-Codex、DSH、Hana 提供用户触发的“检查更新”。Codex 和 Claude 共用浏览器面板也可手动检查；Claude 没有后台检查或状态栏更新提示。
+从 GitHub Release 手动获取新版并校验 SHA-256，或让 Agent 使用上面的取件流程。Codex／Claude 关闭面板后，将新版程序放到原安装目录，再运行对应的安装命令，重启 Codex／Claude 或重连 MCP。若修改过随包词典，替换前先备份该文件。
 
-已安装后，Agent 可运行同一程序：
-
-```powershell
-node integrations/update.mjs check
-node integrations/update.mjs download windows --out 'C:\Downloads'
-node integrations/update.mjs download hana --version 1.0.0 --out 'C:\Downloads'
-node integrations/update.mjs update codex
-```
-
-update 的宿主可换成 claude、dsh、hana。程序选择正式 Release，校验 SHA-256 和包内版本；Codex／Claude 保留旧文件、刷新 Hook，失败恢复，完成后重开面板／MCP。DSH 使用插件管理安装后重启；Hana 返回校验后的 ZIP，交给 Agent 走宿主审阅。检查只在手动操作时联网，失败可重试。
+DSH 完全退出后重新运行安装命令并重启；Hana 导入同 ID 的新 ZIP，或由 Agent 通过 `extension_manager install` 提交宿主审阅，确认后查询结果。
 
 - Codex：先在设置中删除本插件 MCP，再运行 `node integrations/install.mjs uninstall codex`；同时移除备用面板登录任务。
 - Claude：运行 `node integrations/install.mjs uninstall claude`，恢复原状态栏。
@@ -191,9 +182,9 @@ update 的宿主可换成 claude、dsh、hana。程序选择正式 Release，校
 
 **为什么显示“结果未知”？** 宿主未提供可靠的结束证据，常见于后台任务。拿到后续结束状态时记录会更新。
 
-**规则保存了却没有生效？** 通过界面或命令返回的实际路径确认文件，检查 JSON 和同 ID 覆盖，再重新加载并查看错误。DSH 使用后端用户文件，编辑生成客户端不会重载词典。
+**Hana 规则保存了却没有生效？** 通过“打开规则文件”确认实际路径，检查 JSON 和同 ID 覆盖，再重新加载并查看错误。
 
-**权限有哪些？** Hook 读取宿主提供的调用信息；Codex MCP 读本地记录，管理入口按用户操作检查／更新。Hana 使用聊天、任务关联、本地规则文件与剪贴板能力，GitHub GET 域名在安装审阅中展示。浏览器备用服务只监听回环地址，链接含访问密钥，请勿分享。
+**权限有哪些？** Hook 读取宿主提供的调用信息；Codex MCP 读本地记录。Hana 使用聊天、任务关联、本地规则文件与剪贴板能力。浏览器备用服务只监听回环地址，链接含访问密钥，请勿分享。
 
 反馈问题时附宿主及插件版本、Shell、复现命令和实际说明；去除命令或输出中的敏感内容。[提交问题](https://github.com/TaugXn/CommandLens/issues)
 

@@ -7,16 +7,6 @@
   "minAppVersion": "0.1017.0",
   "icon": "assets/icon.svg",
   "entry": "index.js",
-  "network": {
-    "allowedHosts": [
-      "api.github.com"
-    ],
-    "methods": [
-      "GET"
-    ],
-    "defaultTimeoutMs": 20000,
-    "maxResponseBytes": 1048576
-  },
   "capabilities": [
     "app/sessions.read",
     "app/tasks.read-all",

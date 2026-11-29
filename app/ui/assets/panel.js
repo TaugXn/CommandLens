@@ -389,20 +389,11 @@ async function replaceDefaults() {
 
 byId("replace-defaults").addEventListener("click", () => confirmAction(
   "更新随包默认规则？默认区已有内置规则的改写和删除会重置。自行新增的规则、自定义区及笔记会保留，同 ID 的自定义规则仍优先。",
-  "保留自增规则并更新",
+  "保留自增规则并更新词典",
   replaceDefaults,
 ));
 
 const actions = new Map([
-  ["check-update", async () => {
-    showNotice("检查中… 当前版本 1.0.0");
-    try {
-      const result = await api("/updates/check", { method: "POST" });
-      showNotice(result.available ? `可更新到 ${result.version}。${result.notes}\n请让 Agent 运行 update.mjs download hana，校验后通过 extension_manager 提交安装审阅，并在确认后查询结果。`
-        : `已是最新版（当前 ${result.current}，最新正式版 ${result.version}）。`);
-      return true;
-    } catch (error) { showNotice(`检查失败：${error.message}，可重试。`, true); return false; }
-  }],
   ["open-rules", openRules],
   ["reload-rules", reloadRules],
   ["clear-records", () => {

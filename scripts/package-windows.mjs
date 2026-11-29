@@ -10,7 +10,7 @@ const name = `command-lens-windows-${version}`;
 const stage = path.join(root, "dist", name);
 const artifacts = path.join(root, "artifacts");
 const files = [
-  "LICENSE", "README.md", "CHANGELOG.md", "RELEASE-1.0.0.md", "docs/DEVELOPMENT.md", "docs/images/codex-panel.png", "package.json", "app/src/core/rule-files.mjs", "app/src/core/releases.mjs", "app/src/core/script-input.mjs", "integrations/user-rules.mjs", "integrations/update.mjs", "integrations/control.mjs", "integrations/panel/controls.mjs", "app/src/core/explain.mjs",
+  "LICENSE", "README.md", "CHANGELOG.md", "RELEASE-1.0.0.md", "docs/DEVELOPMENT.md", "docs/images/codex-panel.png", "package.json", "app/src/core/script-input.mjs", "app/src/core/explain.mjs",
   "app/src/core/powershell.mjs", "app/src/core/bash.mjs", "app/src/core/command-specific.mjs", "app/src/core/file-ops.mjs", "app/src/core/lifecycle.mjs", "app/rules/builtin.md",
   "integrations/install.mjs", "integrations/codex-mcp.mjs", "integrations/panel.mjs", "integrations/panel-service.mjs",
   "integrations/panel/codex.html", "integrations/panel/codex.js", "integrations/panel/panel.html",

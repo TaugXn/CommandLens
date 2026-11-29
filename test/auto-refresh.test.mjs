@@ -32,7 +32,7 @@ function nativePanel() {
       }
     } },
   };
-  new Script(nativeSource).runInNewContext({ bindControls() {}, window, document: { getElementById: (id) => elements.get(id) },
+  new Script(nativeSource).runInNewContext({ window, document: { getElementById: (id) => elements.get(id) },
     Option: function(text, value) { this.text = text; this.value = value; },
     setTimeout: (callback, delay) => { timers.set(++timerId, { callback, delay }); return timerId; }, clearTimeout: (id) => timers.delete(id),
     replaceRecordList: (list, rows) => { list.rows = rows; renders++; },
@@ -86,6 +86,25 @@ test("automatic refresh waits for a slow read, retries failure and preserves the
   assert.equal(panel.elements.get("status").textContent, "");
 });
 
+test("background polling leaves the refresh button stable and manual refresh shows busy state", async () => {
+  const panel = nativePanel(); await settle();
+  const button = panel.elements.get("refresh");
+  let disabled = button.disabled;
+  const changes = [];
+  Object.defineProperty(button, "disabled", { get: () => disabled, set: (value) => { changes.push(value); disabled = value; } });
+  panel.setDeferred(true);
+  await panel.tick();
+  assert.equal(button.disabled, false);
+  assert.deepEqual(changes, [], "automatic reads must not toggle the button");
+  panel.reads.at(-1).respond({ _meta: { sessions: [], records: [] } }); await settle();
+  assert.deepEqual(changes, []);
+  const manual = button.onclick();
+  assert.equal(button.disabled, true);
+  panel.reads.at(-1).respond({ _meta: { sessions: [], records: [] } });
+  await manual;
+  assert.deepEqual(changes, [true, false]);
+});
+
 test("a session switch discards an old automatic response and leaves only one refresh timer", async () => {
   const panel = nativePanel(); await settle();
   const sessions = [{ id: "first", updatedAt: 1 }, { id: "second", updatedAt: 1 }];
@@ -123,7 +142,7 @@ test("closing Codex while a refresh is pending cancels its timer and ignores lat
 test("Claude/Codex browser panel already polls and updates appended records", async () => {
   const list = { rows: [], get childElementCount() { return this.rows.length; } }, status = { textContent: "" };
   let rows = [], next, renders = 0;
-  new Script(browserSource).runInNewContext({ bindControls() {},
+  new Script(browserSource).runInNewContext({
     window: { location: { search: "?session=fixture" } }, document: { querySelector: () => ({dataset:{host:"codex"}}), getElementById: (id) => id === "records" ? list : status },
     fetch: async () => ({ ok: true, text: async () => JSON.stringify(rows) }),
     setTimeout: (callback, delay) => { assert.equal(delay, 1000); next = callback; },
@@ -137,10 +156,10 @@ test("Claude/Codex browser panel already polls and updates appended records", as
 test("DSH event subscription redraws new commands, file calls and completed statuses", async () => {
   let snapshot = { entries: [] }, listener, Panel, tree;
   const store = { getSnapshot: () => snapshot, subscribe: (callback) => { listener = callback; return () => {}; } };
-  const React = { createElement: (tag, props, ...children) => ({ tag, props, children }), useMemo: (fn) => fn(), useRef: () => ({ current: null }), useLayoutEffect() {}, useState: (initial) => [initial, () => {}], useEffect() {},
+  const React = { createElement: (tag, props, ...children) => ({ tag, props, children }), useMemo: (fn) => fn(), useRef: () => ({ current: null }), useLayoutEffect() {},
     useSyncExternalStore: (subscribe, getSnapshot) => { subscribe(() => { tree = Panel({ sessionId: "chat", eventSource: store }); }); return getSnapshot(); } };
   const source = await readFile(new URL("../integrations/dsh/client.mjs", import.meta.url), "utf8");
-  const plugin = new Script(source + "\nsidebarPlugin(React, []);").runInNewContext({ React, CURRENT_VERSION:"1.0.0", wrapped:{}, commandRecords, fromDsh, panelRecord, renderCommandBox });
+  const plugin = new Script(source + "\nsidebarPlugin(React, []);").runInNewContext({ React, commandRecords, fromDsh, panelRecord, renderCommandBox });
   plugin.apply({ sidebarRightTabs: { register() {} }, slots: { inject: (slot, callback) => callback(), register: (options, component) => { Panel = component; } } });
   tree = Panel({ sessionId: "chat", eventSource: store });
   assert.match(JSON.stringify(tree), /当前会话暂无记录/);
@@ -148,7 +167,7 @@ test("DSH event subscription redraws new commands, file calls and completed stat
   const command = { event: { type: "tool/call", time, data: { name: "bash", callId: "one", arguments: '{"command":"pwd"}' } } };
   const file = { event: { type: "tool/call", time: time + 1, data: { name: "write", callId: "two", arguments: '{"file_path":"new.txt","content":"new"}' } } };
   snapshot = { entries: [command, file] }; listener();
-  assert.equal(tree.children.at(-1).tag, "ol"); assert.match(JSON.stringify(tree), /已提交/); assert.match(JSON.stringify(tree), /new.txt/);
+  assert.equal(tree.tag, "ol"); assert.match(JSON.stringify(tree), /已提交/); assert.match(JSON.stringify(tree), /new.txt/);
   const complete = { event: { type: "tool/result", time: time + 2, data: { message: { source: { callId: "two" }, content: [], isError: false }, meta: { operation: "create" } } } };
   snapshot = { entries: [command, file, complete] }; listener();
   assert.match(JSON.stringify(tree), /成功/); assert.match(JSON.stringify(tree), /新建/);

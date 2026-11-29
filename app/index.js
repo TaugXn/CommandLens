@@ -5,7 +5,6 @@ import { compactHanaFileEvent, compactHanaResult, createHanaAdapter } from "./sr
 import { filePresentation } from "./src/core/file-ops.mjs";
 import { canonicalShell, explainCommand, EXPLANATION_VERSION, mergeRules, parseRuleMarkdown } from "./src/core/explain.mjs";
 import { createRuleFiles } from "./src/core/rule-files.mjs";
-import { checkRelease } from "./src/core/releases.mjs";
 import {
   createEmptyState,
   MAX_COMMAND_LENGTH,
@@ -492,10 +491,6 @@ export default defineApp(async (sdk) => {
     });
 
     app.get("/rules-file", (context) => context.json({ path: ruleFiles.path }));
-    app.post("/updates/check", async (context) => {
-      try { return context.json(await checkRelease({ fetcher: sdk.network.fetch.bind(sdk.network) })); }
-      catch (error) { return context.json({ error: safeErrorText(error) }, 422); }
-    });
     app.post("/rules/reload", (context) => updateRules(context));
     app.post("/rules/replace-defaults", (context) => updateRules(context, true));
   });

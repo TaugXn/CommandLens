@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
-import { loadUserRules } from "../user-rules.mjs";
+import { parseRuleMarkdown } from "../../app/src/core/explain.mjs";
 import { MAX_COMMAND_LENGTH, MAX_OUTPUT_LENGTH, MAX_RECORDS, RECORD_RETENTION_MS } from "../../app/src/core/lifecycle.mjs";
 import { commandRecords } from "../records.mjs";
 import { codexTranscripts, enrichCodexEvents } from "./codex-transcript.mjs";
@@ -152,7 +152,8 @@ export async function recentCommands(host, sessionId) {
   const matched = events.filter((event) => event?.sessionId === sessionId).sort((a, b) =>
     Number(a.type !== "command.submitted") - Number(b.type !== "command.submitted")
     || (a.startedAt ?? a.endedAt) - (b.startedAt ?? b.endedAt));
-  const { rules } = await loadUserRules();
+  const markdown = await readFile(new URL("../../app/rules/builtin.md", import.meta.url), "utf8");
+  const rules = parseRuleMarkdown(markdown, "built-in");
   if (host !== "codex") return commandRecords(sessionId, matched, rules);
   const native = (await codexTranscripts()).filter((session) => session.sessionId === sessionId).flatMap((session) => session.events);
   const enriched = await enrichCodexEvents(matched, sessionId, native.length ? native : undefined);

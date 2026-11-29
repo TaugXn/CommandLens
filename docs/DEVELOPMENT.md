@@ -24,8 +24,10 @@ npm run check:release -- --write-checksums
 
 CI 运行回归、生成客户端一致性检查、Windows 打包和包内入口检查。完整发布检查还要求 Hana 配套 Creator/SDK，缺少时失败并明确说明。发布检查不会自行改变仓库可见性或创建 Release。
 
-发布前统一根包、Hana manifest、DSH 子包、Codex MCP、面板和 `CURRENT_VERSION`。提交后从对应提交重新构建；校验两种 ZIP、规则和许可。上传两种 ZIP 与 `SHA256SUMS.txt` 后发布正式标签并设为 Latest，再验证匿名下载、首次安装和 DSH 仓库地址安装。实际桌面验收与自动测试分别记录。Claude 使用代码检查和隔离集成测试验收。
+发布前统一根包、Hana manifest、DSH 子包和 Codex MCP 的版本。提交后从对应提交重新构建；校验两种 ZIP、规则和许可。上传两种 ZIP 与 `SHA256SUMS.txt` 后发布正式标签并设为 Latest，再验证匿名下载、首次安装和 DSH 仓库地址安装。实际桌面验收与自动测试分别记录。Claude 使用代码检查和隔离集成测试验收。
 
 解释器的 `EXPLANATION_VERSION` 与产品版本独立。提高它后，原文完整且 Shell 已知的历史终端记录会按有效词典重新解释。原文保存上限 8,000 字符；输出 500 字符，超长保留末尾；记录最多保留 7 天、400 条。原生文件工具由动作模板生成说明。
 
-随包 `app/rules/builtin.md` 使用 `version: 1` 和 `rules` 数组；用户 `rules.md` 使用 `version: 2`，包含默认区、自定义区及更新元数据。编辑默认词典后，运行语义回归、词典更新保留与两包一致性检查。
+随包 `app/rules/builtin.md` 使用 `version: 1` 和 `rules` 数组；Hana 用户 `rules.md` 使用 `version: 2`，包含默认区、自定义区及更新元数据。编辑默认词典后，运行语义回归、词典更新保留与两包一致性检查。Codex／Claude 使用随包规则文件，DSH 将规则编入客户端。
+
+运行 `npm run test:dom` 检查 Codex 折叠及刷新后的阅读位置；运行 `npm run test:hana-ui` 检查不同卡片高度下的提示区占位、滚动和原词典更新按钮。

@@ -4,7 +4,6 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { installPanelService, panelAddress, readPanelConfig } from "./panel-service.mjs";
 import { panelRecord } from "./records.mjs";
-import { control } from "./control.mjs";
 
 const [host, mode, serviceConfig] = process.argv.slice(2);
 const shared = host === "codex" && mode === "--serve";
@@ -46,7 +45,7 @@ async function servePanel(host, sessionId, { port, token }) {
   const prefix = `/${token}/`;
   const files = new Map(await Promise.all([
     ["panel.html", "text/html"], ["panel.js", "text/javascript"],
-    ["command-box.mjs", "text/javascript"], ["record-list.mjs", "text/javascript"], ["controls.mjs", "text/javascript"], ["panel.css", "text/css"],
+    ["command-box.mjs", "text/javascript"], ["record-list.mjs", "text/javascript"], ["panel.css", "text/css"],
   ].map(async ([name, type]) => [name, [type, await readFile(new URL(`./panel/${name}`, import.meta.url))]])));
   const server = createServer(async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
@@ -61,14 +60,6 @@ async function servePanel(host, sessionId, { port, token }) {
       && request.headers.authorization === `Bearer ${token}`) {
       response.writeHead(204, { Connection: "close" }).end();
       server.close();
-      return;
-    }
-    if (request.method === "POST" && request.url?.startsWith(`${prefix}control/`)
-      && request.headers.origin === `http://127.0.0.1:${server.address().port}`) {
-      try {
-        const result = await control(host, request.url.slice(`${prefix}control/`.length));
-        response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(result));
-      } catch (error) { response.writeHead(422, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify({ error: error.message })); }
       return;
     }
     if (request.method !== "GET") {

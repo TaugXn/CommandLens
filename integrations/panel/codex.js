@@ -1,5 +1,4 @@
 import { replaceRecordList } from "./record-list.mjs";
-import { bindControls } from "./controls.mjs";
 
 const picker = document.getElementById("session");
 const refresh = document.getElementById("refresh");
@@ -34,7 +33,7 @@ function call(method, params) {
     const timer = setTimeout(() => {
       requests.delete(id);
       reject(new Error("面板请求超时"));
-    }, params?.name === "manage_panel" && params.arguments?.action === "update" ? 180_000 : 30_000);
+    }, 30_000);
     requests.set(id, { resolve, reject, timer });
     post({ id, method, params });
   });
@@ -62,8 +61,10 @@ async function update(background = false) {
   clearTimeout(pollTimer);
   const requestId = ++updateId;
   const sessionId = picker.value;
-  refresh.disabled = true;
-  if (!background) status.textContent = "正在读取所选会话";
+  if (!background) {
+    refresh.disabled = true;
+    status.textContent = "正在读取所选会话";
+  }
   try {
     const result = await call("tools/call", {
       name: "read_panel", arguments: sessionId ? { sessionId } : {},
@@ -90,7 +91,7 @@ async function update(background = false) {
     if (requestId === updateId) status.textContent = "读取会话失败，将自动重试。";
   } finally {
     if (requestId === updateId) {
-      refresh.disabled = false;
+      if (!background) refresh.disabled = false;
       if (!stopped) pollTimer = setTimeout(() => update(true), 1_000);
     }
   }
@@ -121,8 +122,3 @@ picker.addEventListener("change", () => {
 refresh.onclick = connect;
 window.addEventListener("beforeunload", stop);
 connect();
-bindControls(async (action) => {
-  const result = await call("tools/call", { name: "manage_panel", arguments: { action } });
-  if (result.isError) throw new Error(result.content?.[0]?.text ?? "操作失败");
-  return result._meta;
-}, () => update());

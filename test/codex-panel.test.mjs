@@ -37,7 +37,7 @@ test("native MCP panel has a read-only thread entry and keeps selected records o
   assert.equal(resources.resources[0].uri, uri);
   for (const tool of catalog.tools) {
     assert.deepEqual(tool._meta.ui.visibility, ["app"]);
-    assert.equal(tool.annotations.readOnlyHint, tool.name !== "manage_panel");
+    assert.equal(tool.annotations.readOnlyHint, true);
   }
   const [open, page, unselected, first, second] = startMcp(
     ["tools/call", { name: entry.name, arguments: {} }], ["resources/read", { uri }],
@@ -45,6 +45,8 @@ test("native MCP panel has a read-only thread entry and keeps selected records o
   const [html] = page.contents;
   assert.equal(html.mimeType, "text/html;profile=mcp-app");
   assert.match(html.text, /id="session"/);
+  assert.deepEqual(catalog.tools.map((tool) => tool.name), ["open_panel", "read_panel"]);
+  assert.doesNotMatch(html.text, /规则文件|保留自增规则|检查更新|manage_panel/);
   assert.doesNotMatch(html.text, /fixture project|second output|<script[^>]+src=/);
   new Script(html.text.match(/<script>([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(open._meta, undefined);
@@ -115,7 +117,10 @@ test("the shared Codex link survives a restart and keeps chats separate", { time
       assert.match(home, /\?session=test-second/);
       assert.match(home, /&lt;first project&gt;/);
       assert.doesNotMatch(home, /git status|git diff/);
-      assert.match(await (await fetch(`${address}?session=test-first`)).text(), /id="records"/);
+      const panel = await (await fetch(`${address}?session=test-first`)).text();
+      assert.match(panel, /id="records"/);
+      assert.doesNotMatch(panel, /规则文件|保留自增规则|检查更新|data-control/);
+      assert.equal((await fetch(`${address}control/rules`, { method: "POST", headers: { Origin: `http://127.0.0.1:${port}` } })).status, 404);
       for (const [session, command] of [["test-first", "git status"], ["test-second", "git diff"]]) {
         const records = await (await fetch(`${address}records?session=${session}`)).json();
         assert.deepEqual(records.map((record) => record.command), [command]);
