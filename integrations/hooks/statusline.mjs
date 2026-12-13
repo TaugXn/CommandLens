@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { statusLabels } from "../records.mjs";
-import { recentCommands } from "./store.mjs";
+import { recentCommands, ruleFiles } from "./store.mjs";
 
 const graphemes = new Intl.Segmenter("zh", { granularity: "grapheme" });
 const wide = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe6f\uff01-\uff60\uffe0-\uffe6]|\p{Extended_Pictographic}|[\u{20000}-\u{3fffd}]/u;
@@ -39,18 +39,21 @@ async function main() {
     }
   }
   const columns = Math.max(1, (Number(process.env.COLUMNS) || 80) - 2);
+  const notice = await import("../update.mjs").then(module => module.terminalNotice()).catch(() => "");
+  if (notice) { process.stdout.write(fit(notice, columns) + "\n"); originalLines++; }
   const rows = Math.max(1, Math.min(10, Math.floor((Number(process.env.LINES) || 24) / 5)) - originalLines);
-  const records = await recentCommands("claude", sessionId);
+  const result = await (await ruleFiles()).load();
+  if (!result.ok) process.stdout.write(fit("词典错误 " + result.error, columns) + "\n");
+  const records = await recentCommands("claude", sessionId, result.rules);
   for (const record of records.slice(-rows)) {
     const status = statusLabels[record.status];
-    const exit = record.exitCode === null ? "" : ` (${record.exitCode})`;
     const summary = record.kind === "file" ? record.fileView.summary : record.explanation.summary;
     const description = summary ? ` · ${summary}` : "";
     const content = record.kind === "file" ? `[${record.fileView.label}] ${record.fileView.title}` : record.command;
-    process.stdout.write(`${fit(`${status}${exit}  ${content}${description}`, columns)}\n`);
+    process.stdout.write(`${fit(`${status}  ${content}${description}`, columns)}\n`);
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && (import.meta.url.endsWith("/statusline.main.mjs") || import.meta.url === pathToFileURL(process.argv[1]).href)) {
   await main().catch(() => {});
 }

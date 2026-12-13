@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { explainCommand, mergeRules, parseRuleMarkdown } from "../app/src/core/explain.mjs";
+import { explainFlatCommand, mergeRules, parseRuleMarkdown } from "../app/src/core/explain.mjs";
 import { splitPowerShell, tokenizePowerShell } from "../app/src/core/powershell.mjs";
 
 const builtInMarkdown = await readFile(new URL("../app/rules/builtin.md", import.meta.url), "utf8");
@@ -21,15 +21,15 @@ const screenshotSummary = "设置为遇到 PowerShell 错误时停止；从 api.
 const baselineCases = [
   ["A01", screenshot, screenshotSummary, [/访问网络/]],
   ["Q", query, querySummary, [/访问网络/]],
-  ["R01", "Get-Content -Path 'notes.txt' -Tail 4", "读取文件文本内容，路径「notes.txt」，读取末尾 4 行"],
-  ["R02", "git diff --cached", "查看 Git 差异，查看已暂存的变更"],
-  ["R03", "git worktree list", "列出 Git 工作树"],
-  ["R04", "Remove-Item a.txt -WhatIf", "删除文件或目录，路径「a.txt」，仅预演"],
+  ["R01", "Get-Content -Path 'notes.txt' -Tail 4", "读取 notes.txt 的最后 4 行"],
+  ["R02", "git diff --cached", "查看已暂存、准备提交的修改"],
+  ["R03", "git worktree list", "查看 Git 工作树及其分支"],
+  ["R04", "Remove-Item a.txt -WhatIf", "仅预演：删除 a.txt"],
 ];
 
 for (const [id, command, summary, details = []] of baselineCases) {
   test(`PowerShell 0.6.0 ${id}`, () => {
-    const result = legacyResult(explainCommand(command, "pwsh", builtIns));
+    const result = legacyResult(explainFlatCommand(command, "pwsh", builtIns));
     assert.equal(result.summary, summary);
     for (const detail of details) assert.ok(result.details.some((text) => detail.test(text)), result.details.join("\n"));
     if (id === "A01" || id === "Q") {
@@ -43,7 +43,7 @@ const alternate = query.replaceAll("$data", "$response").replace("example.com/da
   .replace(".items", ".records").replaceAll("name", "title").replace("alpha|beta", "draft|final|archive");
 const filterSummary = "筛选 name 包含「alpha」或「beta」的条目 → 显示这些条目的 name 值";
 const noOrigin = `读取 $data.items → ${filterSummary}`;
-const partial = "按条件筛选对象 → 显示筛选结果的 name 值";
+const partial = "筛选满足条件的输入对象 → 显示筛选结果的 name 值";
 const compound = query.replace("-match 'alpha|beta'", "-match 'alpha' -and (Test-Path $_.path)");
 const cases = [
   ["A02", query.replaceAll("$data", "$response"), querySummary, [], /\$data/],
@@ -75,7 +75,7 @@ const cases = [
   ["A/combined", alternate, "从 api.example.org/list 获取数据 → 从返回的 records 中筛选 title 包含「draft」「final」或「archive」的条目 → 显示这些条目的 title 值", []],
   ["P01", `$ErrorActionPreference='Stop'; ${query}`, `设置为遇到 PowerShell 错误时停止；${querySummary}`, [/访问网络/]],
   ["P02", `${request} | ${filter} | ${select}`, querySummary.replace("返回的 items ", "返回的数据"), [], /保存到/],
-  ["P03", "$saved = Remove-Item sample.txt", "删除文件或目录，路径「sample.txt」", []],
+  ["P03", "$saved = Remove-Item sample.txt", "删除 sample.txt", []],
   ["P03/compound", "$saved += Remove-Item sample.txt", "对 $saved 相加或追加 Remove-Item sample.txt，具体行为取决于变量类型", []],
   ["P04", "$saved = Invoke-Example", "Invoke-Example 词典未定义，将该命令的输出保存到 $saved", []],
   ["P05/stop", "$ErrorActionPreference='Stop'", "设置为遇到 PowerShell 错误时停止"],
@@ -93,15 +93,15 @@ const cases = [
   ["L05/branch", `$data = ${request}; if ($ok) { $data = $other }; ${pipeline}`, `从 example.com/data 获取数据；按条件分支；${noOrigin}`, [], /返回的 items/],
   ["L06", `${query} | Out-File -FilePath result.txt`, /获取数据 → .*筛选.* → 取出这些条目的 name 值并交给下一步 → .*写入.*result\.txt/, [], /显示这些条目/],
   ...[["&&", "成功"], ["||", "失败"]].flatMap(([joiner, condition]) => [
-    [`L07/${condition}/7`, `${query} ${joiner} Get-Location`, `${querySummary}；若${condition}，查看当前工作目录`],
+    [`L07/${condition}/7`, `${query} ${joiner} Get-Location`, `${querySummary}；若${condition}，查看当前所在目录`],
     [`L07/${condition}/5.1`, `${query} ${joiner} Get-Location`, "无法可靠识别此 Shell 语法", [], null, "powershell.exe"],
-    [`L07/guard/${condition}`, `Get-Location ${joiner} ${pipeline}`, `查看当前工作目录；若${condition}，${noOrigin}`],
+    [`L07/guard/${condition}`, `Get-Location ${joiner} ${pipeline}`, `查看当前所在目录；若${condition}，${noOrigin}`],
   ]),
   ["L08/regex", query.replace("alpha|beta", "^alpha.*$"), `从 example.com/data 获取数据 → ${partial}`, [], /包含「\^alpha/],
   ["L08/variable", query.replace("'alpha|beta'", "$pattern"), `从 example.com/data 获取数据 → ${partial}`, [], /包含「\$pattern/],
   ["L08/headers", query.replace(request, `${request} -Headers @{ 'User-Agent' = (Get-Location) }`), `从 example.com/data 获取数据，这些请求参数需以原文为准：-Headers；${noOrigin}`, [/访问网络/], /返回的 items/],
-  ["L08/method", `${request} -Method $method`, "调用 Web 接口并解析响应，请求目标：example.com/data，这些请求参数需以原文为准：-Method", [/访问网络/], /获取数据/],
-  ["L08/uri", "Invoke-RestMethod -Uri $address -Method POST", "调用 Web 接口并解析响应，方法「POST」，这些请求参数需以原文为准：-Uri", [/访问网络/]],
+  ["L08/method", `${request} -Method $method`, "向 https://example.com/data 发送 $method 请求，请求目标：example.com/data，这些请求参数需以原文为准：-Method", [/访问网络/], /获取数据/],
+  ["L08/uri", "Invoke-RestMethod -Uri $address -Method POST", "向 $address 发送 POST 请求，这些请求参数需以原文为准：-Uri", [/访问网络/]],
   ["L09/quote", query.replace("beta'", "beta"), "无法可靠识别此 Shell 语法"],
   ["L09/brace", query.replace(" }", ""), "无法可靠识别此 Shell 语法"],
   ["L10/Q/5.1", query, querySummary, [], null, "powershell.exe"],
@@ -109,12 +109,12 @@ const cases = [
   ["L10/isolated", pipeline, noOrigin, [], /返回的 items/],
   ["L/source-without-field", query.replace("$data.items", "$DATA"), querySummary.replace("返回的 items ", "返回的数据")],
   ["L/source-direct-select", query.replace(`${filter} | `, ""), "从 example.com/data 获取数据 → 显示返回的 items 的 name 值"],
-  ["L/conditional-write", `Get-Location && $data = ${secondRequest}; ${pipeline}`, `查看当前工作目录；若成功，从 example.com/other 获取数据；${noOrigin}`, [], /返回的 items/],
+  ["L/conditional-write", `Get-Location && $data = ${secondRequest}; ${pipeline}`, `查看当前所在目录；若成功，从 example.com/other 获取数据；${noOrigin}`, [], /返回的 items/],
 ];
 
 for (const [id, command, summary, details = [], forbidden, shell = "pwsh"] of cases) {
   test(`PowerShell 0.6.0 ${id}`, () => {
-    const result = legacyResult(explainCommand(command, shell, builtIns));
+    const result = legacyResult(explainFlatCommand(command, shell, builtIns));
     if (typeof summary === "string") assert.equal(result.summary, summary);
     else assert.match(result.summary, summary);
     for (const detail of details) assert.ok(result.details.some((text) => detail.test(text)), result.details.join("\n"));
@@ -131,7 +131,7 @@ const gExpressions = [
   ["G01", "-2..2", "生成从 -2 到 2 的整数序列"],
   ["G02", "$items=@()", "创建空列表", []],
   ["G02", "$items=@(1,2,3)", "创建包含 3 项的列表：1、2、3", []],
-  ["G02", "$items=@(Get-ChildItem -File)", "收集命令结果：列出目录内容，只列出文件", [], ["ps-get-child-item"]],
+  ["G02", "$items=@(Get-ChildItem -File)", "收集命令结果：列出 当前目录中的文件", [], ["ps-get-child-item"]],
   ["G03", "$obj=@{}", "创建空键值集合", []],
   ["G03", "$obj=[ordered]@{}", "创建保留添加顺序的空键值集合", []],
   ["G03", "$obj=@{name='a;b';count=2}", "创建键值集合，字段：name、count", []],
@@ -153,7 +153,7 @@ const gExpressions = [
     "生成从 1 到 600 的整数序列 → 用每个数字按模板「row {0:000}」生成文本（数字补零至至少三位），例如「row 001」"],
   ["G08", '5..3 | % { "entry {0}" -f $_ }', "生成从 5 到 3 的降序整数序列 → 用每个数字按模板「entry {0}」生成文本"],
   ["G09", 'Get-ChildItem -File | ForEach-Object { Get-Content -LiteralPath $_.FullName -Tail 1 }',
-    "列出目录内容，只列出文件 → 对每个文件：读取最后一行", [], ["ps-get-child-item", "ps-foreach-object", "ps-get-content"]],
+    "列出 当前目录中的文件 → 对每个文件：读取最后一行", [], ["ps-get-child-item", "ps-foreach-object", "ps-get-content"]],
   ["G09", '1..2 | ForEach-Object { Copy-Item -Path a.txt -Destination b.txt }',
     /整数序列 → 对每一项：将「a\.txt」复制到「b\.txt」/, [/同名项可能被覆盖/]],
   ["G09", '1..2 | ForEach-Object { $last = $_ }', /整数序列 → 对每一项，将当前项保存到 \$last/],
@@ -194,7 +194,7 @@ const gRules = [
   ["G15", `${tee} -Append | Out-String`, /交给下一步 → 把一份结果交给下一步，另一份追加到「result\.txt」 → 把前面的显示结果整理成文本/],
   ["G15", tee.replace("-FilePath result.txt", "-Variable saved"), /交给下一步 → 输出一份结果，另一份保存到变量 \$saved/],
   ["G15", tee.replace("-FilePath", "-LiteralPath"), /交给下一步 → 输出一份结果，另一份写入（覆盖同名文件）「result\.txt」/],
-  ["G16", "Get-Content data.json -Raw | ConvertFrom-Json", /读取文件文本内容.*data\.json.*作为单个字符串读取 → 读出前面文本中的 JSON 数据/],
+  ["G16", "Get-Content data.json -Raw | ConvertFrom-Json", /读取文件：data\.json → 读出前面文本中的 JSON 数据/],
   ["G16", "$obj | ConvertTo-Json", "读取 $obj → 将前面的数据整理成 JSON 文本"],
   ["G16", "ConvertFrom-Json -InputObject $json", /读出.*\$json.*中的 JSON 数据/],
   ["G16", "ConvertTo-Json -InputObject $obj -Depth 4 -Compress", /将.*\$obj.*整理成 JSON 文本，序列化深度 4，压缩输出格式/],
@@ -225,7 +225,7 @@ const gRules = [
 for (const [id, command, summary, expectedDetails = [], ruleIds] of [...gExpressions, ...gRules]) {
   for (const shell of ["pwsh", "powershell.exe"]) {
     test(`PowerShell 0.6.0 ${id} ${shell}: ${command}`, () => {
-      const result = legacyResult(explainCommand(command, shell, builtIns));
+      const result = legacyResult(explainFlatCommand(command, shell, builtIns));
       if (typeof summary === "string") assert.equal(result.summary, summary);
       else assert.match(result.summary, summary);
       for (const detail of expectedDetails) assert.ok(result.details.some((text) => detail.test(text)), result.details.join("\n"));
@@ -241,24 +241,24 @@ const bCases = [
   ["B01", "$list=@(Get-ChildItem; Unknown-Command)", "右侧表达式「@(Get-ChildItem; Unknown-Command)」尚无详细解释，将表达式的结果保存到 $list", [], []],
   ["B01", '$text="hello $(Unknown-Command)"', '右侧表达式「"hello $(Unknown-Command)"」尚无详细解释，将表达式的结果保存到 $text', [], []],
   ["B02", compound, `从 example.com/data 获取数据 → ${partial}`, ["访问网络：example.com/data"], ["ps-invoke-restmethod", "ps-where-object", "ps-select-object"]],
-  ["B02", "Where-Object { $_.name -match '^alpha.*$' }", "按条件筛选对象", [], ["ps-where-object"]],
-  ["B02", "Where-Object -Property Name -EQ 'ready'", "按条件筛选对象，属性「Name」", [], ["ps-where-object"]],
+  ["B02", "Where-Object { $_.name -match '^alpha.*$' }", "筛选满足条件的输入对象", [], ["ps-where-object"]],
+  ["B02", "Where-Object -Property Name -EQ 'ready'", "筛选满足条件的输入对象，属性「Name」", [], ["ps-where-object"]],
   ["B03", "1..4 | ForEach-Object { Invoke-Example; Write-Host 'done' }",
-    "生成从 1 到 4 的整数序列 → 对输入对象逐个执行操作", [], ["ps-foreach-object"]],
+    "生成从 1 到 4 的整数序列 → 逐个处理输入对象", [], ["ps-foreach-object"]],
   ["B03", "1..4 | ForEach-Object { if ($flag) { Write-Host 'done' } }",
-    "生成从 1 到 4 的整数序列 → 对输入对象逐个执行操作", [], ["ps-foreach-object"]],
+    "生成从 1 到 4 的整数序列 → 逐个处理输入对象", [], ["ps-foreach-object"]],
   ["B03", '1..4 | ForEach-Object { "row {0:X} {1}" -f $_,2 }',
-    "生成从 1 到 4 的整数序列 → 对输入对象逐个执行操作", [], ["ps-foreach-object"]],
+    "生成从 1 到 4 的整数序列 → 逐个处理输入对象", [], ["ps-foreach-object"]],
   ["B07", `$data = ${request}; $data=[datetime]::Now; ${pipeline}`,
     `从 example.com/data 获取数据；右侧表达式「[datetime]::Now」尚无详细解释，将表达式的结果保存到 $data；${noOrigin}`, ["访问网络：example.com/data"], ["ps-invoke-restmethod", "ps-where-object", "ps-select-object"]],
   ["B09", "$saved=Invoke-Example; Copy-Item source.txt destination.txt | Out-File -FilePath log.txt -Append && Invoke-Example",
-    "Invoke-Example 词典未定义，将该命令的输出保存到 $saved；将「source.txt」复制到「destination.txt」 → 将格式化输出写入文件，文件「log.txt」，追加到末尾；若成功，Invoke-Example 词典未定义",
-    ["创建目标副本到「destination.txt」，同名项可能被覆盖", "向文件追加格式化输出到「log.txt」"], ["ps-copy-item", "ps-out-file"]],
+    "Invoke-Example 词典未定义，将该命令的输出保存到 $saved；将「source.txt」复制到「destination.txt」 → 追加格式化输出到 log.txt；若成功，Invoke-Example 词典未定义",
+    ["创建目标副本到「destination.txt」，同名项可能被覆盖", "追加输出到 log.txt"], ["ps-copy-item", "ps-out-file"]],
   ["B09", "Copy-Item source.txt destination.txt | Out-File -FilePath log.txt -NoClobber",
-    "将「source.txt」复制到「destination.txt」 → 将格式化输出写入文件，文件「log.txt」，保护已有文件",
-    ["创建目标副本到「destination.txt」，同名项可能被覆盖", "目标不存在时写入文件「log.txt」"], ["ps-copy-item", "ps-out-file"]],
+    "将「source.txt」复制到「destination.txt」 → 写入格式化输出到 log.txt，保护已有文件",
+    ["创建目标副本到「destination.txt」，同名项可能被覆盖", "仅在不存在时写入 log.txt"], ["ps-copy-item", "ps-out-file"]],
   ["B10", "Invoke-Example", "Invoke-Example 词典未定义", [], []],
-  ["B10", "Get-Location | 1..20", "查看当前工作目录 → 1..20 词典未定义", [], ["ps-get-location"]],
+  ["B10", "Get-Location | 1..20", "查看当前所在目录 → 1..20 词典未定义", [], ["ps-get-location"]],
   ["B10", "Where-Object { $_.name -eq 'ready'", "无法可靠识别此 Shell 语法", [], []],
   ["B10", "1..20", "", [], [], "unknown"],
 ];
@@ -270,7 +270,7 @@ for (const [id, command, summary, details, ruleIds, shell = "pwsh"] of bCases) {
 }
 
 function visibleExplanation(command, shell, rules = builtIns) {
-  const { summary, details, ruleIds } = explainCommand(command, shell, rules);
+  const { summary, details, ruleIds } = explainFlatCommand(command, shell, rules);
   return { summary: withoutAssignmentTarget(summary), details, ruleIds };
 }
 
@@ -293,16 +293,15 @@ for (const [id, command, , , , shell = "pwsh"] of [
   });
 }
 
-test("0.7.0 preserves dictionary invocations outside the planned enhancements", async () => {
-  const baseline = JSON.parse(await readFile(new URL("fixtures/explanations-060.json", import.meta.url), "utf8"));
-  const enhanced = new Set(["ps-invoke-restmethod", "ps-invoke-webrequest", "ps-copy-item", "ps-move-item", "ps-rename-item", "ps-out-file",
-    "rg", "curl", "bash-grep", "bash-head", "bash-tail", "bash-sed", "bash-awk", "bash-cut", "bash-wc", "bash-cp", "bash-mv", "bash-rm", "bash-mkdir", "bash-xargs",
-    "git-log", "git-diff", "git-restore", "git-reset", "git-clean", "npm-install", "npm-run", "npm-exec", "pnpm-run", "pnpm-install", "uv-sync", "uv-run"]);
+test("1.1.0 preserves every prior dictionary invocation with reviewed action summaries", async () => {
+  const baseline = JSON.parse(await readFile(new URL("fixtures/explanations-110.json", import.meta.url), "utf8"));
+  const prior = JSON.parse(await readFile(new URL("fixtures/explanations-060.json", import.meta.url), "utf8"));
+  const invocation = ({command, shell, ruleIds}) => ({command, shell, ruleIds});
+  assert.deepEqual(baseline.map(invocation), prior.map(invocation));
   let unchanged = 0;
   for (const row of baseline) {
     const actual = visibleExplanation(row.command, row.shell);
     assert.deepEqual(actual.ruleIds, row.ruleIds, row.command);
-    if (enhanced.has(row.id)) continue;
     assert.deepEqual(actual, { summary: row.summary, details: row.details, ruleIds: row.ruleIds }, row.command);
     unchanged += 1;
   }
@@ -352,7 +351,7 @@ test("shared dictionary has unique matching keys and every rule is reachable", (
       const invocation = shell === "pwsh" && rule.command === "curl" ? "curl.exe" : rule.command;
       const sample = [invocation, rule.subcommand].filter(Boolean).join(" ");
       for (const example of [sample, ...(rule.examples ?? [])]) {
-        assert.ok(explainCommand(example, shell, builtIns).ruleIds.includes(rule.id), `${rule.id}: ${example}`);
+        assert.ok(explainFlatCommand(example, shell, builtIns).ruleIds.includes(rule.id), `${rule.id}: ${example}`);
       }
     }
   }
@@ -360,7 +359,7 @@ test("shared dictionary has unique matching keys and every rule is reachable", (
 });
 
 test("aliases and version-sensitive parameters follow the recorded shell", () => {
-  const explain = (source, shell) => explainCommand(source, shell, builtIns);
+  const explain = (source, shell) => explainFlatCommand(source, shell, builtIns);
   assert.deepEqual(explain("ls; cat file.txt; sort; where Name -eq foo; ? { $_ }; % { $_ }", "pwsh").ruleIds, [
     "ps-get-child-item", "ps-get-content", "ps-sort-object", "ps-where-object", "ps-foreach-object",
   ]);
@@ -372,15 +371,15 @@ test("aliases and version-sensitive parameters follow the recorded shell", () =>
   assert.match(explain("Get-Process -ComputerName test-host", "powershell.exe").summary, /远程计算机「test-host」/);
   assert.doesNotMatch(explain("Get-Process -ComputerName test-host", "pwsh").summary, /远程/);
   assert.doesNotMatch(explain("Get-Process -ComputerName test-host", "powershell").summary, /远程/);
-  assert.match(explain("Test-Path -Include '*.txt' -Exclude '*.tmp'", "pwsh").summary, /包含模式「\*.txt」，排除模式「\*.tmp」/);
+  assert.match(explain("Test-Path -Include '*.txt' -Exclude '*.tmp'", "pwsh").summary, /包含 \*.txt，排除 \*.tmp/);
 });
 
 test("Git matches global options, nested commands and case-sensitive switches", () => {
   for (const shell of ["powershell.exe", "pwsh", "bash"]) {
-    const result = explainCommand('git -C "示例仓库" status -sb; git diff --cached; git worktree list; git apply --check example.patch', shell, builtIns);
-    assert.equal(result.summary, "读取 Git 工作区与暂存区状态，使用简短格式，包含分支信息；查看 Git 差异，查看已暂存的变更；列出 Git 工作树；检查 Git 补丁能否应用");
+    const result = explainFlatCommand('git -C "示例仓库" status -sb; git diff --cached; git worktree list; git apply --check example.patch', shell, builtIns);
+    assert.equal(result.summary, "简要查看当前项目的文件改动状态，包含分支信息，仓库目录 示例仓库；查看已暂存、准备提交的修改；查看 Git 工作树及其分支；检查 Git 补丁能否应用：example.patch");
     assert.deepEqual(result.details, []);
-    assert.doesNotMatch(explainCommand("git status -SB", shell, builtIns).summary, /简短/);
+    assert.doesNotMatch(explainFlatCommand("git status -SB", shell, builtIns).summary, /简短/);
   }
 });
 
@@ -399,38 +398,38 @@ test("PowerShell tokenization preserves literal hash paths and ignores comment t
 });
 
 test("explanation describes known PowerShell and keeps unknown shells untranslated", () => {
-  const known = explainCommand("Get-Content -Path 'notes.txt' -Tail 4", "pwsh", builtIns);
-  assert.equal(known.summary, "读取文件文本内容，路径「notes.txt」，读取末尾 4 行");
+  const known = explainFlatCommand("Get-Content -Path 'notes.txt' -Tail 4", "pwsh", builtIns);
+  assert.equal(known.summary, "读取 notes.txt 的最后 4 行");
   assert.deepEqual(known.details, []);
-  assert.equal(explainCommand("Get-Content notes.txt", null, builtIns).summary, "");
+  assert.equal(explainFlatCommand("Get-Content notes.txt", null, builtIns).summary, "");
 });
 
 test("attached interpreter inline code is never copied into explanation details", () => {
-  const explanation = explainCommand('node --eval="const attachedSecret = 42"', "pwsh", builtIns);
-  assert.match(explanation.summary, /外层调用/);
+  const explanation = explainFlatCommand('node --eval="const attachedSecret = 42"', "pwsh", builtIns);
+  assert.match(explanation.summary, /内嵌/);
   assert.doesNotMatch(JSON.stringify(explanation), /attachedSecret|42/);
 });
 
 test("quoted switch-shaped values remain positional text", () => {
-  const explanation = explainCommand("Get-Content '-Raw'", "pwsh", builtIns);
-  assert.match(explanation.summary, /路径「-Raw」/);
+  const explanation = explainFlatCommand("Get-Content '-Raw'", "pwsh", builtIns);
+  assert.match(explanation.summary, /读取文件：-Raw/);
   assert.doesNotMatch(explanation.summary, /作为单个字符串读取/);
 });
 
 test("summaries distinguish unknown names, dynamic expressions, and known switches", () => {
-  const explain = (command) => explainCommand(command, "powershell", builtIns);
-  assert.equal(explain("Get-ChildItem -Force").summary, "列出目录内容，包含隐藏项");
-  assert.equal(explain("Get-ChildItem -Force:$false").summary, "列出目录内容");
-  assert.equal(explain("Get-Content -Path:'file name.txt' -Tail:2").summary, "读取文件文本内容，路径「file name.txt」，读取末尾 2 行");
-  assert.doesNotMatch(explain('Get-Content -Path "$env:USERPROFILE/notes.txt"').summary, /USERPROFILE/);
+  const explain = (command) => explainFlatCommand(command, "powershell", builtIns);
+  assert.equal(explain("Get-ChildItem -Force").summary, "查看文件夹：当前目录，包含隐藏项");
+  assert.equal(explain("Get-ChildItem -Force:$false").summary, "查看文件夹：当前目录");
+  assert.equal(explain("Get-Content -Path:'file name.txt' -Tail:2").summary, "读取 file name.txt 的最后 2 行");
+  assert.equal(explain('Get-Content -Path "$env:USERPROFILE/notes.txt"').summary, "读取文件：$env:USERPROFILE/notes.txt");
   assert.equal(explain("Invoke-Example 'sample'").summary, "Invoke-Example 词典未定义");
   assert.equal(explain("git imaginary; git imaginary").summary, "git imaginary 词典未定义；git imaginary 词典未定义");
   assert.deepEqual(explain("Invoke-Example").details, []);
   assert.equal(explain('& "$command"').summary, "动态调用，目标由变量决定");
   assert.equal(explain('& "$(Get-Command git)"').summary, "动态调用，目标由表达式决定");
-  assert.equal(explain('Get-Content "$(Write-Output "a;b")"; git status').summary, "读取文件文本内容；读取 Git 工作区与暂存区状态");
+  assert.equal(explain('Get-Content "$(Write-Output "a;b")"; git status').summary, "读取指定文件的内容；查看当前项目的文件改动状态");
   assert.match(explain("Get-Content a.txt | Select-String 'one two' && Remove-Item a.txt -WhatIf").summary,
-    /读取文件文本内容.* → 在文本中查找匹配的行.*匹配「one two」；若成功，删除文件或目录.*仅预演/);
+    /读取文件：a.txt.*查找“one two”；若成功，仅预演：删除 a.txt/);
 });
 
 test("PowerShell treats complete top-level statements as units", () => {
@@ -448,10 +447,10 @@ until ($value)
 foreach ($x in $items) { git status }
 function example { return 1 }
 exit 0`;
-  const result = explainCommand(script, "pwsh", builtIns);
+  const result = explainFlatCommand(script, "pwsh", builtIns);
   assert.equal(result.summary, "声明脚本参数；按条件分支；捕获并处理异常；重复执行直到条件成立；遍历集合；定义函数；退出 PowerShell");
   assert.deepEqual(result.ruleIds, []);
-  assert.match(explainCommand('("汉" * 3000); "末尾"', "pwsh", builtIns).summary, /无法可靠识别/);
+  assert.match(explainFlatCommand('("汉" * 3000); "末尾"', "pwsh", builtIns).summary, /无法可靠识别/);
 });
 
 test("Git Bash handles quoted words, expansions, redirection and conditional lists", () => {
@@ -460,7 +459,7 @@ test("Git Bash handles quoted words, expansions, redirection and conditional lis
     { id: "git-worktree-list", shell: "any", command: "git", subcommand: "worktree list", summary: "列出工作树" },
     { id: "cat", shell: "bash", command: "cat", summary: "读取文件" },
   ];
-  const explain = (command) => explainCommand(command, "C:\\Program Files\\Git\\bin\\bash.exe", rules);
+  const explain = (command) => explainFlatCommand(command, "C:\\Program Files\\Git\\bin\\bash.exe", rules);
   assert.equal(explain('ROOT="$(printf "%s" a)"; git -C "$ROOT" status | cat > "a & b" &&\n# comment\ngit worktree list || git status').summary,
     "为 Bash 变量赋值；查看状态 → 读取文件，将输出写入「a & b」；若成功，列出工作树；若前面的条件链失败，查看状态");
   assert.equal(explain("if test -f a; then git status; else git worktree list; fi\nfor x in a b; do git status; done\nwhile test -f a; do git status; done").summary,

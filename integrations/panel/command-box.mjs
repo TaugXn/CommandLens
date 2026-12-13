@@ -29,17 +29,14 @@ function renderFileBox(el, record) {
         `${outputTruncated ? "[输出已截断]\n" : ""}${output?.trim() ? output : "无输出"}`)));
 }
 
-export function commandTooltip(command, summary) {
-  const characters = Array.from(command.replace(/\s+/gu, " ").trim());
-  const preview = characters.length > 100 ? `${characters.slice(0, 99).join("")}…` : characters.join("");
-  return `${preview}\n${summary || "暂无翻译"}`;
+export function commandTooltip(record) {
+  return [record.summaryLines?.join("\n") || record.summary || "暂时无法判断操作", ...(record.effects ?? [])].join("\n");
 }
 
 export function renderCommandBox(el, record) {
   if (record.kind === "file") return renderFileBox(el, record);
-  const { command, summary, summaryLines, effects = [], commandTruncated, status, exitCode, output, outputTruncated } = record;
+  const { command, summary, summaryLines, effects = [], commandTruncated, status, output, outputTruncated } = record;
   const translation = summary || "暂无翻译";
-  const result = exitCode == null ? status : `${status} (${exitCode})`;
   const explanation = el("div", { "aria-label": "命令翻译", style: separated }, `说明：\n${summaryLines?.join("\n") || translation}`,
     ...(effects.length ? [el("div", { "aria-label": "命令影响", style: { marginTop: "4px" } }, "可能导致：",
       el("ul", { style: { margin: "4px 0 0", paddingInlineStart: "1.4em" } },
@@ -47,14 +44,13 @@ export function renderCommandBox(el, record) {
   const section = (key, label, text, truncated) => el("details", { "data-section": key, style: { minWidth: 0 } },
     el("summary", { style: { cursor: "pointer" } }, `${label}${truncated ? "（不完整）" : ""}`),
     el("pre", { "aria-label": label, style: { ...wrapped, marginTop: "6px" } }, `${truncated ? "[内容已截断]\n" : ""}${text}`));
-  return el("details", { title: commandTooltip(command, translation) },
+  return el("details", { title: commandTooltip(record) },
     el("summary", { style: { cursor: "pointer", padding: "8px 0" } },
       el("span", { style: { display: "inline-block", verticalAlign: "top", width: "calc(100% - 1.4em)" } },
         el("span", { style: { display: "flex", gap: "8px" } },
-          el("span", { style: typeStyle }, "终端"),
-          el("code", { style: { ...clipped, flex: "1", minWidth: 0 } }, command),
-          el("span", { style: { flexShrink: 0 } }, result)),
-        summary ? el("span", { style: { ...clipped, marginTop: "3px" } }, summary) : "")),
+          el("span", { style: typeStyle }, record.label || "终端"),
+          el("span", { style: { ...clipped, flex: "1", minWidth: 0 } }, record.title || summary || "暂时无法判断操作"),
+          el("span", { style: { flexShrink: 0 } }, status)))),
     el("div", { style: { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "8px", padding: "8px 10px", marginBottom: "8px", borderTop: divider } },
       explanation,
       section("original", "命令原文", command, commandTruncated),

@@ -1,4 +1,7 @@
+import { mountProgramUpdates } from "../../app/ui/assets/updates.mjs";
+import { mountRuleControls } from "./rule-controls.mjs";
 import { replaceRecordList } from "./record-list.mjs";
+import { createPanelPoller } from "../../app/ui/assets/polling.mjs";
 
 const picker = document.getElementById("session");
 const refresh = document.getElementById("refresh");
@@ -7,15 +10,21 @@ const list = document.getElementById("records");
 const requests = new Map();
 let nextId = 0;
 let updateId = 0;
-let pollTimer;
+let poller;
 let stopped = false;
+let program;
 let previousRecords;
 let previousSessions;
+const syncRules = mountRuleControls(async action => {
+  const result = await call("tools/call", { name: "panel_rules", arguments: { action } });
+  return result._meta;
+}, () => poller?.refresh());
 
 function stop() {
   stopped = true;
   updateId += 1;
-  clearTimeout(pollTimer);
+  poller?.stop();
+  program?.stop();
   for (const request of requests.values()) {
     clearTimeout(request.timer);
     request.reject(new Error("面板已关闭"));
@@ -56,9 +65,8 @@ window.addEventListener("message", ({ source, data }) => {
   else request.resolve(data.result);
 });
 
-async function update(background = false) {
+async function update(background, isCurrent) {
   if (stopped) return;
-  clearTimeout(pollTimer);
   const requestId = ++updateId;
   const sessionId = picker.value;
   if (!background) {
@@ -69,9 +77,11 @@ async function update(background = false) {
     const result = await call("tools/call", {
       name: "read_panel", arguments: sessionId ? { sessionId } : {},
     });
-    if (requestId !== updateId) return;
+    if (requestId !== updateId || !isCurrent()) return;
     const { sessions, records } = result._meta;
+    syncRules(result._meta.rules);
     const sessionData = JSON.stringify(sessions);
+    let changed = sessionData !== previousSessions;
     if (sessionData !== previousSessions) {
       picker.replaceChildren(new Option("请选择会话", ""), ...sessions.map(({ id, workdir, updatedAt }) =>
         new Option(`${workdir ? `${workdir} · ` : ""}${id.slice(-8)} · ${new Date(updatedAt).toLocaleString("zh-CN")}`, id)));
@@ -81,18 +91,19 @@ async function update(background = false) {
     picker.value = current;
     picker.disabled = !sessions.length;
     const recordData = JSON.stringify(current ? records : []);
+    changed ||= recordData !== previousRecords;
     if (recordData !== previousRecords) {
       replaceRecordList(list, current ? records : []);
       previousRecords = recordData;
     }
     status.textContent = current ? (records.length ? "" : "当前会话暂无记录")
       : sessions.length ? "请选择要查看的会话" : "暂无记录。等待命令或文件操作。";
+    return changed;
   } catch {
-    if (requestId === updateId) status.textContent = "读取会话失败，将自动重试。";
+    if (requestId === updateId && isCurrent()) status.textContent = "读取会话失败，将自动重试。";
   } finally {
     if (requestId === updateId) {
-      if (!background) refresh.disabled = false;
-      if (!stopped) pollTimer = setTimeout(() => update(true), 1_000);
+      if (!background || refresh.disabled) refresh.disabled = false;
     }
   }
 }
@@ -102,12 +113,21 @@ async function connect() {
   try {
     await call("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "CommandLens", version: "1.0.0" },
+      appInfo: { name: "CommandLens", version: "1.3.0" },
       appCapabilities: {},
     });
     post({ method: "ui/notifications/initialized" });
-    refresh.onclick = () => update();
-    await update();
+    program ??= mountProgramUpdates(document.getElementById("program-update"), async input => {
+      const name = input.action === "install" ? "install_update" : "check_update";
+      const result = await call("tools/call", { name, arguments: input });
+      if (!result._meta || result.isError) throw new Error("宿主未批准或未完成操作。");
+      return result._meta;
+    });
+    document.getElementById("check-update").onclick = () => program.run("check");
+    poller ??= createPanelPoller(update);
+    refresh.onclick = () => poller.refresh();
+    await poller.refresh();
+    if (!stopped) refresh.disabled = false;
   } catch {
     refresh.disabled = false;
     status.textContent = "无法连接命令透镜，请重试刷新。";
@@ -117,7 +137,7 @@ async function connect() {
 picker.addEventListener("change", () => {
   list.replaceChildren();
   previousRecords = undefined;
-  update();
+  void poller?.refresh();
 });
 refresh.onclick = connect;
 window.addEventListener("beforeunload", stop);

@@ -33,6 +33,7 @@ button { color: inherit; font: inherit; }
 .quiet-button:disabled { opacity: .55; cursor: default; }
 .quiet-button.danger:hover, .notice.error { color: var(--lens-danger); }
 .notice {
+  user-select: text;
   flex: none;
   margin: 3px 4px 0;
   border: 1px solid currentColor;

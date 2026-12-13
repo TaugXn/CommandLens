@@ -21,7 +21,7 @@ test("0.8.0 an unknown shell keeps the existing expanded translation placeholder
   const el = (tag, props, ...children) => ({ tag, props, children });
   const box = renderCommandBox(el, { command: "pwd", ...explanation, status: "结果未知" });
   assert.match(JSON.stringify(box), /说明：\\n暂无翻译/);
-  assert.equal(box.props.title, "pwd\n暂无翻译");
+  assert.equal(box.props.title, "暂时无法判断操作");
 });
 
 for (const length of [0, 499, 500, 501, 1500]) {
@@ -46,12 +46,17 @@ for (const [command, shell, count] of [
   ["rg '甲；乙' 'a；b.txt'; Get-Location", "pwsh", 2],
   ["printf 'a;b；c'; pwd", "bash", 2],
   ["rg --files app scripts; rg -n 'details|effects|explanationVersion|EXPLANATION_VERSION|第.*步|可能导致' app integrations test; Get-Content scripts/build.mjs; Get-Content scripts/package.mjs", "pwsh", 4],
-  ["$ErrorActionPreference='Stop'; Get-ChildItem app | Select-Object -First 3; Get-Location", "pwsh", 3],
+  ["$ErrorActionPreference='Stop'; Get-ChildItem app | Select-Object -First 3; Get-Location", "pwsh", 2],
 ]) {
   test(`0.8.0 expanded explanation uses structural command boundaries: ${command}`, () => {
     const explanation = explainCommand(command, shell, rules);
     assert.equal(explanation.summaryLines.length, count);
-    assert.equal(explanation.summaryLines.join("；"), explanation.summary);
+    assert.equal(explanation.summary, `${explanation.label} ${explanation.title}`);
+    if (command.includes("&&")) {
+      assert.match(explanation.summaryLines[1], /成功时/);
+      assert.match(explanation.summaryLines[2], /失败时/);
+    }
+    if (command.includes("甲；乙")) assert.match(explanation.summaryLines[0], /a；b.txt.*甲；乙/);
   });
 }
 

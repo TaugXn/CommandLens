@@ -39,7 +39,7 @@ test("Codex discovers a code-mode session and real commands without any Hook fil
   assert.equal(sessions[0].updatedAt, now - 1000);
   assert.equal(records.length, 1);
   assert.equal(records[0].fullCommand, "Get-Location");
-  assert.equal(records[0].explanation.summary, "查看当前工作目录");
+  assert.equal(records[0].explanation.summary, "查看 当前所在文件夹");
   assert.equal(records[0].exitCode, 0);
   assert.equal(records[0].output.length, 500);
   assert.ok(records[0].output.endsWith("tail"));

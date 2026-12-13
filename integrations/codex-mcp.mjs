@@ -1,9 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
-import { recentCodexSessions, recentCommands } from "./hooks/store.mjs";
+import { ruleAction, ruleActions, ruleInfo } from "./rule-actions.mjs";
+import { recentCodexSessions, recentCommands, ruleFiles } from "./hooks/store.mjs";
 import { panelRecord } from "./records.mjs";
 
-const version = "1.0.0";
+import { windowsUpdater } from "./update.mjs";
+import { validAction } from "../app/src/core/updates.mjs";
+
+const updates = windowsUpdater("codex");
+const version = "1.3.0";
 const uri = "ui://command-lens/codex";
 const mimeType = "text/html;profile=mcp-app";
 const resource = { uri, name: "命令透镜", mimeType };
@@ -21,15 +26,34 @@ const tools = [
     annotations: { readOnlyHint: true },
     _meta: { ui },
   },
+  ...[false, true].map(install => ({
+    name: install ? "install_update" : "check_update",
+    title: install ? "安装命令透镜更新" : "检查命令透镜更新",
+    description: install ? "仅由面板确认下载并安装提示中的正式版。" : "检查正式版、读取进度或稍后提醒。",
+    inputSchema: { type: "object", properties: {
+      action: { type: "string", enum: install ? ["install"] : ["auto", "check", "status", "later"] },
+      version: { type: "string" },
+    }, required: install ? ["action", "version"] : ["action"], additionalProperties: false },
+    annotations: { readOnlyHint: !install, openWorldHint: true },
+    _meta: { ui },
+  })),
+  {
+    name: "panel_rules", title: "操作命令透镜词典", description: "按面板选择打开本地规则文件、重新加载或确认更新默认规则。",
+    inputSchema: { type: "object", properties: { action: { type: "string", enum: ruleActions } }, required: ["action"], additionalProperties: false },
+    annotations: { readOnlyHint: false },
+    _meta: { ui },
+  },
 ];
 
 async function panelHtml() {
-  const [html, css, box, list, app] = await Promise.all(
-    ["codex.html", "panel.css", "command-box.mjs", "record-list.mjs", "codex.js"]
+  const [html, css, box, list, controls, app] = await Promise.all(
+    ["codex.html", "panel.css", "command-box.mjs", "record-list.mjs", "rule-controls.mjs", "codex.js"]
       .map((file) => readFile(new URL(`./panel/${file}`, import.meta.url), "utf8")),
   );
   // MCP Apps receive a single HTML document; reuse the local browser panel's renderer.
-  const js = [box, list, app].join("\n").replace(/^import .*;\r?\n|^export (?=function )/gm, "");
+  const polling = await readFile(new URL("../app/ui/assets/polling.mjs", import.meta.url), "utf8");
+  const updatesUi = await readFile(new URL("../app/ui/assets/updates.mjs", import.meta.url), "utf8");
+  const js = [box, list, polling, updatesUi, controls, app].join("\n").replace(/^import .*;\r?\n|^export (?=function )/gm, "");
   return html.replace("<!-- styles -->", () => `<style>${css}</style>`)
     .replace("<!-- script -->", () => `<script>${js}</script>`);
 }
@@ -60,14 +84,23 @@ async function handle(method, params) {
       if (params.name === "open_panel" && !Object.keys(args).length) {
         return { content: [{ type: "text", text: "请在命令透镜面板中选择会话。" }] };
       }
+      if (["install_update", "check_update"].includes(params.name)) {
+        if (!validAction(args) || (params.name === "install_update") !== (args.action === "install")) throw invalidParams();
+        return { content: [], _meta: await updates(args.action, args.version) };
+      }
+      if (params.name === "panel_rules") {
+        if (Object.keys(args).length !== 1 || !ruleActions.includes(args.action)) throw invalidParams();
+        return { content: [], _meta: await ruleAction(await ruleFiles(), args.action) };
+      }
       if (params.name !== "read_panel" || Object.keys(args).some((key) => key !== "sessionId")
         || (Object.hasOwn(args, "sessionId") && (typeof args.sessionId !== "string" || !args.sessionId.trim()))) {
         throw invalidParams();
       }
       const sessions = await recentCodexSessions();
+      const loaded = await (await ruleFiles()).load();
       const records = sessions.some(({ id }) => id === args.sessionId)
-        ? (await recentCommands("codex", args.sessionId)).map(panelRecord) : [];
-      return { content: [], _meta: { sessions, records } };
+        ? (await recentCommands("codex", args.sessionId, loaded.rules)).map(panelRecord) : [];
+      return { content: [], _meta: { sessions, records, rules: ruleInfo(loaded) } };
     }
     default: throw { code: -32601, message: "Method not found" };
   }

@@ -1,4 +1,4 @@
-// Interpret invocation mode only; embedded script bodies remain opaque.
+// Invocation modes used by the flat command description.
 export function scriptInvocation(tokens, rule, hasInput) {
   if (!rule || rule.source !== "built-in" || rule.edited) return null;
   const command = tokens[0]?.value.toLowerCase().replace(/\.exe$/, "");
@@ -8,29 +8,35 @@ export function scriptInvocation(tokens, rule, hasInput) {
   const inline = args.findIndex((a) => python ? /^-c./.test(a) || a === "-c" : command === "node"
     ? /^(?:-[ep].*|--(?:eval|print)(?:=.*)?)$/.test(a) : /^-(?:command|c)$/i.test(a));
   if (inline >= 0 && args[inline + 1] !== "-") {
-    return python ? "执行 Python 代码（含内嵌代码，仅概述外层调用）" : command === "node"
-      ? /^-p|^--print/.test(args[inline]) ? "对 JavaScript 表达式求值并打印结果（含内嵌代码，仅概述外层调用）" : "执行 JavaScript 代码（含内嵌代码，仅概述外层调用）" : null;
+    return python ? "执行内嵌 Python 代码" : command === "node"
+      ? /^-p|^--print/.test(args[inline]) ? "计算并输出内嵌 JavaScript 表达式" : "执行内嵌 JavaScript 代码" : "执行内嵌 PowerShell 代码";
   }
   const input = "从标准输入";
   if (python) {
     // A filename after '-' is an argument to the script. A filename before it selects a file instead.
     let index = 0;
     while (/^-(?:[23](?:\.\d+)?|[uBEsISqvO]+)$/.test(args[index] ?? "")) index += 1;
-    if (args[index] !== "-") return null;
+    if (args[index] === "--version" || args[index] === "-V") return "查看 Python 版本";
+    if (args[index] === "-m") return rule.subcommand ? null : `运行 Python 模块：${args[index + 1] || "（未提供模块名）"}`;
+    if (args[index] !== "-") return args[index] && !args[index].startsWith("-")
+      ? `运行 Python 脚本：${tokens[index + 1].raw?.replace(/^(['"])(.*)\1$/, "$2") || args[index]}` : null;
     const version = command === "py" ? args.find((a) => /^-[23](?:\.\d+)?$/.test(a))?.slice(1) : null;
-    return `由 Python${version ? ` ${version}` : ""}${input}读取文本并作为脚本执行`;
+    return `运行临时 Python${version ? ` ${version}` : ""} 脚本`;
   }
   if (command === "node") {
     const options = new Set(["--check", "-c", "--input-type=module", "--input-type=commonjs", "--no-warnings"]);
     let index = 0;
     while (options.has(args[index])) index += 1;
-    if (args[index] !== "-" && !(index === args.length && hasInput)) return null;
+    if (args[index] === "--version" || args[index] === "-v") return "查看 Node.js 版本";
+    if (args[index] !== "-" && !(index === args.length && hasInput)) return args[index] && !args[index].startsWith("-")
+      ? `${args.includes("--check") || args.includes("-c") ? "检查 JavaScript 脚本语法" : "运行 JavaScript 脚本"}：${tokens[index + 1].raw?.replace(/^(['"])(.*)\1$/, "$2") || args[index]}` : null;
     return args.includes("--check") || args.includes("-c") ? `${input}读取 JavaScript 并检查语法`
-      : `${input}读取并${args.includes("--input-type=module") ? "以 ES module 模式" : ""}执行 JavaScript 脚本`;
+      : "运行临时 JavaScript 脚本";
   }
   const mode = args.findIndex((a) => /^-(?:file|f|command|c)$/i.test(a));
-  if (mode < 0 || args[mode + 1] !== "-") return null;
-  return `${input}读取命令并交给 PowerShell 子进程执行（${args[mode]} -）${args.some((a) => /^-noprofile$/i.test(a)) ? "，不加载配置文件" : ""}`;
+  if (mode < 0) return null;
+  if (args[mode + 1] !== "-") return /^-(?:file|f)$/i.test(args[mode]) && args[mode + 1] ? `运行 PowerShell 脚本：${args[mode + 1]}` : null;
+  return "运行临时 PowerShell 脚本";
 }
 
 export function assignmentValue(text) {
@@ -50,4 +56,179 @@ export function incrementAction(text) {
   const match = /^(?:(\+\+|--)(\$[\w:]+)|(\$[\w:]+)(\+\+|--))$/.exec(text.trim());
   if (!match) return null;
   return { variable: match[2] ?? match[3], action: (match[1] ?? match[4]) === "++" ? "增加" : "减少", before: !match[1] };
+}
+
+// Examine a small set of complete statements. Never load a path or execute code.
+function scriptStatements(body, python) {
+  if (!body || body.length > 6000 || /\\\r?\n/.test(body)) return [];
+  const statements = [];
+  let start = 0, quote = "", stack = "";
+  for (let i = 0; i <= body.length; i++) {
+    const c = body[i] ?? "\n";
+    if (quote) {
+      if (c === "\\") i++;
+      else if (body.startsWith(quote, i)) { i += quote.length - 1; quote = ""; }
+      continue;
+    }
+    if (python && (c === "'" || c === '"') && body.startsWith(c.repeat(3), i)) {
+      quote = c.repeat(3);
+      i += 2;
+      continue;
+    }
+    if ("'\"`".includes(c)) { quote = c; continue; }
+    if (python ? c === "#" : body.startsWith("//", i)) {
+      body = body.slice(0, i) + body.slice(i).replace(/^[^\n]*/, "");
+      i--;
+      continue;
+    }
+    if (!python && body.startsWith("/*", i)) return [];
+    if ("([{".includes(c)) stack += c;
+    if (")]}".includes(c)) {
+      if (!stack || "([{".indexOf(stack.at(-1)) !== ")]}".indexOf(c)) return [];
+      stack = stack.slice(0, -1);
+    }
+    if (!stack && (c === ";" || c === "\n")) {
+      const part = body.slice(start, i);
+      if (part.trim()) statements.push({ text: part.trim(), indented: python && start && body[start - 1] === "\n" && /^\s/.test(part) });
+      start = i + 1;
+    }
+  }
+  return stack || quote || statements.length > 100 ? [] : statements;
+}
+
+function scriptActions(body, python) {
+  const statements = scriptStatements(body, python);
+  let path = false, image = false, os = false, browser, chromium, folder, fs, page, partial = false;
+  const actions = [];
+  const paths = new Map();
+  let names, candidate;
+  for (const { text, indented } of statements) {
+    if (indented) {
+      const child = names && /^(\w+)\s*=\s*(\w+)\s*\/\s*(['"])([^'"\\]+)\3\s*\/\s*(\w+)$/.exec(text);
+      if (child && child[5] === names.item && paths.has(child[2])) {
+        candidate = { name: child[1], folder: paths.get(child[2]) + "/" + child[4] };
+        paths.delete(child[1]);
+        continue;
+      }
+      const remove = candidate && /^if (\w+)\.exists\(\):\s*\1\.unlink\(\)$/.exec(text);
+      if (remove && remove[1] === candidate.name) {
+        actions.push({label:"删除", target:candidate.folder, suffix:" 中存在的指定文件", scope:"逐项检查，仅在存在时删除 " + names.files});
+        candidate = null;
+        continue;
+      }
+      candidate = null;
+      const assigned = /^(\w+)\s*=(?!=)/.exec(text);
+      if (assigned) paths.delete(assigned[1]);
+      if (folder && image && /^Image\.open\(\s*\w+\s*\)\.size$/.test(text.replace(/^\w+\s*=\s*/, "").replace(/^print\((.*)\)$/, "$1")) &&
+        text.includes("open(" + folder.item + ")")) {
+        actions.push({ label: "查看", target: folder.dir, suffix: " 文件夹中的图片尺寸", scope: `逐个读取匹配 ${folder.filter} 的图片尺寸` });
+      } else partial = true;
+      continue;
+    }
+    candidate = names = folder = null;
+    const batch = python && path && /^for (\w+) in \[((?:\s*['"][^'"\\/:]+['"]\s*,)*\s*['"][^'"\\/:]+['"]\s*)\]:$/.exec(text);
+    if (batch) {
+      names = {item:batch[1],files:batch[2]};
+      paths.delete(batch[1]);
+      continue;
+    }
+    if (python && /^(?:def|async def|class|if|elif|else|while|try|except|with)\b/.test(text)) { partial = true; break; }
+    if (python && text === "from pathlib import Path") { path = true; continue; }
+    if (python && text === "from PIL import Image") { image = true; continue; }
+    if (python && text === "import os") { os = true; continue; }
+    const loop = python && path && /^for (\w+) in Path\((['"])([^'"\\]+)\2\)\.(glob|iterdir)\((?:(['"])([^'"]+)\5)?\):$/.exec(text);
+    if (loop) { folder = { item: loop[1], dir: loop[3], filter: loop[6] || "全部文件" }; continue; }
+    const mod = !python && /^(?:(?:const|let|var)\s+(\w+)\s*=\s*require\(\s*['"](?:node:)?fs(?:\/promises)?['"]\s*\)|import\s+(?:\*\s+as\s+)?(\w+)\s+from\s+['"](?:node:)?fs(?:\/promises)?['"])$/.exec(text);
+    if (mod) { fs = mod[1] || mod[2]; continue; }
+    if (!python && /^(?:const\s*\{\s*chromium\s*\}\s*=\s*require\(['"]playwright['"]\)|import\s*\{\s*chromium\s*\}\s*from\s*['"]playwright['"])$/.test(text)) { chromium = true; continue; }
+    const assignment = /^(?:(?:const|var|let)\s+)?(\w+)\s*=\s*(?!=)/.exec(text);
+    const dest = assignment?.[1];
+    let call = text.slice(assignment?.[0].length || 0).replace(/^await\s+/, "");
+    if (python && path) {
+      const direct = /^Path\((['"])([^'"\\]+)\1\)$/.exec(call) || /^Path\([rR](['"])([^'"]+)\1\)$/.exec(call);
+      const child = /^(\w+)\s*\/\s*(['"])([^'"\\/:][^'"\\:]*)\2$/.exec(call);
+      if (dest && dest !== "Path" && child && paths.has(child[1])) {
+        paths.set(dest, paths.get(child[1]) + "/" + child[3]);
+        continue;
+      }
+      const composed = /^\((\w+)\s*\/\s*(['"])([^'"\\/:][^'"\\:]*)\2\)(\..*)$/s.exec(call);
+      const receiver = /^(\w+)(\..*)$/s.exec(call);
+      if (composed && paths.has(composed[1])) call = `Path(r'${paths.get(composed[1])}/${composed[3]}')${composed[4]}`;
+      if (receiver && paths.has(receiver[1])) call = `Path(r'${paths.get(receiver[1])}')${receiver[2]}`;
+      paths.delete(dest);
+      if (dest && direct && dest !== "Path") { paths.set(dest, direct[2]); continue; }
+    }
+    if (!python && chromium && dest && /^chromium\.launch\([^;]*\)$/.test(call)) { browser = dest; continue; }
+    if (!python && browser && dest && call === browser + ".newPage()") { page = dest; continue; }
+    if (!python && page && call.startsWith(page + ".")) {
+      const web = /^(goto|click)\(\s*(['"])([^'"\\]+)\2(?:,.*)?\)$/.exec(call.slice(page.length + 1));
+      const shot = /^screenshot\(\s*\{\s*path\s*:\s*(['"])([^'"\\]+)\1\s*(?:,[^{}]*)?\}\s*\)$/.exec(call.slice(page.length + 1));
+      if (web) { actions.push({ label: web[1] === "goto" ? "打开网页" : "点击", target: web[3] }); continue; }
+      if (shot) { actions.push({ label: "截图", target: shot[2], suffix: "（同名时覆盖）" }); continue; }
+    }
+    const pathlib = python && path && /^Path\(\s*([rR]?)(['"])([^'"]+)\2\s*\)\.(read_text|read_bytes|write_text|write_bytes|iterdir|glob|unlink)\((.*)\)$/s.exec(call);
+    const opened = python && /^open\(\s*(['"])([^'"\\]+)\1\s*(?:,\s*(?:mode\s*=\s*)?['"]([warx]b?)['"])?\s*\)(?:\.(?:read|write)\(.*\))?$/.exec(call);
+    const directory = python && os && /^os\.(?:listdir|scandir)\(\s*(['"])([^'"\\]+)\1\s*\)$/.exec(call);
+    const node = !python && /^(\w+)\.(?:promises\.)?(readFile|writeFile|appendFile|readdir)(?:Sync)?\(\s*(['"])([^'"\\]+)\3\s*(?:,\s*([\s\S]+))?\)$/.exec(call);
+    let mode, target, scope;
+    if (pathlib && (pathlib[1] || !pathlib[3].includes("\\"))) {
+      target = pathlib[3];
+      mode = /^(glob|iterdir)$/.test(pathlib[4]) ? "dir" : pathlib[4][0];
+      if (pathlib[4] === "glob") scope = "按条件查找 " + pathlib[5];
+    } else if (opened) { mode = opened[3]?.[0] || "r"; target = opened[2]; }
+    else if (directory) { mode = "dir"; target = directory[2]; }
+    else if (node && node[1] === fs) {
+      target = node[4];
+      mode = node[2] === "readdir" ? "dir" : node[2][0];
+      if (["w","a"].includes(mode)) {
+        const args = /^(?:'[^']*'|"[^"]*"|\w+)(?:\s*,\s*(?:['"][\w-]+['"]|\{([^{}]*)\}))?$/.exec(node[5] || "");
+        if (!args) mode = "unknown";
+        else if (args[1]?.trim()) {
+          const options = args[1].split(",").map(item => item.trim()).filter(Boolean);
+          const flags = options.filter(item => !/^encoding\s*:\s*['"][\w-]+['"]$/.test(item));
+          if (flags.length) mode = flags.length === 1 && /^flag\s*:\s*['"](a|w|ax|wx)['"]$/.exec(flags[0])?.[1] || "unknown";
+        }
+      }
+    }
+    if (target) {
+      const label = { u: "删除", dir: "查看", r: "读取", w: "写入", a: "追加", wx: "新建", ax: "新建", x: "新建", unknown: "写入" }[mode];
+      const suffix = { dir: " 文件夹中的内容", w: "（同名时覆盖）", unknown: "（写入方式未知）" }[mode] || "";
+      actions.push({ label, target, suffix, scope });
+    } else if (!/^(?:print|console\.log)\((?:['"][^'"]*['"]|[\w.]+)\)$/.test(call)) partial = true;
+    if (dest && [fs, page, browser, "Path", "os", "Image", "open", "require"].includes(dest) || !target && /^(?:\w+\.)?\w+\s*=(?!=)/.test(text) && !assignment) break;
+  }
+  return { actions, partial };
+}
+
+export function scriptOperation(step, input, make, shorten) {
+  const python = step.ruleId !== "node";
+  const lang = python ? "Python" : "JavaScript";
+  const args = [...step.args];
+  let check = false;
+  while (args.length && (python ? /^-(?:[23](?:\.\d+)?|[uBEsISqvO]+)$/ : /^(?:--check|-c|--input-type=(?:module|commonjs)|--no-warnings)$/).test(args[0].value)) {
+    if (!python && ["--check","-c"].includes(args[0].value)) check = true;
+    args.shift();
+  }
+  const first = args[0]?.value;
+  if (first === "--version" || first === (python ? "-V" : "-v")) return make("查看", python ? "Python 版本" : "Node.js 版本");
+  if (python && first === "-m") return make("运行", `Python 模块 ${args[1]?.value || "（未知）"}`);
+  const inline = (python ? /^-c(.*)$/s : /^(?:-[ep]|--(?:eval|print)(?:=|$))(.*)$/s).exec(first || "");
+  if (check) {
+    const name = first && first !== "-" ? first : null;
+    return make("检查", name ? shorten(name) + " 的语法" : "临时 JavaScript 脚本语法", `只检查 ${name || "临时 JavaScript 脚本"} 的语法，不执行代码`);
+  }
+  if (!inline && first && first !== "-" && !first.startsWith("-")) return make("运行", shorten(first), `使用 ${lang} 运行脚本 ${first}`, [], 3);
+  if (!inline && input?.path && !input.range) return make("运行", shorten(input.path), `使用 ${lang} 运行从 ${input.path} 读取的代码`, [], 3);
+  const kind = inline ? "内嵌" : "临时";
+  const body = inline ? (inline[1] || (!args[1]?.dynamic && args[1]?.value)) : (!first || first === "-") && input?.body;
+  const { actions, partial } = scriptActions(body, python);
+  if (!actions.length) return make("运行", `${kind} ${lang} 脚本`, `运行${kind} ${lang} 脚本，暂时无法确定具体操作`, [], 1);
+  const write = actions.find(a => a.label === "删除") || actions.find(a => ["写入","追加","新建","截图"].includes(a.label));
+  const main = write || actions[0];
+  const lines = actions.map(a => `${lang} 脚本${a.label} ${a.target}${a.suffix || ""}${a.scope ? "，" + a.scope : ""}`);
+  const title = (main.label === "删除" && main.scope ? "指定文件（仅存在时）" : shorten(main.target) + (main.suffix || ""));
+  if (partial) return make("运行", `脚本（含${main.label} ${title} 等操作）`, [...lines, "其余操作未完全识别"], [], write ? 5 : 3);
+  if (actions[0].label === "打开网页" && actions.every(a => ["打开网页","点击","截图"].includes(a.label)) && actions.length > 1)
+    return make("打开", "网页并" + actions.slice(1).map(a => a.label).join("、"), lines, [], write ? 5 : 3);
+  return make(main.label, title + (actions.length > 1 ? " 等操作" : ""), lines, [], write ? 5 : 2);
 }

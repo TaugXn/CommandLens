@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { explainCommand, mergeRules, parseRuleMarkdown, parseCompleteRuleMarkdown } from "../app/src/core/explain.mjs";
+import { explainCommand, mergeRules, parseRuleMarkdown } from "../app/src/core/explain.mjs";
 import { createRuleFiles } from "../app/src/core/rule-files.mjs";
 
 const rules = parseRuleMarkdown(await readFile(new URL("../app/rules/builtin.md", import.meta.url), "utf8"), "built-in").slice(0, 211);
@@ -57,7 +57,7 @@ const cases = [
 for (const [command, shell, summary, effect] of cases) {
   test(`0.8.0 rule semantics: ${command}`, () => {
     const actual = explainCommand(command, shell, rules);
-    assert.match(actual.summary, summary);
+    assert.match(actual.summaryLines.join("；"), summary);
     if (effect) assert.match(actual.effects.join("；"), effect);
     else assert.deepEqual(actual.effects, []);
   });
@@ -95,24 +95,28 @@ test("0.8.0 all 24 new rules match their examples and preserve user overrides", 
   }
 });
 
-test("0.8.0 default update appends 24 rules once, keeps custom rules and edited defaults", async (t) => {
+test("0.8.0 default update offers 24 rules after confirmation, keeps custom rules and edited defaults", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "commandlens-rules-080-"));
   assert.equal(path.dirname(dir), path.resolve(tmpdir()));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const previous = rules.slice(0, 187);
-  const old = createRuleFiles(dir, previous);
-  await old.load();
-  const { document } = parseCompleteRuleMarkdown(await readFile(old.path, "utf8"));
+  const document = { version: 2, builtinRules: previous.map(({ source, ...rule }) => rule),
+    customRules: [], processedBuiltinIds: previous.map(rule => rule.id), acceptedDefaults: "0".repeat(64) };
   document.customRules.push({ id: "npm-update", shell: "any", command: "npm", subcommand: "update", summary: "自定义更新", effects: [] });
   document.builtinRules[0].summary = "保留原默认区编辑";
-  await writeFile(old.path, "```json\n" + JSON.stringify(document, null, 2) + "\n```\n笔记\n");
+  await writeFile(path.join(dir, "rules.md"), "```json\n" + JSON.stringify(document, null, 2) + "\n```\n笔记\n");
   const files = createRuleFiles(dir, rules);
   const first = await files.load();
-  assert.equal(first.rules.length, 211);
+  assert.equal(first.rules.length, 188);
+  assert.equal(first.updateAvailable, true);
   assert.equal(explainCommand("npm update lodash", "bash", first.rules).summary, "自定义更新");
   assert.equal(first.rules.find(({ id }) => id === rules[0].id).summary, "保留原默认区编辑");
-  const saved = await readFile(files.path, "utf8");
+  const saved = await readFile(files.paths.custom, "utf8");
   await files.load();
-  assert.equal(await readFile(files.path, "utf8"), saved);
-  assert.equal(parseCompleteRuleMarkdown(saved).document.builtinRules.length, 211);
+  assert.equal(await readFile(files.paths.custom, "utf8"), saved);
+  const accepted = await files.load(true);
+  assert.equal(accepted.rules.length, 211);
+  assert.equal(accepted.updateAvailable, false);
+  assert.equal(await readFile(files.paths.custom, "utf8"), saved);
+  assert.equal(parseRuleMarkdown(await readFile(files.paths.builtin, "utf8")).length, 211);
 });

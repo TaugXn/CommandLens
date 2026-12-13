@@ -1,10 +1,3 @@
-const bashControl = {
-  if: { separator: "then", end: "fi", summary: "按条件分支" },
-  for: { separator: "do", end: "done", summary: "遍历列表" },
-  while: { separator: "do", end: "done", summary: "满足条件时循环" },
-  until: { separator: "do", end: "done", summary: "条件未满足时循环" },
-};
-const bashReserved = new Set(["then", "elif", "else", "fi", "do", "done", "case", "esac", "select", "function", "coproc", "time", "!", "[["]);
 const bashRedirect = /^(?:\d+)?(?:&>>|&>|<<<|<<-?|>>|>\||>&|<&|<>|>|<)/;
 const bashControlOperator = /^(?:&&|\|\||\|&|[;|&\n])/;
 
@@ -70,122 +63,178 @@ function bashWord(source, start) {
     cursor += 1;
   }
   if (contexts.length || cursor === start) return null;
-  return { token: { value, quoted, dynamic, variable, assignment }, end: cursor };
+  return { token: { value, quoted, dynamic, variable, assignment, raw: source.slice(start, cursor), start, end: cursor }, end: cursor };
 }
 
-export function parseBash(source) {
-  const groups = [];
-  const blocks = [];
-  let stages = [];
-  let tokens = [];
-  let redirections = [];
+function bashLex(source, recover = false) {
+  const tokens = [], documents = [];
+  const incomplete = () => recover ? [...tokens, { op: "<incomplete>", raw: "", start: source.length, end: source.length }] : null;
   let redirect = "";
-  let joiner = "";
-  let summary = "";
-  let awaitingCommand = false;
-  let atCommandStart = true;
-  const hereDocuments = [];
-
-  function finishStage() {
-    if (redirect) return false;
-    if (tokens.length || redirections.length || summary) {
-      if (!blocks.length) stages.push({ tokens, redirections, summary });
-      tokens = [];
-      redirections = [];
-      summary = "";
-      awaitingCommand = false;
-    }
-    return true;
-  }
-
-  for (let index = 0; index < source.length;) {
-    const char = source[index];
-    if (char === "\\" && (source[index + 1] === "\n" || source.startsWith("\r\n", index + 1))) {
-      index += bashEscapedLength(source, index);
-      continue;
-    }
-    if (char !== "\n" && /\s/.test(char)) { index += 1; continue; }
-    if (char === "#") {
-      const end = source.indexOf("\n", index);
-      index = end < 0 ? source.length : end;
-      continue;
-    }
-
-    const operator = source.slice(index).match(bashRedirect)?.[0];
+  for (let i = 0; i < source.length;) {
+    if (source[i] === "\\" && /[\r\n]/.test(source[i + 1] ?? "")) { i += bashEscapedLength(source, i); continue; }
+    if (source[i] !== "\n" && /\s/.test(source[i])) { i++; continue; }
+    if (source[i] === "#") { const end = source.indexOf("\n", i); i = end < 0 ? source.length : end; continue; }
+    const start = i;
+    const operator = source.slice(i).match(bashRedirect)?.[0] ?? source.slice(i).match(bashControlOperator)?.[0];
     if (operator) {
-      if (redirect) return null;
-      redirect = operator;
-      index += operator.length;
-      continue;
-    }
-    const control = source.slice(index).match(bashControlOperator)?.[0];
-    if (control) {
-      let afterDocument = index + 1;
-      if (control === "\n" && hereDocuments.length) {
-        for (const { delimiter, stripTabs } of hereDocuments.splice(0)) {
+      tokens.push({ op: operator, raw: operator, start, end: i + operator.length });
+      i += operator.length;
+      if (/^(?:\d+)?<<-?$/.test(operator)) redirect = operator;
+      if (operator === "\n") {
+        for (const { delimiter, stripTabs, token } of documents.splice(0)) {
           let found = false;
-          while (afterDocument < source.length) {
-            const end = source.indexOf("\n", afterDocument);
-            const line = source.slice(afterDocument, end < 0 ? source.length : end).replace(/\r$/, "");
-            afterDocument = end < 0 ? source.length : end + 1;
+          const lines = [];
+          while (i < source.length) {
+            const end = source.indexOf("\n", i);
+            const line = source.slice(i, end < 0 ? source.length : end).replace(/\r$/, "");
+            i = end < 0 ? source.length : end + 1;
             if ((stripTabs ? line.replace(/^\t+/, "") : line) === delimiter) { found = true; break; }
+            lines.push(stripTabs ? line.replace(/^\t+/, "") : line);
           }
-          if (!found) return null;
+          if (token.quoted) token.body = lines.join("\n");
+          if (!found) { tokens.pop(); return incomplete(); }
         }
       }
-      if (!finishStage() || control === "&" || awaitingCommand && control !== "\n") return null;
-      if (control === "\n" && awaitingCommand) { index += 1; continue; }
-      const pipe = control === "|" || control === "|&";
-      const condition = control === "&&" || control === "||";
-      if (!blocks.length && !pipe && stages.length) {
-        groups.push({ joiner, stages });
-        stages = [];
-        joiner = control;
-      }
-      awaitingCommand = pipe || condition;
-      atCommandStart = true;
-      index = control === "\n" ? afterDocument : index + control.length;
       continue;
     }
-
-    const word = bashWord(source, index);
-    if (!word) return null;
-    index = word.end;
-    const { token } = word;
+    if (source.startsWith("((", i) || source.startsWith("[[", i)) {
+      const arithmetic = source.startsWith("((", i), close = arithmetic ? "))" : "]]";
+      let end = i + 2, depth = 0, quote = "";
+      for (; end < source.length; end++) {
+        const ch = source[end];
+        if (ch === "\\" && quote !== "'") { end++; continue; }
+        if (quote) { if (ch === quote) quote = ""; continue; }
+        if (ch === "'" || ch === '"') { quote = ch; continue; }
+        if (!depth && source.startsWith(close, end)) break;
+        if (arithmetic && ch === "(") depth++;
+        if (arithmetic && ch === ")") depth--;
+      }
+      if (end === source.length) return incomplete();
+      i = end + 2;
+      tokens.push({ value: source.slice(start, i), raw: source.slice(start, i), start, end: i, expression: true });
+      continue;
+    }
+    if ("(){}".includes(source[i]) && ("()".includes(source[i]) || /[\s;\n]|^$/.test(source[i + 1] ?? ""))) {
+      tokens.push({ op: source[i], raw: source[i], start, end: ++i }); continue;
+    }
+    const word = bashWord(source, i);
+    if (!word) return incomplete();
+    i = word.end;
+    tokens.push(word.token);
     if (redirect) {
-      if (/^(\d+)?<<-?$/.test(redirect) && (token.dynamic || !token.value)) return null;
-      if (/^(\d+)?<<-?$/.test(redirect)) hereDocuments.push({ delimiter: token.value, stripTabs: redirect.endsWith("-") });
-      redirections.push({ operator: redirect, target: token });
-      redirect = "";
-      continue;
+      if (word.token.dynamic || !word.token.value) return incomplete();
+      documents.push({ token: word.token, delimiter: word.token.value, stripTabs: redirect.endsWith("-") }); redirect = "";
     }
-    const keyword = !token.quoted && !token.dynamic ? token.value : "";
-    if (atCommandStart && !tokens.length) {
-      const block = blocks.at(-1);
-      if (Object.hasOwn(bashControl, keyword)) {
-        blocks.push({ ...bashControl[keyword], name: keyword, body: false });
-        if (keyword !== "for") continue;
-      } else if (block && keyword === block.separator && !block.body) {
-        block.body = true;
-        continue;
-      } else if (block && keyword === block.end && block.body) {
-        blocks.pop();
-        if (!blocks.length) summary = block.summary;
-        awaitingCommand = false;
-        atCommandStart = false;
-        continue;
-      } else if (block?.name === "if" && block.body && (keyword === "elif" || keyword === "else")) {
-        if (keyword === "elif") block.body = false;
-        continue;
-      } else if (bashReserved.has(keyword) || keyword === "{" || keyword === "}") {
-        return null;
-      }
-    }
-    if (summary) return null;
-    tokens.push(token);
-    atCommandStart = false;
   }
-  if (!finishStage() || awaitingCommand || blocks.length || hereDocuments.length) return null;
-  if (stages.length) groups.push({ joiner, stages });
-  return groups;
+  return documents.length || redirect ? incomplete() : tokens;
+}
+
+// Keep compound commands as nodes; command words and script bodies use the same lexer.
+export function parseBash(source, recover = false) {
+  const tokens = bashLex(source, recover);
+  if (!tokens) return null;
+  let cursor = 0;
+  let completed = [];
+  const key = (token = tokens[cursor]) => token?.op ?? (!token?.quoted && !token?.dynamic ? token?.value : "");
+  const take = (expected) => { if (key() !== expected) throw new Error("syntax"); return tokens[cursor++]; };
+  const skip = () => { while ([";", "\n"].includes(key())) cursor++; };
+  const raw = (start, end = cursor) => tokens[start] ? source.slice(tokens[start].start, tokens[end - 1]?.end ?? tokens[start].end) : "";
+  const condition = (stop, depth) => { const start = cursor; const groups = list(new Set([stop]), depth); return { text: raw(start), groups }; };
+  function compound(depth) {
+    if (depth > 32) throw new Error("depth");
+    const type = key();
+    if (type === "if") {
+      cursor++;
+      const branches = [];
+      let test = condition("then", depth + 1);
+      take("then");
+      for (;;) {
+        const body = list(new Set(["elif", "else", "fi"]), depth + 1);
+        branches.push({ condition: test?.text ?? null, conditionGroups: test?.groups, body });
+        if (key() === "fi") { cursor++; break; }
+        if (key() === "else") { cursor++; test = null; }
+        else { take("elif"); test = condition("then", depth + 1); take("then"); }
+      }
+      return { type, branches };
+    }
+    if (["for", "while", "until"].includes(type)) {
+      cursor++;
+      const start = cursor;
+      let test;
+      if (type === "for") {
+        while (tokens[cursor] && ![";", "\n"].includes(key())) cursor++;
+        test = raw(start); skip();
+      } else test = condition("do", depth + 1).text;
+      take("do");
+      const body = list(new Set(["done"]), depth + 1); take("done");
+      return { type, condition: test.replace(/[;\s]+$/, ""), body };
+    }
+    if (type === "case") {
+      cursor++;
+      const start = cursor;
+      while (tokens[cursor] && key() !== "in") cursor++;
+      const subject = raw(start); take("in"); skip();
+      const branches = [];
+      while (tokens[cursor] && key() !== "esac") {
+        if (key() === "(") cursor++;
+        const begin = cursor;
+        while (tokens[cursor] && key() !== ")") cursor++;
+        const pattern = raw(begin); take(")");
+        const body = list(new Set([";;", "esac"]), depth + 1);
+        branches.push({ condition: pattern, body });
+        if (key() === ";" && key(tokens[cursor + 1]) === ";") cursor += 2;
+        skip();
+      }
+      take("esac"); return { type: "switch", condition: subject, branches };
+    }
+    if (type === "function" || key(tokens[cursor + 1]) === "(" && key(tokens[cursor + 2]) === ")") {
+      if (type === "function") cursor++;
+      const name = tokens[cursor++]?.raw;
+      if (key() === "(") { cursor++; take(")"); }
+      skip(); take("{"); const body = list(new Set(["}"]), depth + 1); take("}");
+      return { type: "function", name, body };
+    }
+    return null;
+  }
+  function list(stops = new Set(), depth = 0) {
+    const groups = [];
+    let stages = [], joiner = "", required = false;
+    const flush = () => { if (stages.length) groups.push({ joiner, stages }); stages = []; if (!depth) completed = [...groups]; };
+    skip();
+    while (cursor < tokens.length) {
+      if (stops.has(key()) || stops.has(";;") && key() === ";" && key(tokens[cursor + 1]) === ";") break;
+      const start = cursor;
+      const node = compound(depth);
+      if (node) stages.push({ node, tokens: [], redirections: [], raw: raw(start) });
+      else {
+        if (["then", "elif", "else", "fi", "do", "done", "esac", "}", ")", "(", "{"].includes(key())) throw new Error("syntax");
+        const words = [], redirections = [];
+        while (cursor < tokens.length && ![";", "\n", "&&", "||", "|", "|&", "&"].includes(key())) {
+          const token = tokens[cursor++];
+          if (token.op) {
+            if (!bashRedirect.test(token.op)) throw new Error("syntax");
+            const target = tokens[cursor++];
+            if (!target || target.op) throw new Error("syntax");
+            redirections.push({ operator: token.op, target });
+          } else words.push(token);
+        }
+        if (!words.length && !redirections.length) throw new Error("syntax");
+        stages.push({ tokens: words, redirections, raw: raw(start) });
+      }
+      required = false;
+      if (stops.has(key())) break;
+      const op = key();
+      if (!op) break;
+      if (stops.has(";;") && op === ";" && key(tokens[cursor + 1]) === ";") break;
+      if (![";", "\n", "&&", "||", "|", "|&"].includes(op)) throw new Error("syntax");
+      cursor++;
+      if (op !== "|" && op !== "|&") { flush(); joiner = op; }
+      required = ["&&", "||", "|", "|&"].includes(op);
+      if (required) { while (key() === "\n") cursor++; }
+      else skip();
+    }
+    if (required) throw new Error("syntax");
+    flush(); return groups;
+  }
+  try { const groups = list(); return cursor === tokens.length ? groups : recover ? completed : null; } catch { return recover ? completed : null; }
 }

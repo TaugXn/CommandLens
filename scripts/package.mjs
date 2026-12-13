@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { hanaToolEnv } from "./hana-toolchain.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const serverRoot = path.resolve(process.env.HANA_SERVER_ROOT || process.env.HANA_ROOT || "");
@@ -23,14 +24,14 @@ async function run(script, args) {
   const result = spawnSync(nodeExe, [script, ...args], {
     cwd: root,
     stdio: "inherit",
-    env: { ...process.env, HANA_ROOT: serverRoot },
+    env: hanaToolEnv(serverRoot),
   });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${path.basename(script)} 失败（退出码 ${result.status}）。`);
 }
 
 await run(validation, ["--dir", appDir, "--json"]);
-await run(pack, ["--kind", "app", "--dir", appDir, "--publisher", "CommandLens", "--out", archiveDir]);
+await run(pack, ["--kind", "app", "--dir", appDir, "--publisher", "TaugXn", "--out", archiveDir]);
 const manifest = JSON.parse(await readFile(path.join(appDir, "manifest.json"), "utf8"));
 const archive = path.join(archiveDir, `app-${manifest.id}-${manifest.version}.zip`);
 if (!(await stat(archive).then(() => true, () => false))) throw new Error(`打包工具没有产生预期归档：${archive}`);

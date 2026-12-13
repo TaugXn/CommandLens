@@ -12,6 +12,8 @@ export function panelRecord(record) {
     fileView: record.fileView,
     toolName: record.toolName,
     command: record.fullCommand,
+    label: record.explanation.label,
+    title: record.explanation.title,
     summary: record.explanation.summary,
     summaryLines: Array.isArray(record.explanation.summaryLines) ? record.explanation.summaryLines : [],
     details: record.explanation.details,
@@ -24,9 +26,21 @@ export function panelRecord(record) {
   };
 }
 
+const explanationCache = new WeakMap();
+
 export function commandRecords(sessionId, events, rules) {
   const state = createEmptyState();
-  const index = mergeRules(rules, []);
+  if (!explanationCache.has(rules)) explanationCache.set(rules, { index: mergeRules(rules, []), values: new Map() });
+  const { index, values } = explanationCache.get(rules);
+  function explain(text, shell) {
+    const key = shell + "\0" + text;
+    if (text.length > 10000) return explainCommand(text, shell, index);
+    if (!values.has(key)) {
+      if (values.size >= 400) values.delete(values.keys().next().value);
+      values.set(key, explainCommand(text, shell, index));
+    }
+    return values.get(key);
+  }
   const reportedSuccess = new Set();
   const latest = new Map();
   for (const event of events) {
@@ -51,7 +65,7 @@ export function commandRecords(sessionId, events, rules) {
     const shell = input.shell ?? record.shell;
     const fullCommand = input.command ?? record.command;
     const explanation = !input.truncated && fullCommand && ["powershell", "bash"].includes(canonicalShell(shell))
-      ? explainCommand(fullCommand, shell, index) : input.explanation ?? { summary: "", details: [] };
+      ? explain(fullCommand, shell) : input.explanation ?? { summary: "", details: [] };
     return {
       ...record, shell, fullCommand, explanation, ruleVersion: explanation.ruleVersion ?? record.ruleVersion,
       commandTruncated: record.commandTruncated || input.truncated === true,

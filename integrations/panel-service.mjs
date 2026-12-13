@@ -4,7 +4,6 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
 
 export async function readPanelConfig(file) {
   const { port, token } = JSON.parse(await readFile(file, "utf8"));
@@ -45,7 +44,7 @@ async function ensurePanelConfig(file) {
 
 function controlTask(action, configFile) {
   const literal = (value) => `'${value.replaceAll("'", "''")}'`;
-  const panel = fileURLToPath(new URL("./panel.mjs", import.meta.url));
+  const panel = path.resolve(process.argv[1]);
   const command = `& ${literal(process.execPath)} ${literal(panel)} codex --serve ${literal(configFile)}\nexit $LASTEXITCODE`;
   const encoded = Buffer.from(command, "utf16le").toString("base64");
   const script = `

@@ -13,7 +13,7 @@ const browser = process.env.COMMANDLENS_BROWSER || "C:/Program Files (x86)/Micro
 const html = (await readFile(path.join(root, "app/ui/panel.html"), "utf8"))
   .replace(/<link[^>]+>/g, "").replace(/<script[^>]*src=[^>]+><\/script>/g, "");
 const css = await readFile(path.join(root, "app/ui/assets/panel.css"), "utf8");
-const ui = (await readFile(path.join(root, "app/ui/assets/panel.js"), "utf8")).replace(/^import .*;\r?\n/gm, "");
+const ui = (await readFile(path.join(root, "app/ui/assets/updates.mjs"), "utf8")).replace(/^export /gm, "") + "\n" + (await readFile(path.join(root, "app/ui/assets/polling.mjs"), "utf8")).replace(/^export /gm, "") + "\n" + (await readFile(path.join(root, "app/ui/assets/panel.js"), "utf8")).replace(/^import .*;\r?\n/gm, "");
 const cases = [{ height: 90, actions: false, update: false }, { height: 180, actions: false, update: false }, { height: 300, actions: true, update: true }, { height: 220, actions: false, update: true }, { height: 400, interaction: true }];
 const server = createServer((request, response) => {
   const index = Number(new URL(request.url, "http://127.0.0.1").pathname.slice(1));
@@ -23,19 +23,60 @@ const server = createServer((request, response) => {
     const script = `
       const fixtureSession = {sessionId:'fixture',sessionPath:'fixture.jsonl'};
       let fixtureRevision = 1;
-      const fixtureRecords = [{id:'terminal',kind:'terminal',command:'Write-Output "first line"\\nWrite-Output "second line"',commandTruncated:true,output:'first output\\nsecond output',outputTruncated:true,status:'succeeded',exitCode:0,explanation:{summary:'输出两行文本',summaryLines:['输出两行文本'],effects:[]},startedAt:Date.now(),sequence:1,revision:1}];
-      window.createHanaAppUiSdk = () => ({ ready(){}, theme:{subscribe:()=>()=>{}}, sessions:{getActive:async()=>fixtureSession,onActiveChanged:()=>()=>{}}, api:{fetch:async(path)=>Response.json(path.startsWith('/snapshot')?{session:fixtureSession,records:fixtureRecords,revision:fixtureRevision,recordFloorSequence:1,retentionDays:7}: {ok:true})} });
+      const fixtureRecords = [{id:'terminal',kind:'terminal',command:'Write-Output "first line"\\nWrite-Output "second line"',commandTruncated:true,output:'first output\\nsecond output',outputTruncated:true,status:'succeeded',exitCode:0,explanation:{label:'显示',title:'两行文本',summary:'显示 两行文本',summaryLines:['显示第一行','显示第二行'],effects:[]},startedAt:Date.now(),sequence:1,revision:1}];
+      let chromeActions, chromeCallback;
+      const opened = [];
+      let allowOpen = true;
+      window.createHanaAppUiSdk = () => ({
+        chrome: {set:async value=>{chromeActions=value.actions},onAction:fn=>{chromeCallback=fn;return ()=>{}}},
+        resources:{open:async value=>{opened.push(value.resource.path);return {opened:allowOpen}}},
+        ready(){}, theme:{subscribe:()=>()=>{}}, sessions:{getActive:async()=>fixtureSession,onActiveChanged:()=>()=>{}}, api:{fetch:async(path,init)=>Response.json(path==='/updates' ? (JSON.parse(init.body).action==='check'?{version:'1.3.1',current:'1.3.0',notes:'<b>提示</b>'}:{}) : path.startsWith('/snapshot')?{session:fixtureSession,records:fixtureRecords,revision:fixtureRevision,recordFloorSequence:1,retentionDays:7}: {ok:true,path:path.slice(12)+".md"})} });
       ${ui}
       setTimeout(async () => {
         const requireCondition = (value,message) => {if(!value)throw new Error(message);};
         const toggled = () => new Promise(resolve => setTimeout(resolve,0));
         try {
-          document.querySelector('.record-main').click();
+          const labels = "打开默认规则文件|打开自定义规则文件|重新加载|检查更新|清空记录|清空所有记录";
+          requireCondition(chromeActions.map(item=>item.label).join("|")===labels, "卡片菜单顺序");
+          requireCondition([...byId("fallback-actions").children].map(item=>item.textContent).join("|")===labels, "备用操作顺序");
+          await chromeCallback({kind:"action",actionId:"check-update"});
+          for(let i=0;i<30 && !byId("program-update").querySelector("button");i++) await toggled();
+          const banner = byId("program-update");
+          requireCondition(banner.textContent.includes("下载并校验") && banner.textContent.includes("<b>提示</b>") && !banner.querySelector("b"), "更新提示和纯文本");
+          await banner.querySelectorAll("button")[1].onclick();
+          requireCondition(banner.hidden, "稍后提醒收起提示 " + banner.textContent);
+          for(const item of chromeActions.slice(0,2)) await chromeCallback({kind:"action",actionId:item.id});
+          requireCondition(opened.join("|")==="builtin.md|custom.md", "打开两份规则文件");
+          requireCondition(feedback.hidden && !feedback.textContent, "成功打开规则后不应占用解释区");
+          allowOpen = false;
+          await openRules("custom");
+          requireCondition(!feedback.hidden && feedback.textContent.includes("custom.md"), "无法打开时应显示实际路径");
+          const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+          await wait(1500);
+          await openRules("custom");
+          await wait(9900);
+          requireCondition(!feedback.hidden && feedback.textContent.includes("custom.md"), "重复失败要重新计时");
+          await wait(200);
+          requireCondition(feedback.hidden && !feedback.textContent, "失败提示应自动消失");
+          await openRules("builtin");
+          requireCondition(!feedback.hidden && feedback.textContent.includes("builtin.md"), "再次失败应重新提示");
+          allowOpen = true;
+          await openRules("builtin");
+          requireCondition(feedback.hidden && !feedback.textContent, "重试成功后应清除错误提示");
+          for (const code of [0,1,42,null]) {
+            const badge = renderRecord({...fixtureRecords[0],status:code===0?"succeeded":"failed",exitCode:code}).querySelector(".status-badge");
+            requireCondition(badge.textContent===(code===0?"✓":"×") && !/[0-9]|退出码/.test(badge.getAttribute("aria-label")), "状态隐藏数字");
+          }
+          const row = document.querySelector('.record-main');
+          requireCondition(row.querySelector('.type-badge').textContent === '显示' && row.querySelector('.command-text').textContent === '两行文本', '折叠行使用翻译');
+          requireCondition(!row.querySelector('.record-summary') && !row.textContent.includes('Write-Output'), '折叠行不得显示原文和第二行');
+          requireCondition(row.closest('article').title === '显示第一行\\n显示第二行', '悬浮显示完整中文说明');
+          row.click();
           requireCondition(!document.querySelector('.copy-button'), '原文复制按钮必须移除');
           let original = document.querySelector('[data-section="original"]'), output = document.querySelector('[data-section="result"]');
           requireCondition(original && output && !original.open && !output.open, '原文和输出必须默认收起');
           requireCondition(original.querySelector('summary').textContent === '命令原文（不完整）', '原文收起时只显示标题');
-          requireCondition(output.querySelector('summary').textContent === '输出（不完整）', '输出收起时只显示标题');
+          requireCondition(output.querySelector('summary').textContent === '执行输出（不完整）', '输出收起时只显示标题');
           requireCondition(!original.querySelector('pre').checkVisibility() && !output.querySelector('pre').checkVisibility(), '收起时原文和输出不可见');
           original.querySelector('summary').click(); await toggled();
           requireCondition(original.open && !output.open, '原文独立展开');
@@ -88,7 +129,7 @@ server.listen(0, "127.0.0.1"); await once(server, "listening");
 try {
   for (const [index, fixture] of cases.entries()) {
     const profile = path.join(work, String(index)); await mkdir(profile);
-    const child = spawn(browser, ["--headless=new", "--disable-gpu", "--in-process-gpu", "--use-angle=swiftshader", "--disable-extensions", "--disable-background-networking", "--no-first-run", "--no-default-browser-check", "--window-size=400,600", "--virtual-time-budget=1000", `--user-data-dir=${profile}`, `--screenshot=${path.join(work, `${index}.png`)}`, "--dump-dom", `http://127.0.0.1:${server.address().port}/${index}`], { windowsHide: true, timeout: 20_000 });
+    const child = spawn(browser, ["--headless=new", "--disable-gpu", "--in-process-gpu", "--use-angle=swiftshader", "--disable-extensions", "--disable-background-networking", "--no-first-run", "--no-default-browser-check", "--window-size=400,600", fixture.interaction ? "--virtual-time-budget=13000" : "--virtual-time-budget=1000", `--user-data-dir=${profile}`, `--screenshot=${path.join(work, `${index}.png`)}`, "--dump-dom", `http://127.0.0.1:${server.address().port}/${index}`], { windowsHide: true, timeout: 20_000 });
     let output = "", errors = ""; child.stdout.on("data", (c) => { output += c; }); child.stderr.on("data", (c) => { errors += c; });
     const [status] = await once(child, "close");
     assert.ok(/data-qa="PASS"/.test(output), `Hana ${fixture.height}px：${output.match(/data-qa="([^"]+)/)?.[1] ?? `浏览器退出 ${status} ${errors.slice(-300)}`}`);

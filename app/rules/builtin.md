@@ -3,6 +3,11 @@
 按 PowerShell、Git、Bash 和跨 Shell 项目工具排列。规则为本地静态资料。
 
 ```json
+
+
+
+
+
 {
   "version": 1,
   "rules": [
@@ -10,7 +15,7 @@
       "id": "ps-get-child-item",
       "shell": "powershell",
       "command": "Get-ChildItem",
-      "summary": "列出目录内容",
+      "summary": "查看文件夹中的项目",
       "parameters": {
         "-Path": "指定要列出的路径",
         "-LiteralPath": "按原样指定路径",
@@ -29,13 +34,15 @@
       "id": "ps-get-content",
       "shell": "powershell",
       "command": "Get-Content",
-      "summary": "读取文件文本内容",
+      "summary": "读取指定文件的内容",
       "parameters": {
         "-Path": "指定文件路径",
         "-LiteralPath": "按原样指定文件路径",
         "-TotalCount": "限制读取的开头行数",
         "-Tail": "限制读取的末尾行数",
-        "-Encoding": "选择文本编码"
+        "-Encoding": "选择文本编码",
+        "-Head": "指定Head选项的值",
+        "-First": "指定First选项的值"
       },
       "switches": [
         "-Raw",
@@ -46,7 +53,7 @@
       "id": "ps-set-content",
       "shell": "powershell",
       "command": "Set-Content",
-      "summary": "写入文件内容",
+      "summary": "写入指定文件，覆盖原内容",
       "parameters": {
         "-Path": "指定目标文件路径",
         "-LiteralPath": "按原样指定目标路径",
@@ -87,7 +94,7 @@
       "id": "ps-copy-item",
       "shell": "powershell",
       "command": "Copy-Item",
-      "summary": "复制文件或目录",
+      "summary": "复制指定路径的内容",
       "parameters": {
         "-Path": "指定来源路径",
         "-Destination": "指定目标路径",
@@ -107,7 +114,7 @@
       "id": "ps-move-item",
       "shell": "powershell",
       "command": "Move-Item",
-      "summary": "移动或重命名文件或目录",
+      "summary": "移动指定路径的内容",
       "parameters": {
         "-Path": "指定来源路径",
         "-Destination": "指定目标路径",
@@ -125,7 +132,7 @@
       "id": "ps-remove-item",
       "shell": "powershell",
       "command": "Remove-Item",
-      "summary": "删除文件或目录",
+      "summary": "删除指定路径的项目",
       "parameters": {
         "-Path": "指定删除目标",
         "-LiteralPath": "按原样指定删除目标"
@@ -144,7 +151,7 @@
       "id": "ps-test-path",
       "shell": "powershell",
       "command": "Test-Path",
-      "summary": "检查路径是否存在",
+      "summary": "检查指定路径是否存在",
       "parameters": {
         "-Path": "指定待检查路径",
         "-LiteralPath": "按原样指定待检查路径",
@@ -160,7 +167,7 @@
       "id": "ps-get-command",
       "shell": "powershell",
       "command": "Get-Command",
-      "summary": "查询命令、程序或脚本的可用信息",
+      "summary": "查看可用命令的信息",
       "parameters": {
         "-Name": "指定命令名称",
         "-CommandType": "筛选命令类别",
@@ -175,7 +182,7 @@
       "id": "ps-select-string",
       "shell": "powershell",
       "command": "Select-String",
-      "summary": "在文本中查找匹配的行",
+      "summary": "在输入文本中查找匹配内容",
       "parameters": {
         "-Path": "指定要搜索的文件",
         "-Pattern": "指定搜索模式",
@@ -183,6 +190,8 @@
         "-Context": "显示匹配行前后的内容"
       },
       "switches": [
+        "-Quiet",
+        "-NotMatch",
         "-SimpleMatch",
         "-CaseSensitive",
         "-List",
@@ -193,7 +202,7 @@
       "id": "ps-set-location",
       "shell": "powershell",
       "command": "Set-Location",
-      "summary": "切换 PowerShell 当前工作目录",
+      "summary": "进入指定文件夹",
       "parameters": {
         "-Path": "指定目标目录",
         "-LiteralPath": "按原样指定目标目录"
@@ -209,7 +218,7 @@
       "id": "ps-get-process",
       "shell": "powershell",
       "command": "Get-Process",
-      "summary": "查询正在运行的进程",
+      "summary": "查看正在运行的进程",
       "parameters": {
         "-Name": "按进程名筛选",
         "-Id": "按进程 ID 筛选",
@@ -224,7 +233,7 @@
       "id": "ps-stop-process",
       "shell": "powershell",
       "command": "Stop-Process",
-      "summary": "请求结束指定进程",
+      "summary": "结束指定进程",
       "parameters": {
         "-Name": "按进程名指定目标",
         "-Id": "按进程 ID 指定目标",
@@ -244,7 +253,7 @@
       "id": "ps-new-item",
       "shell": "powershell",
       "command": "New-Item",
-      "summary": "创建文件、目录或其他项目",
+      "summary": "新建指定路径的项目",
       "parameters": {
         "-Path": "指定创建位置",
         "-Name": "指定项目名称",
@@ -264,7 +273,7 @@
       "id": "ps-get-item",
       "shell": "powershell",
       "command": "Get-Item",
-      "summary": "查询一个文件、目录或其他项目的信息",
+      "summary": "查看指定路径的属性",
       "parameters": {
         "-Path": "指定目标路径",
         "-LiteralPath": "按原样指定目标路径"
@@ -277,7 +286,7 @@
       "id": "ps-invoke-expression",
       "shell": "powershell",
       "command": "Invoke-Expression",
-      "summary": "执行字符串中的 PowerShell 表达式",
+      "summary": "执行输入的 PowerShell 表达式",
       "parameters": {
         "-Command": "指定要执行的字符串"
       },
@@ -289,7 +298,7 @@
       "id": "ps-interpreter",
       "shell": "powershell",
       "command": "powershell",
-      "summary": "启动 PowerShell 子进程",
+      "summary": "启动交互式 PowerShell 子进程",
       "parameters": {
         "-File": "指定脚本文件",
         "-ExecutionPolicy": "设置本次进程策略参数"
@@ -307,7 +316,7 @@
       "id": "ps-pwsh",
       "shell": "powershell",
       "command": "pwsh",
-      "summary": "启动 PowerShell 子进程",
+      "summary": "启动交互式 PowerShell 子进程",
       "parameters": {
         "-File": "指定脚本文件",
         "-ExecutionPolicy": "设置本次进程策略参数"
@@ -325,7 +334,7 @@
       "id": "ps-get-location",
       "shell": "powershell",
       "command": "Get-Location",
-      "summary": "查看当前工作目录",
+      "summary": "查看当前所在目录",
       "parameters": {
         "-StackName": "指定位置栈"
       },
@@ -337,7 +346,7 @@
       "id": "ps-resolve-path",
       "shell": "powershell",
       "command": "Resolve-Path",
-      "summary": "解析路径",
+      "summary": "获取指定路径的完整路径",
       "parameters": {
         "-Path": "指定路径",
         "-LiteralPath": "按原样指定路径"
@@ -350,7 +359,7 @@
       "id": "ps-join-path",
       "shell": "powershell",
       "command": "Join-Path",
-      "summary": "拼接路径",
+      "summary": "拼接父目录与子路径",
       "parameters": {
         "-Path": "指定基础路径",
         "-ChildPath": "指定子路径"
@@ -363,7 +372,7 @@
       "id": "ps-split-path",
       "shell": "powershell",
       "command": "Split-Path",
-      "summary": "提取路径的指定部分",
+      "summary": "提取指定路径的组成部分",
       "parameters": {
         "-Path": "指定路径",
         "-LiteralPath": "按原样指定路径"
@@ -381,7 +390,7 @@
       "id": "ps-push-location",
       "shell": "powershell",
       "command": "Push-Location",
-      "summary": "保存当前位置并切换目录",
+      "summary": "保存当前位置并进入指定文件夹",
       "parameters": {
         "-Path": "指定目录",
         "-LiteralPath": "按原样指定路径",
@@ -398,7 +407,7 @@
       "id": "ps-pop-location",
       "shell": "powershell",
       "command": "Pop-Location",
-      "summary": "返回位置栈中的上一个目录",
+      "summary": "返回先前保存的工作目录",
       "parameters": {
         "-StackName": "指定位置栈"
       },
@@ -413,7 +422,7 @@
       "id": "ps-rename-item",
       "shell": "powershell",
       "command": "Rename-Item",
-      "summary": "重命名文件或其他项目",
+      "summary": "重命名指定路径的项目",
       "parameters": {
         "-Path": "指定目标路径",
         "-LiteralPath": "按原样指定路径",
@@ -433,7 +442,7 @@
       "id": "ps-add-content",
       "shell": "powershell",
       "command": "Add-Content",
-      "summary": "向文件追加内容",
+      "summary": "向指定文件末尾追加内容",
       "parameters": {
         "-Path": "指定路径",
         "-LiteralPath": "按原样指定路径",
@@ -455,7 +464,7 @@
       "id": "ps-clear-content",
       "shell": "powershell",
       "command": "Clear-Content",
-      "summary": "清空文件或其他项目的内容",
+      "summary": "清空指定文件的内容",
       "parameters": {
         "-Path": "指定路径",
         "-LiteralPath": "按原样指定路径"
@@ -473,7 +482,7 @@
       "id": "ps-get-itemproperty",
       "shell": "powershell",
       "command": "Get-ItemProperty",
-      "summary": "读取文件或其他项目的属性",
+      "summary": "查看指定项目的属性",
       "parameters": {
         "-Path": "指定路径",
         "-LiteralPath": "按原样指定路径",
@@ -484,7 +493,7 @@
       "id": "ps-write-output",
       "shell": "powershell",
       "command": "Write-Output",
-      "summary": "将对象写入成功输出流",
+      "summary": "输出输入对象",
       "parameters": {
         "-InputObject": "指定输出对象"
       },
@@ -496,7 +505,7 @@
       "id": "ps-write-host",
       "shell": "powershell",
       "command": "Write-Host",
-      "summary": "向宿主显示文本",
+      "summary": "显示输入文本",
       "parameters": {
         "-Object": "指定文本对象",
         "-Separator": "指定分隔符",
@@ -511,7 +520,7 @@
       "id": "ps-write-warning",
       "shell": "powershell",
       "command": "Write-Warning",
-      "summary": "向警告流写入消息",
+      "summary": "输出警告消息",
       "parameters": {
         "-Message": "指定警告消息"
       }
@@ -520,7 +529,7 @@
       "id": "ps-get-filehash",
       "shell": "powershell",
       "command": "Get-FileHash",
-      "summary": "计算文件哈希",
+      "summary": "计算指定文件的校验值",
       "parameters": {
         "-Path": "指定路径",
         "-LiteralPath": "按原样指定路径",
@@ -531,7 +540,7 @@
       "id": "ps-compare-object",
       "shell": "powershell",
       "command": "Compare-Object",
-      "summary": "比较两组对象",
+      "summary": "比较参考对象与待比较对象",
       "parameters": {
         "-ReferenceObject": "指定参考对象",
         "-DifferenceObject": "指定待比较对象",
@@ -547,7 +556,7 @@
       "id": "ps-select-object",
       "shell": "powershell",
       "command": "Select-Object",
-      "summary": "选取管道中的对象或其属性",
+      "summary": "选择输入对象或属性",
       "parameters": {
         "-First": "选取开头对象数量",
         "-Last": "选取末尾对象数量",
@@ -563,7 +572,7 @@
       "id": "ps-where-object",
       "shell": "powershell",
       "command": "Where-Object",
-      "summary": "按条件筛选对象",
+      "summary": "筛选满足条件的输入对象",
       "parameters": {
         "-FilterScript": "指定过滤脚本块",
         "-Property": "指定比较属性",
@@ -584,7 +593,7 @@
       "id": "ps-foreach-object",
       "shell": "powershell",
       "command": "ForEach-Object",
-      "summary": "对输入对象逐个执行操作",
+      "summary": "逐个处理输入对象",
       "parameters": {
         "-Process": "指定逐项处理脚本块",
         "-MemberName": "指定属性或方法"
@@ -594,7 +603,7 @@
       "id": "ps-sort-object",
       "shell": "powershell",
       "command": "Sort-Object",
-      "summary": "按指定条件排序对象",
+      "summary": "排序输入对象",
       "parameters": {
         "-Property": "指定排序属性"
       },
@@ -608,7 +617,7 @@
       "id": "ps-group-object",
       "shell": "powershell",
       "command": "Group-Object",
-      "summary": "按属性或表达式对对象分组",
+      "summary": "按属性对输入对象分组",
       "parameters": {
         "-Property": "指定分组属性"
       },
@@ -623,7 +632,7 @@
       "id": "ps-measure-object",
       "shell": "powershell",
       "command": "Measure-Object",
-      "summary": "统计对象数量或属性值",
+      "summary": "统计输入对象的数量或属性值",
       "parameters": {
         "-Property": "指定统计属性"
       },
@@ -641,7 +650,7 @@
       "id": "ps-get-member",
       "shell": "powershell",
       "command": "Get-Member",
-      "summary": "查询对象的成员和类型",
+      "summary": "查看输入对象的类型与成员",
       "parameters": {
         "-Name": "筛选成员名",
         "-MemberType": "筛选成员类型"
@@ -655,7 +664,7 @@
       "id": "ps-format-table",
       "shell": "powershell",
       "command": "Format-Table",
-      "summary": "将对象格式化为表格",
+      "summary": "将输入对象显示为表格",
       "parameters": {
         "-Property": "指定显示属性",
         "-GroupBy": "指定分组属性"
@@ -670,7 +679,7 @@
       "id": "ps-format-list",
       "shell": "powershell",
       "command": "Format-List",
-      "summary": "将对象格式化为属性列表",
+      "summary": "将输入对象显示为属性列表",
       "parameters": {
         "-Property": "指定显示属性",
         "-GroupBy": "指定分组属性"
@@ -683,7 +692,7 @@
       "id": "ps-tee-object",
       "shell": "powershell",
       "command": "Tee-Object",
-      "summary": "将对象同时写入输出流和指定目标",
+      "summary": "输出输入对象，同时保存一份结果",
       "parameters": {
         "-FilePath": "指定目标文件",
         "-LiteralPath": "按原样指定文件",
@@ -700,7 +709,7 @@
       "id": "ps-out-string",
       "shell": "powershell",
       "command": "Out-String",
-      "summary": "将格式化输出转换为字符串",
+      "summary": "将显示结果转换为文本",
       "parameters": {
         "-Width": "设置输出行宽"
       },
@@ -712,7 +721,7 @@
       "id": "ps-convertfrom-json",
       "shell": "powershell",
       "command": "ConvertFrom-Json",
-      "summary": "将 JSON 文本转换为 PowerShell 对象",
+      "summary": "解析输入的 JSON 文本",
       "parameters": {
         "-InputObject": "指定 JSON 文本"
       }
@@ -721,7 +730,7 @@
       "id": "ps-convertto-json",
       "shell": "powershell",
       "command": "ConvertTo-Json",
-      "summary": "将对象转换为 JSON 文本",
+      "summary": "将输入对象转换为 JSON 文本",
       "parameters": {
         "-InputObject": "指定输入对象",
         "-Depth": "指定序列化深度"
@@ -734,7 +743,7 @@
       "id": "ps-import-csv",
       "shell": "powershell",
       "command": "Import-Csv",
-      "summary": "将 CSV 文件读为对象",
+      "summary": "读取指定 CSV 表格的各行",
       "parameters": {
         "-Path": "指定路径",
         "-LiteralPath": "按原样指定路径",
@@ -750,7 +759,7 @@
       "id": "ps-export-csv",
       "shell": "powershell",
       "command": "Export-Csv",
-      "summary": "将对象的属性写入 CSV 文件",
+      "summary": "将输入对象写入 CSV 表格",
       "parameters": {
         "-Path": "指定路径",
         "-LiteralPath": "按原样指定路径",
@@ -773,7 +782,7 @@
       "id": "ps-get-help",
       "shell": "powershell",
       "command": "Get-Help",
-      "summary": "查看 PowerShell 命令或主题的帮助",
+      "summary": "查看命令或主题的帮助",
       "parameters": {
         "-Name": "指定命令或主题"
       },
@@ -791,7 +800,7 @@
       "id": "ps-get-alias",
       "shell": "powershell",
       "command": "Get-Alias",
-      "summary": "查询 PowerShell 别名",
+      "summary": "查看 PowerShell 命令别名",
       "parameters": {
         "-Name": "指定别名",
         "-Definition": "按目标命令筛选"
@@ -801,7 +810,7 @@
       "id": "ps-get-variable",
       "shell": "powershell",
       "command": "Get-Variable",
-      "summary": "查询 PowerShell 变量",
+      "summary": "查看 PowerShell 变量及其值",
       "parameters": {
         "-Name": "指定变量名",
         "-Scope": "指定作用域"
@@ -814,7 +823,7 @@
       "id": "ps-set-variable",
       "shell": "powershell",
       "command": "Set-Variable",
-      "summary": "设置 PowerShell 变量",
+      "summary": "设置 PowerShell 变量的值",
       "parameters": {
         "-Name": "指定变量名",
         "-Value": "指定变量值",
@@ -833,7 +842,7 @@
       "id": "ps-get-date",
       "shell": "powershell",
       "command": "Get-Date",
-      "summary": "获取或格式化日期时间",
+      "summary": "查看当前日期时间",
       "parameters": {
         "-Date": "指定日期时间",
         "-Format": "指定格式",
@@ -844,7 +853,7 @@
       "id": "ps-get-module",
       "shell": "powershell",
       "command": "Get-Module",
-      "summary": "查询 PowerShell 模块",
+      "summary": "查看 PowerShell 模块",
       "parameters": {
         "-Name": "指定模块名"
       },
@@ -857,7 +866,7 @@
       "id": "ps-import-module",
       "shell": "powershell",
       "command": "Import-Module",
-      "summary": "将模块导入当前会话",
+      "summary": "导入指定 PowerShell 模块",
       "parameters": {
         "-Name": "指定模块名或路径",
         "-RequiredVersion": "指定模块版本"
@@ -875,7 +884,7 @@
       "id": "ps-start-process",
       "shell": "powershell",
       "command": "Start-Process",
-      "summary": "启动进程",
+      "summary": "启动指定程序",
       "parameters": {
         "-FilePath": "指定程序或文件",
         "-ArgumentList": "指定参数列表",
@@ -906,7 +915,7 @@
       "id": "ps-start-sleep",
       "shell": "powershell",
       "command": "Start-Sleep",
-      "summary": "暂停执行指定时长",
+      "summary": "等待指定时长",
       "parameters": {
         "-Seconds": "指定秒数",
         "-Milliseconds": "指定毫秒数"
@@ -916,7 +925,7 @@
       "id": "ps-get-service",
       "shell": "powershell",
       "command": "Get-Service",
-      "summary": "查询 Windows 服务",
+      "summary": "查看 Windows 服务的状态",
       "parameters": {
         "-Name": "指定服务名",
         "-DisplayName": "指定显示名称"
@@ -930,9 +939,10 @@
       "id": "ps-test-connection",
       "shell": "powershell",
       "command": "Test-Connection",
-      "summary": "向目标发送连通性探测",
+      "summary": "检查指定目标的网络连通性",
       "parameters": {
-        "-Count": "指定探测次数"
+        "-Count": "指定探测次数",
+        "-TargetName": "指定TargetName选项的值"
       },
       "switches": [
         "-Quiet"
@@ -945,7 +955,7 @@
       "id": "ps-invoke-webrequest",
       "shell": "powershell",
       "command": "Invoke-WebRequest",
-      "summary": "发送 Web 请求并返回响应",
+      "summary": "请求指定网页或下载响应",
       "parameters": {
         "-Uri": "指定请求地址",
         "-Method": "指定 HTTP 方法",
@@ -964,7 +974,7 @@
       "id": "ps-invoke-restmethod",
       "shell": "powershell",
       "command": "Invoke-RestMethod",
-      "summary": "调用 Web 接口并解析响应",
+      "summary": "请求指定接口并解析响应",
       "parameters": {
         "-Uri": "指定请求地址",
         "-Method": "指定 HTTP 方法",
@@ -1004,7 +1014,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "status",
-      "summary": "读取 Git 工作区与暂存区状态",
+      "summary": "查看当前项目的文件改动状态",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--short",
         "--branch",
@@ -1023,7 +1039,7 @@
       "shell": "any",
       "command": "git",
       "subcommand": "diff",
-      "summary": "查看 Git 差异",
+      "summary": "查看尚未暂存的修改",
       "parameters": {
         "-C": "指定工作目录",
         "-c": "指定配置或输出格式",
@@ -1035,7 +1051,8 @@
         "--stat",
         "--name-only",
         "--check",
-        "--cached"
+        "--cached",
+        "--no-index"
       ],
       "examples": [
         "git diff --cached"
@@ -1046,7 +1063,7 @@
       "shell": "any",
       "command": "git",
       "subcommand": "log",
-      "summary": "读取 Git 提交记录",
+      "summary": "查看 Git 提交历史",
       "parameters": {
         "-n": "指定数量上限",
         "--max-count": "限制提交记录条数",
@@ -1067,10 +1084,20 @@
       "shell": "any",
       "command": "git",
       "subcommand": "add",
-      "summary": "把指定路径的当前内容加入 Git 暂存区",
+      "summary": "将指定文件的修改加入 Git 暂存区",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
+        "-A",
+        "-u",
+        "-n",
         "--all",
         "--update",
+        "-N",
         "--intent-to-add",
         "--dry-run"
       ],
@@ -1083,11 +1110,16 @@
       "shell": "any",
       "command": "git",
       "subcommand": "commit",
-      "summary": "创建一个 Git 本地提交",
+      "summary": "新建 Git 本地提交",
       "parameters": {
-        "-m": "指定提交说明"
+        "-m": "指定提交说明",
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
       },
       "switches": [
+        "--dry-run",
         "--amend",
         "--no-verify",
         "--allow-empty"
@@ -1101,12 +1133,22 @@
       "shell": "any",
       "command": "git",
       "subcommand": "push",
-      "summary": "向远端仓库推送提交",
+      "summary": "推送当前分支到默认远端",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
+        "-n",
         "--force",
         "--force-with-lease",
         "--tags",
-        "--dry-run"
+        "--dry-run",
+        "--delete",
+        "-d",
+        "-f"
       ],
       "effects": [
         "可能通过网络更改远端仓库内容"
@@ -1117,7 +1159,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "pull",
-      "summary": "从远端获取并整合提交",
+      "summary": "从默认远端获取并整合提交",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--rebase",
         "--ff-only",
@@ -1133,12 +1181,18 @@
       "shell": "any",
       "command": "git",
       "subcommand": "checkout",
-      "summary": "切换分支或恢复路径内容",
+      "summary": "切换 Git 分支或恢复指定路径",
       "parameters": {
         "-b": "创建并切换到新分支",
-        "-B": "创建或重置分支后切换"
+        "-B": "创建或重置分支后切换",
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
       },
       "switches": [
+        "-f",
+        "--force",
         "--detach"
       ],
       "effects": [
@@ -1150,21 +1204,39 @@
       "shell": "any",
       "command": "git",
       "subcommand": "--version",
-      "summary": "显示 Git 版本"
+      "summary": "查看 Git 版本",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      }
     },
     {
       "id": "git-rev-parse-show-toplevel",
       "shell": "any",
       "command": "git",
       "subcommand": "rev-parse --show-toplevel",
-      "summary": "显示 Git 工作树根目录"
+      "summary": "查看 Git 工作树根目录",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      }
     },
     {
       "id": "git-ls-files",
       "shell": "any",
       "command": "git",
       "subcommand": "ls-files",
-      "summary": "列出 Git 索引或工作树中的文件",
+      "summary": "列出 Git 跟踪的文件",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--cached",
         "--others",
@@ -1177,7 +1249,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "check-ignore",
-      "summary": "检查路径匹配的 Git 忽略规则",
+      "summary": "检查指定路径是否被 Git 忽略",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "-v",
         "--verbose",
@@ -1191,7 +1269,14 @@
       "shell": "any",
       "command": "git",
       "subcommand": "grep",
-      "summary": "搜索 Git 文件中的文本",
+      "summary": "在 Git 跟踪文件中搜索文本",
+      "parameters": {
+        "-e": "指定e选项的值",
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "-n",
         "--line-number",
@@ -1208,6 +1293,12 @@
       "command": "git",
       "subcommand": "show",
       "summary": "查看 Git 对象的内容",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--stat",
         "--name-only"
@@ -1218,7 +1309,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "blame",
-      "summary": "查看每行最后一次修改的提交",
+      "summary": "查看指定文件每一行的最后修改提交",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "-w",
         "--line-porcelain"
@@ -1229,14 +1326,26 @@
       "shell": "any",
       "command": "git",
       "subcommand": "reflog",
-      "summary": "查看或管理 Git 引用更新记录"
+      "summary": "查看 Git 引用更新记录",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      }
     },
     {
       "id": "git-merge-base",
       "shell": "any",
       "command": "git",
       "subcommand": "merge-base",
-      "summary": "查找 Git 提交的共同祖先",
+      "summary": "查找指定提交的共同祖先",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--all",
         "--is-ancestor"
@@ -1247,7 +1356,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "describe",
-      "summary": "用附近的 Git 引用描述提交",
+      "summary": "用附近的引用描述 Git 提交",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--tags",
         "--always",
@@ -1259,7 +1374,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "init",
-      "summary": "初始化 Git 仓库",
+      "summary": "初始化当前目录的 Git 仓库",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--bare",
         "--quiet"
@@ -1273,7 +1394,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "clone",
-      "summary": "克隆 Git 仓库",
+      "summary": "克隆指定 Git 仓库",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--bare",
         "--mirror",
@@ -1289,15 +1416,28 @@
       "shell": "any",
       "command": "git",
       "subcommand": "remote -v",
-      "summary": "列出 Git 远端及其地址"
+      "summary": "查看 Git 远端名称与地址",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      }
     },
     {
       "id": "git-fetch",
       "shell": "any",
       "command": "git",
       "subcommand": "fetch",
-      "summary": "从 Git 远端获取对象和引用",
+      "summary": "从默认远端获取分支和提交信息",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
+        "-n",
         "--all",
         "--prune",
         "--tags",
@@ -1312,14 +1452,21 @@
       "shell": "any",
       "command": "git",
       "subcommand": "config",
-      "summary": "读取或修改 Git 配置",
+      "summary": "查看或设置指定 Git 配置",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--list",
         "-l",
         "--get",
         "--global",
         "--local",
-        "--system"
+        "--system",
+        "--unset"
       ],
       "effects": [
         "写入模式会更改配置"
@@ -1330,13 +1477,24 @@
       "shell": "any",
       "command": "git",
       "subcommand": "branch",
-      "summary": "查看或管理 Git 分支",
+      "summary": "查看本地 Git 分支",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--list",
         "-a",
         "--all",
         "-r",
-        "--remotes"
+        "--remotes",
+        "-d",
+        "-D",
+        "--delete",
+        "-m",
+        "-M"
       ],
       "effects": [
         "创建、移动或删除模式会修改分支引用"
@@ -1347,7 +1505,15 @@
       "shell": "any",
       "command": "git",
       "subcommand": "switch",
-      "summary": "切换 Git 分支",
+      "summary": "切换到指定 Git 分支",
+      "parameters": {
+        "-c": "新建分支并切换",
+        "--create": "新建分支并切换",
+        "-C": "新建或重置分支并切换",
+        "--force-create": "新建或重置分支并切换",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--detach",
         "--discard-changes"
@@ -1361,7 +1527,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "merge",
-      "summary": "合并 Git 提交历史",
+      "summary": "合并指定 Git 分支或提交",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--ff-only",
         "--no-commit",
@@ -1376,7 +1548,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "rebase",
-      "summary": "将 Git 提交重新应用到新的基点",
+      "summary": "将当前提交变基到指定基点",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--continue",
         "--abort",
@@ -1392,8 +1570,16 @@
       "shell": "any",
       "command": "git",
       "subcommand": "cherry-pick",
-      "summary": "应用指定 Git 提交的改动",
+      "summary": "应用指定提交的改动",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
+        "-n",
+        "--skip",
         "--no-commit",
         "--continue",
         "--abort"
@@ -1407,8 +1593,16 @@
       "shell": "any",
       "command": "git",
       "subcommand": "revert",
-      "summary": "创建反转指定改动的 Git 提交",
+      "summary": "创建反转指定改动的提交",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
+        "-n",
+        "--skip",
         "--no-commit",
         "--continue",
         "--abort"
@@ -1422,12 +1616,20 @@
       "shell": "any",
       "command": "git",
       "subcommand": "tag",
-      "summary": "列出或管理 Git 标签",
+      "summary": "查看或创建 Git 标签",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--list",
         "-l",
         "--delete",
-        "-d"
+        "-d",
+        "-f",
+        "--force"
       ],
       "effects": [
         "创建或删除模式会更改标签引用"
@@ -1438,7 +1640,7 @@
       "shell": "any",
       "command": "git",
       "subcommand": "restore",
-      "summary": "从指定来源恢复 Git 路径",
+      "summary": "恢复指定路径的工作区内容",
       "parameters": {
         "-s": "指定恢复来源",
         "--source": "指定恢复来源",
@@ -1448,6 +1650,9 @@
         "--work-tree": "指定 Git 工作树目录"
       },
       "switches": [
+        "-p",
+        "-W",
+        "-S",
         "--staged",
         "--worktree",
         "--patch"
@@ -1461,7 +1666,7 @@
       "shell": "any",
       "command": "git",
       "subcommand": "reset",
-      "summary": "重置 Git 引用或暂存区",
+      "summary": "重置指定 Git 提交位置或暂存区",
       "parameters": {
         "-C": "指定工作目录",
         "-c": "指定配置或输出格式",
@@ -1482,7 +1687,7 @@
       "shell": "any",
       "command": "git",
       "subcommand": "clean",
-      "summary": "清理 Git 工作树中未跟踪的文件",
+      "summary": "清理 Git 未跟踪文件",
       "parameters": {
         "-C": "指定工作目录",
         "-c": "指定配置或输出格式",
@@ -1507,7 +1712,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "rm",
-      "summary": "移除 Git 跟踪的文件",
+      "summary": "从 Git 暂存区与工作区移除指定文件",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "-n",
         "--dry-run",
@@ -1525,7 +1736,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "mv",
-      "summary": "移动或重命名 Git 跟踪的路径",
+      "summary": "移动或重命名 Git 跟踪路径",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "-n",
         "--dry-run",
@@ -1541,14 +1758,26 @@
       "shell": "any",
       "command": "git",
       "subcommand": "stash list",
-      "summary": "列出 Git 暂存的工作进度"
+      "summary": "查看已保存的 Git 工作进度",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      }
     },
     {
       "id": "git-stash-show",
       "shell": "any",
       "command": "git",
       "subcommand": "stash show",
-      "summary": "查看 Git 暂存的工作进度",
+      "summary": "查看已保存工作进度的修改",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--stat",
         "-p",
@@ -1561,6 +1790,13 @@
       "command": "git",
       "subcommand": "stash push",
       "summary": "保存当前 Git 工作进度",
+      "parameters": {
+        "-m": "指定m选项的值",
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "-u",
         "--include-untracked",
@@ -1577,7 +1813,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "stash pop",
-      "summary": "恢复并尝试移除 Git 暂存的工作进度",
+      "summary": "恢复已保存工作进度，成功后移除该记录",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--index"
       ],
@@ -1590,7 +1832,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "worktree list",
-      "summary": "列出 Git 工作树",
+      "summary": "查看 Git 工作树及其分支",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--porcelain",
         "-v",
@@ -1602,7 +1850,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "worktree add",
-      "summary": "添加 Git 工作树",
+      "summary": "新建指定路径的 Git 工作树",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--detach",
         "--force"
@@ -1616,8 +1870,15 @@
       "shell": "any",
       "command": "git",
       "subcommand": "worktree remove",
-      "summary": "移除 Git 工作树",
+      "summary": "移除指定 Git 工作树",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
+        "-f",
         "--force"
       ],
       "effects": [
@@ -1629,7 +1890,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "ls-remote",
-      "summary": "列出远端 Git 引用",
+      "summary": "查看远端 Git 分支与标签引用",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--heads",
         "--tags",
@@ -1644,7 +1911,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "show-ref",
-      "summary": "列出或验证本地 Git 引用",
+      "summary": "查看或验证本地 Git 引用",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--head",
         "--verify",
@@ -1656,7 +1929,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "ls-tree",
-      "summary": "列出 Git 树对象中的条目",
+      "summary": "列出指定 Git 树对象的条目",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "-r",
         "--name-only",
@@ -1668,7 +1947,13 @@
       "shell": "any",
       "command": "git",
       "subcommand": "submodule status",
-      "summary": "查看 Git 子模块状态",
+      "summary": "查看 Git 子模块的提交与状态",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
         "--cached",
         "--recursive"
@@ -1679,12 +1964,23 @@
       "shell": "any",
       "command": "git",
       "subcommand": "apply",
-      "summary": "应用 Git 补丁",
+      "summary": "应用指定 Git 补丁",
+      "parameters": {
+        "-C": "指定C选项的值",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
+      },
       "switches": [
+        "--apply",
+        "--summary",
+        "--numstat",
+        "--stat",
         "--check",
         "--index",
         "--cached",
-        "--reverse"
+        "--reverse",
+        "-R"
       ],
       "effects": [
         "可能更改工作区或暂存区"
@@ -1697,7 +1993,7 @@
       "id": "bash-cd",
       "shell": "bash",
       "command": "cd",
-      "summary": "切换 Bash 当前工作目录",
+      "summary": "进入指定文件夹",
       "switches": [
         "-L",
         "-P"
@@ -1710,7 +2006,7 @@
       "id": "bash-pwd",
       "shell": "bash",
       "command": "pwd",
-      "summary": "显示 Bash 当前工作目录",
+      "summary": "查看当前所在目录",
       "switches": [
         "-L",
         "-P"
@@ -1720,7 +2016,7 @@
       "id": "bash-printf",
       "shell": "bash",
       "command": "printf",
-      "summary": "按格式输出文本",
+      "summary": "输出格式化文本",
       "parameters": {
         "-v": "指定保存输出的变量"
       },
@@ -1732,7 +2028,7 @@
       "id": "bash-echo",
       "shell": "bash",
       "command": "echo",
-      "summary": "输出文本",
+      "summary": "输出指定文本",
       "switches": [
         "-n",
         "-e",
@@ -1743,13 +2039,13 @@
       "id": "bash-exit",
       "shell": "bash",
       "command": "exit",
-      "summary": "退出 Bash"
+      "summary": "退出当前 Bash 进程"
     },
     {
       "id": "bash-export",
       "shell": "bash",
       "command": "export",
-      "summary": "导出变量供后续子进程使用",
+      "summary": "设置并导出环境变量",
       "switches": [
         "-n",
         "-p",
@@ -1760,20 +2056,31 @@
       "id": "bash-test",
       "shell": "bash",
       "command": "test",
-      "summary": "判断条件是否成立"
+      "summary": "检查指定条件是否成立",
+      "switches": [
+        "-e",
+        "-f",
+        "-d",
+        "-s",
+        "-r",
+        "-w",
+        "-x",
+        "-z",
+        "-n"
+      ]
     },
     {
       "id": "bash-command-v",
       "shell": "bash",
       "command": "command",
       "subcommand": "-v",
-      "summary": "查询命令将如何解析"
+      "summary": "查找命令的实际调用位置"
     },
     {
       "id": "bash-ls",
       "shell": "bash",
       "command": "ls",
-      "summary": "列出目录或文件信息",
+      "summary": "查看文件夹中的项目",
       "switches": [
         "-a",
         "--all",
@@ -1786,7 +2093,7 @@
       "id": "bash-cat",
       "shell": "bash",
       "command": "cat",
-      "summary": "连接文件或标准输入并输出",
+      "summary": "读取文件或标准输入",
       "switches": [
         "-n",
         "--number",
@@ -1798,7 +2105,7 @@
       "id": "bash-head",
       "shell": "bash",
       "command": "head",
-      "summary": "读取文件或标准输入的开头",
+      "summary": "读取输入的前 10 行",
       "parameters": {
         "-n": "指定行数",
         "--lines": "指定行数",
@@ -1816,7 +2123,7 @@
       "id": "bash-tail",
       "shell": "bash",
       "command": "tail",
-      "summary": "读取文件或标准输入的末尾",
+      "summary": "读取输入的最后 10 行",
       "parameters": {
         "-n": "指定行数",
         "--lines": "指定行数",
@@ -1833,7 +2140,18 @@
       "id": "bash-find",
       "shell": "bash",
       "command": "find",
-      "summary": "按条件遍历并查找文件",
+      "summary": "在指定目录及子目录中查找路径",
+      "parameters": {
+        "-maxdepth": "指定maxdepth选项的值",
+        "-type": "指定type条件",
+        "-name": "指定name条件",
+        "-iname": "指定iname条件",
+        "-path": "指定path条件",
+        "-mindepth": "指定mindepth条件"
+      },
+      "switches": [
+        "-delete"
+      ],
       "effects": [
         "使用动作表达式时可能执行命令或删除文件"
       ]
@@ -1842,7 +2160,7 @@
       "id": "bash-grep",
       "shell": "bash",
       "command": "grep",
-      "summary": "在文本中查找匹配行",
+      "summary": "在输入文本中搜索匹配行",
       "parameters": {
         "-e": "指定搜索或编辑表达式",
         "--regexp": "指定搜索表达式",
@@ -1869,7 +2187,7 @@
       "id": "bash-sed",
       "shell": "bash",
       "command": "sed",
-      "summary": "按编辑指令处理文本",
+      "summary": "按编辑指令处理输入文本",
       "parameters": {
         "-e": "添加编辑指令",
         "-f": "从文件读取编辑指令"
@@ -1886,7 +2204,7 @@
       "id": "bash-awk",
       "shell": "bash",
       "command": "awk",
-      "summary": "按规则处理文本字段",
+      "summary": "按字段规则处理输入文本",
       "parameters": {
         "-F": "指定字段分隔符"
       },
@@ -1898,7 +2216,7 @@
       "id": "bash-wc",
       "shell": "bash",
       "command": "wc",
-      "summary": "统计文本的行、单词或字节",
+      "summary": "统计输入的行数、单词数与字节数",
       "switches": [
         "-l",
         "--lines",
@@ -1914,7 +2232,7 @@
       "id": "bash-sort",
       "shell": "bash",
       "command": "sort",
-      "summary": "排序文本行",
+      "summary": "排序输入文本行",
       "parameters": {
         "-o": "指定输出文件",
         "--output": "指定输出文件"
@@ -1935,7 +2253,7 @@
       "id": "bash-uniq",
       "shell": "bash",
       "command": "uniq",
-      "summary": "处理相邻的重复文本行",
+      "summary": "合并相邻重复文本行",
       "switches": [
         "-c",
         "--count",
@@ -1949,7 +2267,7 @@
       "id": "bash-cut",
       "shell": "bash",
       "command": "cut",
-      "summary": "提取每行的指定字段或位置",
+      "summary": "提取输入的指定字段或位置",
       "parameters": {
         "-d": "指定分隔符或请求数据",
         "--delimiter": "指定字段分隔符",
@@ -1965,7 +2283,7 @@
       "id": "bash-tr",
       "shell": "bash",
       "command": "tr",
-      "summary": "转换或删除输入中的字符",
+      "summary": "转换或删除输入字符",
       "switches": [
         "-d",
         "--delete",
@@ -1977,7 +2295,7 @@
       "id": "bash-tee",
       "shell": "bash",
       "command": "tee",
-      "summary": "复制标准输入到标准输出和文件",
+      "summary": "输出输入文本，同时写入指定文件",
       "switches": [
         "-a",
         "--append"
@@ -1990,7 +2308,7 @@
       "id": "bash-diff",
       "shell": "bash",
       "command": "diff",
-      "summary": "比较文件或目录内容",
+      "summary": "比较两个输入的内容",
       "switches": [
         "-u",
         "-q",
@@ -2003,7 +2321,7 @@
       "id": "bash-mkdir",
       "shell": "bash",
       "command": "mkdir",
-      "summary": "创建目录",
+      "summary": "新建指定文件夹",
       "switches": [
         "-p",
         "--parents",
@@ -2018,7 +2336,7 @@
       "id": "bash-touch",
       "shell": "bash",
       "command": "touch",
-      "summary": "更新文件时间戳",
+      "summary": "更新指定文件的时间戳，文件不存在时新建",
       "switches": [
         "-a",
         "-m",
@@ -2033,7 +2351,7 @@
       "id": "bash-cp",
       "shell": "bash",
       "command": "cp",
-      "summary": "复制文件或目录",
+      "summary": "复制指定文件或目录",
       "switches": [
         "-r",
         "-R",
@@ -2053,7 +2371,7 @@
       "id": "bash-mv",
       "shell": "bash",
       "command": "mv",
-      "summary": "移动或重命名文件或目录",
+      "summary": "移动或重命名指定路径",
       "switches": [
         "-f",
         "--force",
@@ -2070,7 +2388,7 @@
       "id": "bash-rm",
       "shell": "bash",
       "command": "rm",
-      "summary": "删除文件或目录",
+      "summary": "删除指定文件或目录",
       "switches": [
         "-r",
         "-R",
@@ -2088,7 +2406,7 @@
       "id": "bash-xargs",
       "shell": "bash",
       "command": "xargs",
-      "summary": "使用输入构建参数并运行命令",
+      "summary": "用输入构建参数并运行指定命令",
       "parameters": {
         "-n": "指定数量上限",
         "--max-args": "限制每次调用的参数个数"
@@ -2119,7 +2437,7 @@
       "id": "bash-dirname",
       "shell": "bash",
       "command": "dirname",
-      "summary": "提取路径的目录部分",
+      "summary": "提取路径的父目录",
       "switches": [
         "-z",
         "--zero"
@@ -2129,7 +2447,7 @@
       "id": "bash-realpath",
       "shell": "bash",
       "command": "realpath",
-      "summary": "解析并显示绝对路径",
+      "summary": "获取指定路径的完整路径",
       "switches": [
         "-e",
         "--canonicalize-existing",
@@ -2141,7 +2459,7 @@
       "id": "bash-readlink",
       "shell": "bash",
       "command": "readlink",
-      "summary": "读取符号链接或解析目标路径",
+      "summary": "读取符号链接的目标路径",
       "switches": [
         "-f",
         "--canonicalize",
@@ -2153,7 +2471,11 @@
       "id": "bash-mktemp",
       "shell": "bash",
       "command": "mktemp",
-      "summary": "创建临时文件或目录",
+      "summary": "新建临时文件",
+      "parameters": {
+        "-p": "指定p选项的值",
+        "--tmpdir": "指定tmpdir选项的值"
+      },
       "switches": [
         "-d",
         "--directory",
@@ -2167,7 +2489,7 @@
       "id": "bash-du",
       "shell": "bash",
       "command": "du",
-      "summary": "估算文件或目录占用空间",
+      "summary": "统计指定路径的磁盘占用",
       "switches": [
         "-h",
         "--human-readable",
@@ -2179,7 +2501,7 @@
       "id": "bash-df",
       "shell": "bash",
       "command": "df",
-      "summary": "报告文件系统可用空间",
+      "summary": "查看文件系统可用空间",
       "switches": [
         "-h",
         "--human-readable",
@@ -2191,7 +2513,7 @@
       "id": "bash-printenv",
       "shell": "bash",
       "command": "printenv",
-      "summary": "打印环境变量值",
+      "summary": "查看环境变量及其值",
       "switches": [
         "-0",
         "--null"
@@ -2201,14 +2523,18 @@
       "id": "bash-gzip",
       "shell": "bash",
       "command": "gzip",
-      "summary": "使用 gzip 压缩文件",
+      "summary": "将输入文件压缩为 gzip",
       "switches": [
+        "--test",
+        "-t",
         "-k",
         "--keep",
         "-c",
         "--stdout",
         "-d",
-        "--decompress"
+        "--decompress",
+        "-r",
+        "--recursive"
       ],
       "effects": [
         "默认可能用压缩文件替换原文件"
@@ -2218,12 +2544,16 @@
       "id": "bash-gunzip",
       "shell": "bash",
       "command": "gunzip",
-      "summary": "解压 gzip 文件",
+      "summary": "解压指定 gzip 文件",
       "switches": [
+        "--test",
+        "-t",
         "-k",
         "--keep",
         "-c",
-        "--stdout"
+        "--stdout",
+        "-r",
+        "--recursive"
       ],
       "effects": [
         "默认可能用解压结果替换原文件"
@@ -2233,7 +2563,10 @@
       "id": "bash-unzip",
       "shell": "bash",
       "command": "unzip",
-      "summary": "解包或检查 ZIP 归档",
+      "summary": "解压指定 ZIP 压缩包",
+      "parameters": {
+        "-d": "指定d条件"
+      },
       "switches": [
         "-l",
         "-t",
@@ -2248,7 +2581,7 @@
       "id": "bash-sha256sum",
       "shell": "bash",
       "command": "sha256sum",
-      "summary": "计算或校验 SHA-256 校验和",
+      "summary": "计算输入文件的 SHA-256 校验值",
       "switches": [
         "-c",
         "--check"
@@ -2258,7 +2591,7 @@
       "id": "bash-chmod",
       "shell": "bash",
       "command": "chmod",
-      "summary": "更改文件或目录权限",
+      "summary": "设置指定路径的权限",
       "switches": [
         "-R",
         "--recursive",
@@ -2273,7 +2606,7 @@
       "id": "python",
       "shell": "any",
       "command": "python",
-      "summary": "启动 Python 解释器",
+      "summary": "启动交互式 Python 解释器",
       "parameters": {
         "-m": "按模块名启动",
         "-c": "执行内嵌代码（正文不分析）"
@@ -2286,7 +2619,7 @@
       "id": "python3",
       "shell": "any",
       "command": "python3",
-      "summary": "启动 Python 解释器",
+      "summary": "启动交互式 Python 解释器",
       "parameters": {
         "-m": "按模块名启动",
         "-c": "执行内嵌代码（正文不分析）"
@@ -2299,7 +2632,7 @@
       "id": "python-launcher",
       "shell": "any",
       "command": "py",
-      "summary": "启动 Python 解释器",
+      "summary": "启动交互式 Python 解释器",
       "parameters": {
         "-m": "按模块名启动",
         "-c": "执行内嵌代码（正文不分析）"
@@ -2312,7 +2645,7 @@
       "id": "node",
       "shell": "any",
       "command": "node",
-      "summary": "启动 Node.js 解释器",
+      "summary": "启动交互式 JavaScript 解释器",
       "parameters": {
         "-e": "执行内嵌 JavaScript（正文不分析）",
         "--eval": "执行内嵌 JavaScript（正文不分析）",
@@ -2328,13 +2661,14 @@
       "shell": "any",
       "command": "npm",
       "subcommand": "install",
-      "summary": "安装 npm 依赖",
+      "summary": "安装当前项目的依赖",
       "parameters": {
         "--prefix": "指定 npm 项目目录",
         "--workspace": "选择工作区",
         "-w": "选择工作区"
       },
       "switches": [
+        "--no-save",
         "--save-dev",
         "--global",
         "--ignore-scripts",
@@ -2353,7 +2687,7 @@
       "shell": "any",
       "command": "npm",
       "subcommand": "test",
-      "summary": "执行项目声明的 npm 测试脚本",
+      "summary": "运行项目定义的测试命令",
       "parameters": {
         "--prefix": "指定 npm 项目目录",
         "--workspace": "选择工作区",
@@ -2371,7 +2705,7 @@
       "shell": "any",
       "command": "npm",
       "subcommand": "run",
-      "summary": "执行项目声明的 npm 脚本",
+      "summary": "查看或运行项目定义的命令",
       "parameters": {
         "--workspace": "选择工作区",
         "--prefix": "指定 npm 项目目录",
@@ -2388,8 +2722,13 @@
       "id": "rg",
       "shell": "any",
       "command": "rg",
-      "summary": "递归搜索匹配的文本行",
+      "summary": "在当前目录及子目录中搜索文本",
       "parameters": {
+        "-C": "匹配行前后的行数",
+        "-A": "匹配行之后的行数",
+        "-B": "匹配行之前的行数",
+        "--context": "匹配行前后的行数",
+        "--max-columns": "每行最多显示的字符数",
         "-g": "筛选路径模式",
         "--glob": "筛选路径模式",
         "-t": "筛选文件类型",
@@ -2398,6 +2737,7 @@
         "--regexp": "指定搜索表达式"
       },
       "switches": [
+        "--max-columns-preview",
         "-n",
         "--line-number",
         "-i",
@@ -2419,7 +2759,7 @@
       "id": "fd",
       "shell": "any",
       "command": "fd",
-      "summary": "按名称模式查找文件和目录",
+      "summary": "在当前目录及子目录中查找名称匹配的路径",
       "parameters": {
         "-t": "筛选条目类型",
         "--type": "筛选条目类型",
@@ -2440,7 +2780,7 @@
       "shell": "any",
       "command": "npm",
       "subcommand": "ci",
-      "summary": "按锁文件安装 npm 依赖",
+      "summary": "按锁文件重新安装项目依赖",
       "parameters": {
         "--omit": "排除指定依赖类型",
         "--prefix": "指定 npm 项目目录",
@@ -2448,6 +2788,7 @@
         "-w": "选择工作区"
       },
       "switches": [
+        "--dry-run",
         "--ignore-scripts"
       ],
       "effects": [
@@ -2459,7 +2800,7 @@
       "shell": "any",
       "command": "npm",
       "subcommand": "exec",
-      "summary": "通过 npm 执行包提供的命令",
+      "summary": "通过 npm 运行指定工具",
       "parameters": {
         "--package": "指定提供命令的包",
         "--prefix": "指定 npm 项目目录",
@@ -2479,7 +2820,7 @@
       "shell": "any",
       "command": "npm",
       "subcommand": "list",
-      "summary": "列出已安装的 npm 依赖",
+      "summary": "查看当前项目已安装的依赖",
       "parameters": {
         "-w": "指定工作区",
         "--workspace": "指定工作区",
@@ -2488,14 +2829,15 @@
       "switches": [
         "--all",
         "--json",
-        "--global"
+        "--global",
+        "-g"
       ]
     },
     {
       "id": "npx",
       "shell": "any",
       "command": "npx",
-      "summary": "通过 npm 执行包提供的命令",
+      "summary": "通过 npx 运行指定工具",
       "parameters": {
         "--package": "指定提供命令的包"
       },
@@ -2511,7 +2853,7 @@
       "shell": "any",
       "command": "pnpm",
       "subcommand": "install",
-      "summary": "安装 pnpm 项目依赖",
+      "summary": "安装当前项目的依赖",
       "parameters": {
         "--dir": "指定项目目录",
         "-C": "指定工作目录",
@@ -2535,7 +2877,7 @@
       "shell": "any",
       "command": "pnpm",
       "subcommand": "run",
-      "summary": "运行项目声明的 pnpm 脚本",
+      "summary": "查看或运行项目定义的命令",
       "parameters": {
         "--dir": "指定项目目录",
         "-C": "指定工作目录",
@@ -2554,15 +2896,19 @@
       "shell": "any",
       "command": "pip",
       "subcommand": "install",
-      "summary": "安装 Python 软件包",
+      "summary": "向当前 Python 环境安装软件包",
       "parameters": {
         "-r": "指定依赖清单",
-        "--requirement": "指定依赖清单"
+        "--requirement": "指定依赖清单",
+        "-e": "指定e选项的值",
+        "--editable": "指定editable选项的值"
       },
       "switches": [
         "--upgrade",
         "--no-deps",
-        "--dry-run"
+        "--dry-run",
+        "--user",
+        "-U"
       ],
       "effects": [
         "可能访问软件包索引并更改 Python 环境"
@@ -2573,7 +2919,7 @@
       "shell": "any",
       "command": "pip",
       "subcommand": "show",
-      "summary": "显示已安装 Python 软件包的信息",
+      "summary": "查看已安装 Python 包的信息",
       "switches": [
         "-f",
         "--files"
@@ -2584,12 +2930,13 @@
       "shell": "any",
       "command": "uv",
       "subcommand": "sync",
-      "summary": "同步 Python 项目环境",
+      "summary": "同步当前 Python 项目环境",
       "parameters": {
         "--project": "指定 Python 项目目录",
         "--directory": "切换工作目录"
       },
       "switches": [
+        "--check",
         "--locked",
         "--frozen",
         "--offline",
@@ -2604,7 +2951,7 @@
       "shell": "any",
       "command": "uv",
       "subcommand": "run",
-      "summary": "在 Python 项目环境中运行命令",
+      "summary": "在 Python 项目环境中运行指定命令",
       "parameters": {
         "--project": "指定 Python 项目目录",
         "--directory": "切换工作目录"
@@ -2624,7 +2971,7 @@
       "shell": "any",
       "command": "python",
       "subcommand": "-m venv",
-      "summary": "创建 Python 虚拟环境",
+      "summary": "新建指定目录的 Python 虚拟环境",
       "switches": [
         "--clear",
         "--upgrade",
@@ -2640,7 +2987,7 @@
       "shell": "any",
       "command": "python",
       "subcommand": "-m pytest",
-      "summary": "运行 pytest 测试",
+      "summary": "运行当前项目的 pytest 测试",
       "parameters": {
         "-k": "按表达式选择测试"
       },
@@ -2659,7 +3006,7 @@
       "id": "curl",
       "shell": "any",
       "command": "curl",
-      "summary": "在客户端和服务器之间传输数据",
+      "summary": "向指定地址请求或传输数据",
       "parameters": {
         "-o": "指定输出文件",
         "--output": "指定输出文件",
@@ -2671,7 +3018,11 @@
         "--data-binary": "按原样提交请求数据",
         "--json": "提交 JSON 请求数据",
         "-H": "添加请求头",
-        "--header": "添加请求头"
+        "--header": "添加请求头",
+        "-T": "上传文件",
+        "--upload-file": "上传文件",
+        "-F": "上传表单",
+        "--form": "上传表单"
       },
       "switches": [
         "-I",
@@ -2693,10 +3044,11 @@
       "id": "tar",
       "shell": "any",
       "command": "tar",
-      "summary": "创建、查看或解包 tar 归档",
+      "summary": "压缩、查看或解压指定 tar 归档",
       "parameters": {
         "-f": "指定归档文件",
-        "-C": "切换操作目录"
+        "-C": "切换操作目录",
+        "--directory": "指定directory选项的值"
       },
       "switches": [
         "-c",
@@ -3394,7 +3746,10 @@
       "subcommand": "bisect",
       "summary": "用二分查找定位引入问题的 Git 提交",
       "parameters": {
-        "-C": "指定仓库目录"
+        "-C": "指定仓库目录",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
       },
       "switches": [
         "--no-checkout",
@@ -3419,7 +3774,10 @@
         "--output": "归档输出文件",
         "--format": "归档格式",
         "--prefix": "归档内路径前缀",
-        "--remote": "远程仓库"
+        "--remote": "远程仓库",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
       },
       "switches": [
         "--list",
@@ -3441,7 +3799,10 @@
         "-C": "指定仓库目录",
         "--author": "筛选作者",
         "--since": "开始时间",
-        "--group": "分组方式"
+        "--group": "分组方式",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
       },
       "switches": [
         "-s",
@@ -3467,7 +3828,10 @@
         "-C": "指定仓库目录",
         "--depth": "克隆深度",
         "--jobs": "并行任务数",
-        "-j": "并行任务数"
+        "-j": "并行任务数",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
       },
       "switches": [
         "--init",
@@ -3497,7 +3861,10 @@
         "-n": "最多提交数",
         "--max-count": "最多提交数",
         "--since": "开始时间",
-        "--until": "结束时间"
+        "--until": "结束时间",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
       },
       "switches": [
         "--count",
@@ -3519,7 +3886,10 @@
       "subcommand": "cat-file",
       "summary": "查看 Git 对象的内容或属性",
       "parameters": {
-        "-C": "仓库目录"
+        "-C": "仓库目录",
+        "-c": "指定c选项的值",
+        "--git-dir": "指定git-dir选项的值",
+        "--work-tree": "指定work-tree选项的值"
       },
       "switches": [
         "-p",

@@ -5,36 +5,57 @@ const definition = {
   guide: [{ id: "command-lens", title: () => "命令透镜", description: () => "查看当前会话的命令与文件操作记录", order: 30 }],
 };
 
-function sidebarPlugin(React, rules) {
+function sidebarPlugin(React) {
   const { createElement: el, useMemo, useSyncExternalStore, useLayoutEffect, useRef, useState, useEffect } = React;
   const empty = { entries: [] };
   const emptySource = { getSnapshot: () => empty, subscribe: () => () => {} };
-  function Panel({ sessionId, eventSource, loadRules, openRules }) {
+  function Panel({ sessionId, eventSource, loadRules, openRules, requestUpdate }) {
+    const [program, setProgram] = useState({});
+    const updates = useRef(null);
+    useEffect(() => {
+      updates.current = updateController(requestUpdate, setProgram);
+      return () => updates.current.stop();
+    }, [requestUpdate]);
     const [revision, setRevision] = useState(0);
-    const [ruleState, setRuleState] = useState({ rules, path: "", loading: true, error: "", notice: "" });
+    const [ruleState, setRuleState] = useState({ rules: [], path: "", loading: true, error: "", notice: "" });
     const [openState, setOpenState] = useState({ busy: false, error: "" });
+    const [menu, setMenu] = useState(false);
+    const [confirming, setConfirming] = useState(false);
+    const replace = useRef(false);
     useEffect(() => {
       let active = true, timer;
       setRuleState((previous) => ({ ...previous, loading: true, error: "", notice: "" }));
-      loadRules().then((result) => {
+      const update = replace.current;
+      replace.current = false;
+      loadRules(update).then((result) => {
         if (!active) return;
-        setRuleState({ ...result, loading: false, error: result.ok ? "" : `加载失败，继续使用已加载的规则：${result.error}`,
-          notice: revision && result.ok ? "规则已重新加载" : "" });
-        if (revision && result.ok) timer = setTimeout(() => {
+        setRuleState({ ...result, loading: false, error: result.ok ? "" : `加载失败：${result.error}`,
+          notice: update && result.ok
+            ? "默认词典已更新。" + (result.backup ? "备份：" + result.backup : "原默认文件已删除。")
+              + (result.conflicts.length ? " 自定义优先：" + result.conflicts.join("、") : "")
+            : revision && result.ok ? "规则已重新加载" : "" });
+        if (!update && revision && result.ok) timer = setTimeout(() => {
           if (active) setRuleState((previous) => ({ ...previous, notice: "" }));
         }, 3000);
       }).catch((error) => {
-        if (active) setRuleState((previous) => ({ ...previous, loading: false, error: `加载失败，继续使用已加载的规则：${error.message}` }));
+        if (active) setRuleState((previous) => ({ ...previous, loading: false, error: `加载失败：${error.message}` }));
       });
       return () => { active = false; clearTimeout(timer); };
     }, [loadRules, revision]);
-    async function openFile() {
+    useEffect(() => {
+      if (!openState.error) return;
+      const timer = setTimeout(() => setOpenState({ busy: false, error: "" }), 10_000);
+      return () => clearTimeout(timer);
+    }, [openState]);
+    async function openFile(kind) {
+      setMenu(false);
       setOpenState({ busy: true, error: "" });
       try {
-        await openRules();
+        await openRules(kind);
         setOpenState({ busy: false, error: "" });
       } catch (error) {
-        setOpenState({ busy: false, error: `无法打开规则文件：${error.message}` });
+        const path = ruleState.paths?.[kind];
+        setOpenState({ busy: false, error: "无法打开规则文件：" + error.message + (path && !error.message.includes(path) ? " " + path : "") });
       }
     }
     const store = eventSource ?? emptySource;
@@ -53,11 +74,28 @@ function sidebarPlugin(React, rules) {
     return el("div", { "data-command-lens-dsh": "", style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0, fontSize: 14, fontWeight: 400, lineHeight: 1.5 } },
       el("div", { style: { padding: "8px 10px", flexShrink: 0, maxHeight: "40%", overflow: "auto", borderBottom: "1px solid var(--dsw-alias-border-l3, #8885)" } },
         el("div", { style: { display: "flex", gap: 8 } },
-          el("button", { type: "button", style: buttonStyle, disabled: ruleState.loading || openState.busy || !ruleState.path, onClick: openFile }, "规则文件"),
+          el("button", { type: "button", style: buttonStyle, disabled: ruleState.loading || openState.busy || !ruleState.path, "aria-expanded": menu, onClick: () => setMenu(value => !value) }, "规则文件"),
           el("button", { type: "button", style: buttonStyle, disabled: ruleState.loading, onClick: () => {
+            setMenu(false); setConfirming(false);
             setOpenState((previous) => ({ ...previous, error: "" }));
             setRevision((value) => value + 1);
-          } }, "重新加载")),
+          } }, "重新加载"),
+          el("button", { style: buttonStyle, disabled: program.busy, onClick: () => updates.current.run("check") }, "检查更新")),
+        program.message && el("div", { role: "status", style: { overflowWrap: "anywhere" } },
+          el("div", null, program.message),
+          program.version && el("button", { style: buttonStyle, onClick: () => updates.current.run("install", program.version) }, "立即更新"),
+          program.version && el("button", { style: buttonStyle, onClick: () => updates.current.run("later", program.version) }, "稍后提醒"),
+          !program.busy && el("button", { style: buttonStyle, onClick: () => setProgram({}) }, "收起")),
+        menu && el("div", { style: { display: "grid", gap: 4, marginTop: 4 } },
+          el("button", { style: buttonStyle, onClick: () => openFile("builtin") }, "打开默认规则文件"),
+          el("button", { style: buttonStyle, onClick: () => openFile("custom") }, "打开自定义规则文件")),
+        ruleState.updateAvailable && (confirming
+          ? el("div", {}, "更新将重置默认规则的改写、删除和清空。保留自定义规则，先备份现有默认文件。",
+            el("button", { style: buttonStyle, onClick: () => {
+              setConfirming(false); replace.current = true; setRevision(value => value + 1);
+            } }, "确认更新"),
+            el("button", { style: buttonStyle, onClick: () => setConfirming(false) }, "取消"))
+          : el("button", { style: buttonStyle, disabled: ruleState.loading, onClick: () => setConfirming(true) }, "更新默认词典")),
         error || ruleState.notice ? el("p", { role: "status", style: { margin: "6px 0 0", fontSize: "0.85em", overflowWrap: "anywhere", color: error ? "#f28b82" : "inherit" } }, error || ruleState.notice) : null),
       !records.length ? el("p", { style: { margin: 12 } }, "当前会话暂无记录") : el("ol", {
       ref: list,
@@ -76,18 +114,19 @@ function sidebarPlugin(React, rules) {
   return {
     inject: ["slots", "sessions", "sidebarRightTabs", "connection"],
     apply(ctx) {
-      const rulesRequest = async (method) => {
-        const result = await ctx.connection.rpc.call("/api", `commandLens/${method}`, { args: {} });
+      const rulesRequest = async (method, args = {}) => {
+        const result = await ctx.connection.rpc.call("/api", `commandLens/${method}`, { args });
         if (!result.ok) throw new Error(result.error.message);
         return result.value;
       };
-      const loadRules = () => rulesRequest("rules");
-      const openRules = () => rulesRequest("openRules");
+      const requestUpdate = input => rulesRequest("programUpdate", { input });
+      const loadRules = update => rulesRequest(update ? "replaceDefaults" : "rules");
+      const openRules = kind => rulesRequest(kind === "builtin" ? "openBuiltin" : "openCustom");
       ctx.sidebarRightTabs.register(definition);
       ctx.slots.inject("sidebar.right.pane.tab", () => ctx.slots.register({
         name: "sidebar.right.pane.tab",
         key: definition.id,
-        inject: (sessionId) => ({ sessionId, eventSource: ctx.sessions.binding(sessionId)?.eventSource, loadRules, openRules }),
+        inject: (sessionId) => ({ sessionId, eventSource: ctx.sessions.binding(sessionId)?.eventSource, loadRules, openRules, requestUpdate }),
       }, Panel));
     },
   };

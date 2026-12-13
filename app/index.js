@@ -1,5 +1,6 @@
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
+import { createUpdater, validAction } from "./src/core/updates.mjs";
 import { defineApp } from "./sdk/app-contract/server-client.js";
 import { compactHanaFileEvent, compactHanaResult, createHanaAdapter } from "./src/adapters/hana.mjs";
 import { filePresentation } from "./src/core/file-ops.mjs";
@@ -86,7 +87,7 @@ export default defineApp(async (sdk) => {
   const builtInRules = parseRuleMarkdown(builtInMarkdown, "built-in");
   const ruleFiles = createRuleFiles(rulesDir, builtInRules);
   const state = restoreState(await storage.get("commandlens.state.v1", null));
-  let activeRules = state.effectiveRules ?? mergeRules(builtInRules, state.customRules);
+  let activeRules = state.effectiveRules ?? (state.customRules.length ? mergeRules(builtInRules, state.customRules) : []);
   let defaultRulesUpdateAvailable = false;
   const explain = (command, shell) => explainCommand(command, shell, activeRules);
 
@@ -128,6 +129,14 @@ export default defineApp(async (sdk) => {
   async function loadRules(replace = false) {
     try {
       const result = await ruleFiles.load(replace);
+      if (!result.ok) {
+        if (result.hasSnapshot) {
+          const changed = JSON.stringify(state.effectiveRules) !== JSON.stringify(result.rules);
+          activeRules = state.effectiveRules = result.rules;
+          refreshExplanations(changed);
+        }
+        throw new Error(result.error);
+      }
       const rulesChanged = JSON.stringify(state.effectiveRules) !== JSON.stringify(result.rules);
       activeRules = state.effectiveRules = result.rules;
       defaultRulesUpdateAvailable = result.updateAvailable;
@@ -409,7 +418,23 @@ export default defineApp(async (sdk) => {
     return pending;
   }
 
+  const manifest = JSON.parse(await readFile(new URL("./manifest.json", import.meta.url), "utf8"));
+  const updatesDir = join(dataDir, "updates");
+  const update = createUpdater({
+    dir: updatesDir, current: manifest.version, kind: "hana",
+    fetcher: (url, options) => sdk.network.fetch(url, options),
+    install: async ({ archive, name }) => {
+      const path = join(updatesDir, name);
+      await rename(archive, path);
+      return { path, message: "已校验，尚未安装。在 Hana 市场 → 已安装 → 安装中选择此 ZIP 并审阅。取消可继续用旧版。包路径：" + path };
+    },
+  });
   await sdk.routes.register((app) => {
+    app.post("/updates", async context => {
+      const input = await context.req.json().catch(() => null);
+      if (!validAction(input)) return context.json({ error: "无效的更新操作。" }, 400);
+      return context.json(await update(input.action, input.version));
+    });
     app.get("/snapshot", (context) => {
       const rootId = state.activeRootId;
       const active = state.bindings.find((binding) => binding.sessionId === rootId) ?? null;
@@ -490,7 +515,12 @@ export default defineApp(async (sdk) => {
       return clearRecords(context, body.sessionId);
     });
 
-    app.get("/rules-file", (context) => context.json({ path: ruleFiles.path }));
+    for (const kind of ["builtin", "custom"]) {
+      app.post("/rules/open-" + kind, async context => {
+        try { return context.json({ path: await ruleFiles.openPath(kind) }); }
+        catch (error) { return context.json({ error: safeErrorText(error) }, 422); }
+      });
+    }
     app.post("/rules/reload", (context) => updateRules(context));
     app.post("/rules/replace-defaults", (context) => updateRules(context, true));
   });

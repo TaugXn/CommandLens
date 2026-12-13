@@ -78,7 +78,7 @@ function findHereStringEnd(source, index) {
   return -2;
 }
 
-function findBalancedExpression(source, start, nesting = 0) {
+export function findBalancedExpression(source, start, nesting = 0) {
   if (nesting >= 64) return source.length;
   const opening = source[start] === "@" || source[start] === "$" ? source[start + 1] : source[start];
   const close = OPEN_TO_CLOSE.get(opening);
@@ -120,7 +120,90 @@ function findBalancedExpression(source, start, nesting = 0) {
   return source.length;
 }
 
-export function splitPowerShell(source, allowLeadingPipe = true) {
+// Read only outer syntax. The existing scanner keeps strings, comments and embedded code opaque.
+export function powerShellStructure(source) {
+  let cursor = skipPowerShellTrivia(source, 0);
+  const keyword = () => source.slice(cursor).match(/^[\w-]+/)?.[0].toLowerCase();
+  const word = () => { const text = source.slice(cursor).match(/^[\w-]+/)?.[0] ?? ""; cursor = skipPowerShellTrivia(source, cursor + text.length); return text; };
+  const part = (opening) => {
+    cursor = skipPowerShellTrivia(source, cursor);
+    if (source[cursor] !== opening) return null;
+    const end = findBalancedExpression(source, cursor);
+    if (source[end - 1] !== OPEN_TO_CLOSE.get(opening)) return null;
+    const text = source.slice(cursor + 1, end - 1);
+    cursor = skipPowerShellTrivia(source, end);
+    return text;
+  };
+  const head = keyword();
+  if (!["if", "foreach", "for", "while", "do", "switch", "try", "function", "filter"].includes(head)) return null;
+  word();
+  let node;
+  if (head === "if") {
+    const branches = [];
+    let type = "if";
+    do {
+      const condition = type === "else" ? null : part("(");
+      const body = part("{");
+      if (body === null || type !== "else" && condition === null) return null;
+      branches.push({ condition, body });
+      type = keyword();
+      if (!["elseif", "else"].includes(type)) break;
+      word();
+    } while (true);
+    node = { type: "if", branches };
+  } else if (["foreach", "for", "while"].includes(head)) {
+    const condition = part("("), body = part("{");
+    if (condition === null || body === null) return null;
+    node = { type: head, condition, body };
+  } else if (head === "do") {
+    const body = part("{"), test = keyword();
+    if (body === null || !["while", "until"].includes(test)) return null;
+    word();
+    const condition = part("(");
+    if (condition === null) return null;
+    node = { type: "do", test, condition, body };
+  } else if (head === "try") {
+    const body = part("{"), branches = [];
+    if (body === null) return null;
+    while (["catch", "finally"].includes(keyword())) {
+      const type = word();
+      const start = cursor;
+      if (source[cursor] === "[") { cursor = findBalancedExpression(source, cursor); cursor = skipPowerShellTrivia(source, cursor); }
+      const condition = source.slice(start, cursor).trim();
+      const branch = part("{");
+      if (branch === null) return null;
+      branches.push({ type, condition, body: branch });
+    }
+    node = { type: "try", body, branches };
+  } else if (["function", "filter"].includes(head)) {
+    const name = source.slice(cursor).match(/^[\w:-]+/)?.[0];
+    if (!name) return null;
+    cursor = skipPowerShellTrivia(source, cursor + name.length);
+    if (source[cursor] === "(") part("(");
+    const body = part("{");
+    if (body === null) return null;
+    node = { type: "function", name, body };
+  } else {
+    const modes = [];
+    while (/^-(?:wildcard|regex|exact|casesensitive)\b/i.test(source.slice(cursor))) {
+      const mode = source.slice(cursor).match(/^-[\w]+/)[0];
+      modes.push(mode.toLowerCase()); cursor = skipPowerShellTrivia(source, cursor + mode.length);
+    }
+    const condition = part("(");
+    if (condition === null) return null;
+    const body = part("{");
+    if (body === null) return null;
+    const tokens = tokenizePowerShell(body), branches = [];
+    for (let i = 0; i < tokens.length; i += 2) {
+      if (tokens[i + 1]?.value !== "<脚本块>") return null;
+      branches.push({ condition: tokens[i].raw, body: tokens[i + 1].raw.slice(1, -1) });
+    }
+    node = { type: "switch", condition, branches, modes };
+  }
+  return cursor === source.length ? node : null;
+}
+
+export function splitPowerShell(source, allowLeadingPipe = true, recover = false) {
   const groups = [];
   let stages = [];
   let stageStart = 0;
@@ -164,7 +247,7 @@ export function splitPowerShell(source, allowLeadingPipe = true) {
     }
 
     const hereEnd = char === "@" ? findHereStringEnd(source, index) : -1;
-    if (hereEnd === -2) return null;
+    if (hereEnd === -2) return recover ? groups : null;
     if (hereEnd >= 0) { index = hereEnd - 1; continue; }
     if (char === "<" && next === "#") { blockCommentDepth = 1; index += 1; continue; }
     if (char === "#" && (index === 0 || /\s/.test(source[index - 1]) || "([{,;|".includes(source[index - 1]))) { index = skipLineEnd(source, index) - 1; continue; }
@@ -219,7 +302,7 @@ export function splitPowerShell(source, allowLeadingPipe = true) {
       continue;
     }
   }
-  if (quote || stack.length || blockCommentDepth) return null;
+  if (quote || stack.length || blockCommentDepth) return recover ? groups : null;
   if ((stages.length || groupJoiner === "&&" || groupJoiner === "||")
     && skipPowerShellTrivia(source, stageStart) === source.length) return null;
   flushStage(source.length);

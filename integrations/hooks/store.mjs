@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { createRuleFiles } from "../../app/src/core/rule-files.mjs";
 import { parseRuleMarkdown } from "../../app/src/core/explain.mjs";
 import { MAX_COMMAND_LENGTH, MAX_OUTPUT_LENGTH, MAX_RECORDS, RECORD_RETENTION_MS } from "../../app/src/core/lifecycle.mjs";
 import { commandRecords } from "../records.mjs";
@@ -144,7 +145,16 @@ export async function recentCodexSessions() {
   return [...sessions.values()].sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export async function recentCommands(host, sessionId) {
+let files;
+export async function ruleFiles() {
+  if (!files) {
+    const source = await readFile(new URL("../../app/rules/builtin.md", import.meta.url), "utf8");
+    files = createRuleFiles(path.resolve(dataRoot, "rules"), parseRuleMarkdown(source, "built-in"), "windows");
+  }
+  return files;
+}
+
+export async function recentCommands(host, sessionId, rules) {
   if (typeof sessionId !== "string" || !sessionId) return [];
   const entries = await listEvents(path.join(dataRoot, host), `${digest(sessionId)}-`);
   const events = await Promise.all(entries.filter((entry) => entry.mtime >= Date.now() - RECORD_RETENTION_MS)
@@ -152,8 +162,7 @@ export async function recentCommands(host, sessionId) {
   const matched = events.filter((event) => event?.sessionId === sessionId).sort((a, b) =>
     Number(a.type !== "command.submitted") - Number(b.type !== "command.submitted")
     || (a.startedAt ?? a.endedAt) - (b.startedAt ?? b.endedAt));
-  const markdown = await readFile(new URL("../../app/rules/builtin.md", import.meta.url), "utf8");
-  const rules = parseRuleMarkdown(markdown, "built-in");
+  rules ??= (await (await ruleFiles()).load()).rules;
   if (host !== "codex") return commandRecords(sessionId, matched, rules);
   const native = (await codexTranscripts()).filter((session) => session.sessionId === sessionId).flatMap((session) => session.events);
   const enriched = await enrichCodexEvents(matched, sessionId, native.length ? native : undefined);

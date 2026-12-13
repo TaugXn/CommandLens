@@ -1,0 +1,145 @@
+// Offline regression against the actual ZIPs. No test tag or asset is published.
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
+import { unpack, validateFiles } from "../app/src/core/archive.mjs";
+
+const dir = await mkdtemp(path.join(tmpdir(), "lens upgrade "));
+const version = "1.3.1", name = "command-lens-windows-" + version;
+const base = path.join(dir, "command-lens-windows-1.2.0");
+const tar = (...args) => execFileSync("tar", args, { windowsHide: true });
+const read = file => readFile(file, "utf8");
+const json = async file => JSON.parse(await read(file));
+const env = { ...process.env, COMMANDLENS_DATA_DIR: path.join(dir, "data"), CODEX_HOME: path.join(dir, "codex"), CLAUDE_CONFIG_DIR: path.join(dir, "claude") };
+const run = (file, args, input) => execFileSync(process.execPath, [path.join(base, "integrations", file + ".mjs"), ...args],
+  { encoding: "utf8", env, input, windowsHide: true, timeout: 15000 });
+const mcp = (method, params = {}) => JSON.parse(run("codex-mcp", [], JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n")).result;
+const active = () => mcp("initialize").serverInfo.version;
+const capture = id => run("hooks/capture", ["codex"], JSON.stringify({ session_id: "fixture", tool_use_id: id, hook_event_name: "PreToolUse",
+  tool_name: "exec_command", tool_input: { command: "git status", shell: "bash" } }));
+const records = () => mcp("tools/call", {name: "read_panel", arguments: { sessionId: "fixture" }})._meta.records;
+const state = path.join(base, ".commandlens");
+const settings = [path.join(dir, "codex/hooks.json"), path.join(dir, "claude/settings.json")];
+async function settle(run, action, target) {
+  let reply = await run(action, target);
+  for (let i = 0; reply.busy && i < 1000; i++) { await delay(20); reply = await run("status"); }
+  assert.ok(!reply.busy);
+  return reply;
+}
+
+try {
+  tar("-xf", "artifacts/command-lens-windows-1.2.0.zip", "-C", dir);
+  assert.equal(active(), "1.2.0");
+  for (const host of ["codex", "claude"]) run("install", ["install", host]);
+  capture("first");
+  assert.equal(records().length, 1);
+  const rules = path.join(dir, "data/rules");
+  await writeFile(path.join(rules, "builtin.md"), '个人笔记\n```json\n{"version":1,"rules":[]}\n```\n');
+  await writeFile(path.join(rules, "custom.md"), '自定义\n```json\n{"version":1,"rules":[{"id":"my-status","shell":"any","command":"git","summary":"个人说明"}]}\n```\n');
+  await writeFile(path.join(rules, "builtin-saved.bak"), "保留备份");
+  await rename(base, base + ".backup");
+  tar("-xf", "artifacts/command-lens-windows-1.3.0.zip", "-C", dir);
+  await rename(path.join(dir, "command-lens-windows-1.3.0"), base);
+  for (const host of ["codex", "claude"]) run("install", ["install", host]);
+  assert.equal(active(), "1.3.0");
+  assert.equal(records()[0].summary, "个人说明");
+  const snapshot = () => Promise.all([...settings, ...settings.map(file => file + ".commandlens.json"),
+    ...["builtin.md", "custom.md", "rules-state.json", "builtin-saved.bak"].map(file => path.join(rules, file))].map(read));
+  const before = await snapshot();
+  console.log("通过 1.2.0 → 1.3.0 原路径手动安装，旧记录与自定义说明保留");
+
+  tar("-xf", "artifacts/command-lens-windows-1.3.0.zip", "-C", dir);
+  const candidate = path.join(dir, name);
+  await rename(path.join(dir, "command-lens-windows-1.3.0"), candidate);
+  for (const file of ["package.json", "release.json", "integrations/dsh/package.json", "integrations/codex-mcp.main.mjs", "integrations/panel/codex.js"]) {
+    const target = path.join(candidate, file);
+    await writeFile(target, (await read(target)).replaceAll("1.3.0", version));
+  }
+  await rename(path.join(candidate, "RELEASE-1.3.0.md"), path.join(candidate, "RELEASE-1.3.1.md"));
+  const files = (await json(path.join(candidate, "release.json"))).files;
+  const zip = path.join(dir, name + ".zip");
+  tar("-a", "-cf", zip, "-C", dir, ...files.map(file => name + "/" + file));
+  const bytes = await readFile(zip);
+  const archive = unpack(bytes, name + "/");
+  validateFiles(archive, "windows", version);
+  assert.throws(() => validateFiles(archive, "windows", "1.9.0"));
+  const central = bytes.readUInt32LE(bytes.length - 6);
+  const link = Buffer.from(bytes);
+  link.writeUInt32LE(0xa1ff0000, central + 38);
+  assert.throws(() => unpack(link, name + "/"), /链接/);
+  const escaped = Buffer.from(bytes);
+  for (const offset of [30, central + 46]) escaped.write("../", offset + name.length + 1);
+  assert.throws(() => unpack(escaped, name + "/"), /路径/);
+  const duplicate = new Map(archive);
+  duplicate.set("release.json", Buffer.from(JSON.stringify({ version, files: [...files, files[0]] })));
+  assert.throws(() => validateFiles(duplicate, "windows", version), /清单/);
+  const wrong = new Map(archive);
+  wrong.set("integrations/dsh/package.json", Buffer.from(JSON.stringify({ version, name: "other" })));
+  assert.throws(() => validateFiles(wrong, "dsh", version), /插件 ID/);
+  const sums = createHash("sha256").update(bytes).digest("hex") + "  " + name + ".zip\n";
+  let downloads = 0;
+  const calls = [];
+  globalThis.fetch = async url => {
+    calls.push(url);
+    if (url.endsWith(".zip")) { downloads++; return new Response(bytes); }
+    if (url.endsWith("SHA256SUMS.txt")) return new Response(sums);
+    assert.ok(url.endsWith("/latest") || url.endsWith("/tags/v" + version));
+    return Response.json({ tag_name: "v" + version, assets: [name + ".zip", "SHA256SUMS.txt"].map(file => ({
+      name: file, browser_download_url: "https://github.com/TaugXn/CommandLens/releases/download/v" + version + "/" + file,
+    })) });
+  };
+  Object.assign(process.env, env);
+  const { windowsUpdater } = await import(pathToFileURL(path.join(base, "integrations/update.mjs")));
+  const codex = windowsUpdater("codex"), claude = windowsUpdater("claude");
+  assert.equal((await settle(codex, "auto")).version, version);
+  assert.equal((await settle(claude, "auto")).version, version);
+  assert.equal(calls.length, 1);
+  assert.match(run("hooks/statusline", [], '{"session_id":"test"}'), /1\.3\.1/);
+  await codex("later", version);
+  assert.doesNotMatch(run("hooks/statusline", [], '{"session_id":"test"}'), /1\.3\.1/);
+  assert.equal((await settle(claude, "check")).version, version);
+
+  const pointer = path.join(state, "active.json");
+  // Let readers see the old selection, but refuse replacement on Windows.
+  await writeFile(pointer, JSON.stringify({slot:"program-absent",version}));
+  const locked = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+    '$f=[IO.File]::Open($env:TEST_POINTER,"Open","Read","Read"); Write-Output ready; [Console]::ReadLine(); $f.Dispose()'],
+    { env: { ...env, TEST_POINTER: pointer }, windowsHide: true, timeout: 15000 });
+  await once(locked.stdout, "data");
+  const failed = await settle(codex, "install", version);
+  locked.stdin.end("\n");
+  await once(locked, "exit");
+  assert.match(failed.message, /旧版保留/);
+  await rm(pointer);
+  assert.equal(active(), "1.3.0");
+  assert.deepEqual(await snapshot(), before);
+  await mkdir(path.join(state, "busy"));
+  await writeFile(path.join(state, "busy", "2000000000"), "");
+  const interrupted = await json(path.join(state, "state.json"));
+  await writeFile(path.join(state, "state.json"), JSON.stringify({ ...interrupted, progress: "正在安装…" }));
+  assert.match((await codex("auto")).message, /中断/);
+  assert.equal(active(), "1.3.0");
+  assert.equal((await settle(codex, "check")).version, version);
+  const count = downloads;
+  const results = await Promise.all([settle(codex, "install", version), settle(claude, "install", version)]);
+  for (const result of results) assert.match(result.message, /重新连接 MCP.*Claude/);
+  assert.equal(downloads - count, 1);
+  assert.deepEqual(await snapshot(), before);
+  assert.match((await codex("auto")).message, /重新连接 MCP/);
+  assert.equal(active(), version);
+  assert.match(mcp("tools/call", { name: "check_update", arguments: {action:"auto"} })._meta.message, /已更新至 v1\.3\.1/);
+  capture("second");
+  assert.equal(records().length, 2);
+  assert.ok(records().every(record => record.summary === "个人说明"));
+  console.log("通过 1.3.0 → 模拟 1.3.1，共享安装、重连、采集、词典与配置保留");
+  const selected = await json(pointer);
+  await rename(path.join(state, selected.slot), path.join(state, "unavailable"));
+  assert.equal(active(), "1.3.0");
+  console.log("通过切换失败、失效任务锁和新版目录缺失后的旧版启动");
+} finally { await rm(dir, { recursive: true, force: true, maxRetries: 3 }); }

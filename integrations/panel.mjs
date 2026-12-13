@@ -3,12 +3,14 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { installPanelService, panelAddress, readPanelConfig } from "./panel-service.mjs";
+import { ruleAction, ruleActions, ruleInfo } from "./rule-actions.mjs";
+import { windowsUpdater } from "./update.mjs";
 import { panelRecord } from "./records.mjs";
 
 const [host, mode, serviceConfig] = process.argv.slice(2);
 const shared = host === "codex" && mode === "--serve";
 if (shared && serviceConfig) process.env.COMMANDLENS_DATA_DIR = path.dirname(path.resolve(serviceConfig));
-const { dataRoot, recentCodexSessions, recentCommands } = await import("./hooks/store.mjs");
+const { dataRoot, recentCodexSessions, recentCommands, ruleFiles } = await import("./hooks/store.mjs");
 const configFile = path.resolve(dataRoot, "codex-panel.json");
 
 if (host === "codex" && ["--install", "--link"].includes(mode)) {
@@ -36,22 +38,25 @@ async function sessionList() {
   });
   return `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1"><title>命令透镜</title>
-    <link rel="stylesheet" href="./panel.css"><main><p>选择 Codex 会话</p>
+    <link rel="stylesheet" href="./panel.css"><main><div id="rule-controls"></div><p>选择 Codex 会话</p>
     ${links.length ? `<ol aria-label="最近记录的会话">${links.join("")}</ol>` : "<p>暂无命令记录。执行命令后刷新此页。</p>"}
-    </main></html>`;
+    </main><script type="module" src="./panel.js"></script></html>`;
 }
 
 async function servePanel(host, sessionId, { port, token }) {
   const prefix = `/${token}/`;
   const files = new Map(await Promise.all([
-    ["panel.html", "text/html"], ["panel.js", "text/javascript"],
+    ["rule-controls.mjs", "text/javascript"], ["panel.html", "text/html"], ["panel.js", "text/javascript"],
     ["command-box.mjs", "text/javascript"], ["record-list.mjs", "text/javascript"], ["panel.css", "text/css"],
   ].map(async ([name, type]) => [name, [type, await readFile(new URL(`./panel/${name}`, import.meta.url))]])));
+  files.set("polling.mjs", ["text/javascript", await readFile(new URL("../app/ui/assets/polling.mjs", import.meta.url))]);
+  files.set("updates.mjs", ["text/javascript", await readFile(new URL("../app/ui/assets/updates.mjs", import.meta.url))]);
+  const updates = windowsUpdater(host);
   const server = createServer(async (request, response) => {
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("Referrer-Policy", "no-referrer");
     response.setHeader("X-Content-Type-Options", "nosniff");
-    response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'");
+    response.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'");
     if (request.headers.host !== `127.0.0.1:${port || server.address().port}` || !request.url?.startsWith(prefix)) {
       response.writeHead(404).end();
       return;
@@ -62,16 +67,21 @@ async function servePanel(host, sessionId, { port, token }) {
       server.close();
       return;
     }
-    if (request.method !== "GET") {
-      response.writeHead(404).end();
-      return;
-    }
     const url = new URL(request.url, "http://127.0.0.1");
     const route = url.pathname.slice(prefix.length);
     const current = sessionId ?? url.searchParams.get("session");
     const send = (type, data) => response.writeHead(200, { "Content-Type": `${type}; charset=utf-8` }).end(data);
     try {
-      if (!url.pathname.startsWith(prefix)) response.writeHead(404).end();
+      const update = /^(auto|check|status|(?:later|install)\/(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8})\.(?:0|[1-9]\d{0,8}))$/.exec(route.slice(8));
+      if (request.method === "POST" && request.headers.origin === "http://" + request.headers.host &&
+        request.headers["x-commandlens"] === "panel" && update && request.url === prefix + "updates/" + update[1]) {
+        send("application/json", JSON.stringify(await updates(...update[1].split("/"))));
+      } else if (request.method === "POST" && request.headers.origin === "http://" + request.headers.host
+        && request.headers["x-commandlens"] === "panel" && ruleActions.some(action => request.url === prefix + "rules/" + action)) {
+        const result = await ruleAction(await ruleFiles(), route.slice("rules/".length));
+        send("application/json", JSON.stringify(result));
+      } else if (request.method !== "GET" || !url.pathname.startsWith(prefix)) response.writeHead(404).end();
+      else if (route === "rules") send("application/json", JSON.stringify(ruleInfo(await (await ruleFiles()).load())));
       else if (!route && !current) send("text/html", await sessionList());
       else if (!route) send(...files.get("panel.html"));
       else if (route !== "panel.html" && files.has(route)) send(...files.get(route));

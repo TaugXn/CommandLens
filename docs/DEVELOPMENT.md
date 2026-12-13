@@ -28,6 +28,6 @@ CI 运行回归、生成客户端一致性检查、Windows 打包和包内入口
 
 解释器的 `EXPLANATION_VERSION` 与产品版本独立。提高它后，原文完整且 Shell 已知的历史终端记录会按有效词典重新解释。原文保存上限 8,000 字符；输出 500 字符，超长保留末尾；记录最多保留 7 天、400 条。原生文件工具由动作模板生成说明。
 
-随包 `app/rules/builtin.md` 使用 `version: 1` 和 `rules` 数组；Hana 用户 `rules.md` 使用 `version: 2`，包含默认区、自定义区及更新元数据。编辑默认词典后，运行语义回归、词典更新保留与两包一致性检查。Codex／Claude 使用随包规则文件，DSH 将规则编入客户端。
+随包原始词典与可编辑的 `builtin.md`、`custom.md` 都使用 `version: 1`。升级和上次有效结果由 `rules-state.json` 维护。Hana 原双区和 DSH 旧单文件只用于首次迁移。DSH 构建脚本把解析器、共用读写逻辑和原始规则编入服务端 `dictionary.mjs`。修改后运行 `npm run build:dsh`，不要手改生成文件。
 
 运行 `npm run test:dom` 检查共用终端渲染器的折叠标题、正文可见性及刷新后的阅读位置；运行 `npm run test:hana-ui` 检查不同卡片高度下的提示区占位、原词典更新按钮，以及原文／输出折叠与刷新状态。

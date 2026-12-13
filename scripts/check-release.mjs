@@ -1,3 +1,5 @@
+import { unpack, validateFiles } from "../app/src/core/archive.mjs";
+import { hanaToolEnv } from "./hana-toolchain.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -41,6 +43,8 @@ try {
       const zip = path.join(root, "artifacts", name);
       const digest = createHash("sha256").update(await readFile(zip)).digest("hex");
       assert.deepEqual(sums.trim().split(/\r?\n/).filter((line) => line.endsWith(`  ${name}`)), [`${digest}  ${name}`], `SHA-256 校验失败：${name}`);
+      const hana = name.startsWith("app-");
+      validateFiles(unpack(await readFile(zip), hana ? "" : name.slice(0, -4) + "/"), hana ? "hana" : "windows", CURRENT_VERSION);
       const entries = run("tar", ["-tf", zip]).trim().split(/\r?\n/);
       assert.ok(entries.every((entry) => !entry.includes("\\") && !entry.split("/").includes("..") && !entry.startsWith("/") && !entry.includes(":")));
       const destination = path.join(dir, name, ...name.startsWith("app-") ? ["command-lens"] : []); await mkdir(destination, { recursive: true });
@@ -77,15 +81,16 @@ try {
     assert.ok(server, "缺少 HANA_SERVER_ROOT；Hana 官方验证未运行。");
     const validation = path.join(server, "scripts/validate-app.mjs");
     const archive = path.join(root, "artifacts", names[1]);
-    run(process.env.NODE_EXE || process.execPath, [validation, "--archive", archive, "--json"]);
+    run(process.env.NODE_EXE || process.execPath, [validation, "--archive", archive, "--json"], { env: hanaToolEnv(server) });
     const hanaDir = path.join(dir, names[1], "command-lens");
-    run(process.env.NODE_EXE || process.execPath, [validation, "--dir", hanaDir, "--json"]);
+    run(process.env.NODE_EXE || process.execPath, [validation, "--dir", hanaDir, "--json"], { env: hanaToolEnv(server) });
     assert.equal((await json(path.join(hanaDir, "manifest.json"))).version, CURRENT_VERSION);
-    for (const file of ["explain.mjs", "powershell.mjs", "bash.mjs", "script-input.mjs"]) {
+    for (const file of ["explain.mjs", "rule-files.mjs", "powershell.mjs", "bash.mjs", "script-input.mjs", "operations.mjs", "command-specific.mjs"]) {
       assert.deepEqual(await readFile(path.join(hanaDir, "src/core", file)), await readFile(path.join(root, "app/src/core", file)));
       assert.deepEqual(await readFile(path.join(hanaDir, "src/core", file)), await readFile(path.join(dir, names[0], `command-lens-windows-${CURRENT_VERSION}`, "app/src/core", file)));
     }
     const listing = run("tar", ["-tf", archive]);
+    assert.doesNotMatch(listing, /(?:\.map|\.d\.ts|sdk\/(?:components|app-ui)\.js)\r?$/m);
     for (const entry of ["manifest.json", "index.js", "src/core/explain.mjs", "rules/builtin.md", "ui/panel.html", "LICENSE", "sdk/LICENSE-APACHE-2.0.txt"]) assert.ok(listing.includes(entry), entry);
   });
   if (!windowsOnly) await check("Hana 后端隔离规则／事件回归", async () => {

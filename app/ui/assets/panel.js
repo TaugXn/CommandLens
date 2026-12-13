@@ -1,3 +1,5 @@
+import { mountProgramUpdates } from "./updates.mjs";
+import { createPanelPoller } from "./polling.mjs";
 import { createHanaAppUiSdk } from "./sdk.js";
 
 const hana = createHanaAppUiSdk({ followHostTheme: false });
@@ -14,7 +16,6 @@ const originalExpanded = new Set();
 let activeSession = null;
 let revision = 0;
 let pinnedToBottom = true;
-let pollTimer = null;
 let activeListener = null;
 let stopped = false;
 let feedbackTimer = null;
@@ -61,7 +62,7 @@ async function api(path, init) {
   return body;
 }
 
-function showNotice(message, error = false, target = feedback) {
+function showNotice(message, error = false, target = feedback, timeout = error ? 0 : 3000) {
   const follow = pinnedToBottom;
   target.textContent = message || "";
   target.hidden = !message;
@@ -69,7 +70,7 @@ function showNotice(message, error = false, target = feedback) {
   if (follow) list.scrollTop = list.scrollHeight;
   if (target === feedback) {
     clearTimeout(feedbackTimer);
-    if (message && !error) feedbackTimer = setTimeout(() => showNotice(""), 3000);
+    if (message && timeout) feedbackTimer = setTimeout(() => showNotice(""), timeout);
   }
 }
 
@@ -77,12 +78,12 @@ function isAtBottom() {
   return list.scrollHeight - list.scrollTop - list.clientHeight <= 2;
 }
 
-function statusLabel(status, exitCode, file = false) {
+function statusLabel(status, file = false) {
   if (status === "pending") return ["…", "处理中"];
   if (status === "running") return ["↻", "运行中"];
   if (status === "succeeded") return ["✓", file ? "工具调用成功" : "进程正常退出"];
   if (status === "rejected") return ["×", "工具调用被拒绝"];
-  if (status === "failed") return ["×", Number.isInteger(exitCode) ? `失败，退出码 ${exitCode}` : "失败"];
+  if (status === "failed") return ["×", "失败"];
   return ["?", file ? "宿主未提供确定的工具结果" : "宿主未提供确定的退出状态"];
 }
 
@@ -107,9 +108,9 @@ function renderRecord(record) {
   const line = document.createElement("span");
   line.className = "record-command-line";
   const badge = textElement("span", `source-badge${record.source === "child" ? " child" : ""}`, record.source === "child" ? "子" : "主");
-  const type = textElement("span", "type-badge", isFile ? record.fileView.label : "终端");
-  const command = textElement("span", "command-text", isFile ? record.fileView.title : record.command || "（命令原文不可用）");
-  const [icon, label] = statusLabel(record.status, record.exitCode, isFile);
+  const type = textElement("span", "type-badge", isFile ? record.fileView.label : record.explanation?.label || "终端");
+  const command = textElement("span", "command-text", isFile ? record.fileView.title : record.explanation?.title || record.explanation?.summary || "暂时无法判断操作");
+  const [icon, label] = statusLabel(record.status, isFile);
   const status = textElement("span", `status-badge ${record.status}`, icon);
   status.setAttribute("role", "img");
   status.setAttribute("aria-label", label);
@@ -117,11 +118,10 @@ function renderRecord(record) {
   const summaryText = isFile ? record.fileView.summary : record.explanation?.summary ?? "解释暂不可用。";
   const summary = textElement("span", "record-summary", !isFile && expanded.has(record.id)
     ? record.explanation?.summaryLines?.join("\n") || summaryText : summaryText);
-  const characters = Array.from(command.textContent.replace(/\s+/gu, " ").trim());
-  const preview = characters.length > 100 ? `${characters.slice(0, 99).join("")}…` : characters.join("");
-  article.title = isFile ? record.fileView.items.map((item) => item.description).join("\n") : `${preview}\n${summaryText}`;
-  if (isFile) summary.hidden = !summaryText;
-  button.append(line, summary);
+  article.title = isFile ? record.fileView.items.map((item) => item.description).join("\n")
+    : [record.explanation?.summaryLines?.join("\n") || summaryText, ...(record.explanation?.effects ?? [])].join("\n");
+  button.append(line);
+  if (isFile && summaryText || !isFile && expanded.has(record.id)) button.append(summary);
   button.addEventListener("click", () => {
     if (expanded.has(record.id)) expanded.delete(record.id);
     else expanded.add(record.id);
@@ -174,7 +174,7 @@ function renderRecord(record) {
     originalDetails.append(textElement("summary", "", `命令原文${record.commandTruncated ? "（不完整）" : ""}`));
     if (record.commandTruncated) originalDetails.append(textElement("p", "detail-list", "命令原文超过本地保存上限，已截断。可展开的内容不包含被丢弃部分。"));
     originalDetails.append(textElement("pre", "command-full", record.command ?? ""));
-    detail.append(originalDetails);
+
 
     const detailList = document.createElement("ul");
     detailList.className = "detail-list";
@@ -183,7 +183,8 @@ function renderRecord(record) {
     if (lines.length) detail.append(textElement("p", "detail-heading", "可能导致："), detailList);
 
     if (record.errorMessage) detail.append(textElement("p", "detail-list", record.errorMessage));
-    if (record.output || record.outputTruncated || record.hostOutputTruncated) {
+    detail.append(originalDetails);
+    {
       const outputDetails = document.createElement("details");
       outputDetails.className = "output-details";
       outputDetails.dataset.section = "result";
@@ -193,9 +194,9 @@ function renderRecord(record) {
         if (outputDetails.open) outputExpanded.add(record.id);
         else outputExpanded.delete(record.id);
       });
-      const outputLabel = `输出${record.outputTruncated || record.hostOutputTruncated ? "（不完整）" : ""}`;
+      const outputLabel = `执行输出${record.outputTruncated || record.hostOutputTruncated ? "（不完整）" : ""}`;
       outputDetails.append(textElement("summary", "", outputLabel));
-      const outputText = record.output || "宿主已标记输出不完整，但未提供可显示文本。";
+      const outputText = record.output?.trim() ? record.output : record.outputTruncated || record.hostOutputTruncated ? "宿主已标记输出不完整，但未提供可显示文本。" : "无输出";
       outputDetails.append(textElement("pre", "output-full", outputText));
       detail.append(outputDetails);
     }
@@ -258,16 +259,22 @@ function applySnapshot(snapshot, full) {
   byId("rule-upgrade").hidden = !snapshot.defaultRulesUpdateAvailable;
   showNotice(notices.join(" · "), Boolean(snapshot.ruleError || snapshot.persistenceWarning), notice);
   if (changed) renderList();
+  return changed;
 }
 
-async function loadSnapshot(full = false) {
+async function loadSnapshot(full = false, isCurrent = () => true) {
   if (stopped) return;
   const session = activeSession;
   const requestedRevision = revision;
   const after = full ? "" : `?after=${requestedRevision}`;
   const snapshot = await api(`/snapshot${after}`);
-  if (session === activeSession) applySnapshot(snapshot, full || requestedRevision === 0);
+  if (session === activeSession && isCurrent()) return applySnapshot(snapshot, full || requestedRevision === 0);
 }
+
+const poller = createPanelPoller(async (background, isCurrent) => {
+  try { return await loadSnapshot(!background, isCurrent); }
+  catch (error) { if (isCurrent()) showNotice(error.message, true); }
+}, 1800);
 
 async function chooseSession(session) {
   const sessionId = session?.sessionId ?? null;
@@ -287,7 +294,7 @@ async function chooseSession(session) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ sessionId, sessionPath: session?.sessionPath ?? null }),
     });
-    await loadSnapshot(true);
+    await poller.refresh();
   } catch (error) {
     showNotice(error.message || "无法绑定当前聊天。", true);
   }
@@ -306,14 +313,20 @@ async function startSessionTracking() {
   }
 }
 
-async function openRules() {
+let openingRules = false;
+async function openRules(kind) {
+  if (openingRules) return false;
+  openingRules = true;
+  let path;
   try {
-    const { path } = await api("/rules-file");
+    ({ path } = await api("/rules/open-" + kind, { method: "POST" }));
     const result = await hana.resources.open({ resource: { kind: "local-file", path }, mode: "preview" });
     if (!result.opened) throw new Error("宿主未打开规则文件。");
-    showNotice("已请求打开规则文件。");
+    showNotice("");
     return true;
-  } catch (error) { showNotice(error.message || "打开规则文件失败。", true); }
+  } catch (error) {
+    showNotice((error.message || "打开规则文件失败。") + (path ? " " + path : ""), true, feedback, 10_000);
+  } finally { openingRules = false; }
 }
 
 async function reloadRules() {
@@ -322,11 +335,11 @@ async function reloadRules() {
   try {
     const result = await api("/rules/reload", { method: "POST" });
     showNotice(`规则已重新加载（${result.count} 条）。`);
-    await loadSnapshot(true);
+    await poller.refresh();
     return true;
   } catch (error) {
     showNotice(error.message || "规则文件无效；上一份有效规则仍在使用。", true);
-    await loadSnapshot(true).catch(() => {});
+    await poller.refresh().catch(() => {});
   } finally { byId("reload-rules").disabled = false; }
 }
 
@@ -366,7 +379,7 @@ async function clearRecords(sessionId = null) {
       records.clear();
       renderList(false);
     }
-    await loadSnapshot(true);
+    await poller.refresh();
     if (sessionId === null || session === activeSession) {
       showNotice(sessionId === null ? "全部记录已清空。" : "当前聊天的记录已清空。");
     }
@@ -379,23 +392,31 @@ async function replaceDefaults() {
   button.disabled = true;
   try {
     const { backup, migrated, preservedCustom, conflicts } = await api("/rules/replace-defaults", { method: "POST" });
-    await loadSnapshot(true);
-    showNotice(`默认规则已更新，保留自定义规则 ${preservedCustom} 条，其中从默认区迁入 ${migrated} 条。${conflicts?.length ? `同 ID 冲突保留自定义区优先：${conflicts.join("、")}。` : ""}备份文件：${backup}`);
+    await poller.refresh();
+    showNotice(`默认规则已更新，保留自定义规则 ${preservedCustom} 条，其中从默认区迁入 ${migrated} 条。${conflicts?.length ? `同 ID 冲突保留自定义区优先：${conflicts.join("、")}。` : ""}${backup ? "备份文件：" + backup : "原默认文件已删除，无需备份。"}`, false, feedback, 0);
   } catch (error) {
     showNotice(error.message || "替换默认规则失败。", true);
-    await loadSnapshot(true).catch(() => {});
+    await poller.refresh().catch(() => {});
   } finally { button.disabled = false; }
 }
 
 byId("replace-defaults").addEventListener("click", () => confirmAction(
-  "更新随包默认规则？默认区已有内置规则的改写和删除会重置。自行新增的规则、自定义区及笔记会保留，同 ID 的自定义规则仍优先。",
+  "更新随包默认规则？将先备份现有默认文件。默认规则的改写、删除和清空会重置。自行新增的规则、自定义区及笔记会保留，同 ID 的自定义规则仍优先。",
   "保留自增规则并更新词典",
   replaceDefaults,
 ));
 
+const program = mountProgramUpdates(byId("program-update"), input => api("/updates", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
+}), async path => {
+  const result = await hana.resources.open({ resource: { kind: "local-file", path }, mode: "preview" });
+  if (!result.opened) throw new Error("无法打开 ZIP。");
+});
 const actions = new Map([
-  ["open-rules", openRules],
+  ["open-builtin", () => openRules("builtin")],
+  ["open-custom", () => openRules("custom")],
   ["reload-rules", reloadRules],
+  ["check-update", () => { void program.run("check"); return true; }],
   ["clear-records", () => {
     const sessionId = activeSession?.sessionId;
     if (!sessionId) {
@@ -471,7 +492,7 @@ list.addEventListener("scroll", updateScrollButton, { passive: true });
 const stopTheme = followTheme();
 window.addEventListener("beforeunload", () => {
   stopped = true;
-  if (pollTimer) clearInterval(pollTimer);
+  poller.stop();
   clearTimeout(feedbackTimer);
   activeListener?.();
   chromeListener?.();
@@ -480,6 +501,4 @@ window.addEventListener("beforeunload", () => {
 
 hana.ready();
 void registerChrome();
-void startSessionTracking().then(() => {
-  pollTimer = setInterval(() => { void loadSnapshot(false).catch((error) => showNotice(error.message, true)); }, 1800);
-});
+void startSessionTracking().then(() => { if (!activeSession) return poller.refresh(); });

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { explainCommand, mergeRules, parseRuleMarkdown, parseCompleteRuleMarkdown, EXPLANATION_VERSION } from "../app/src/core/explain.mjs";
+import { explainCommand, mergeRules, parseRuleMarkdown, EXPLANATION_VERSION } from "../app/src/core/explain.mjs";
 import { createRuleFiles } from "../app/src/core/rule-files.mjs";
 
 const rules = parseRuleMarkdown(await readFile(new URL("../app/rules/builtin.md", import.meta.url), "utf8"), "built-in");
@@ -41,7 +41,7 @@ const cases = [
 for (const [command, summary, effect] of cases) {
   for (const shell of ["pwsh", "bash"]) test(`0.9.0 rule semantics (${shell}): ${command}`, () => {
     const result = explainCommand(command, shell, rules);
-    assert.match(result.summary, summary);
+    assert.match(result.summaryLines.join("；"), summary);
     if (effect) assert.ok(result.effects.some((text) => effect.test(text)), JSON.stringify(result));
     else assert.deepEqual(result.effects, []);
     assert.equal(result.ruleVersion, EXPLANATION_VERSION);
@@ -63,23 +63,28 @@ test("0.9.0 adds twelve effective rules and keeps user overrides for bare and wr
   assert.match(explainCommand("npx tsc --noEmit", "bash", mergeRules(rules, [custom])).summary, /自定义编译/);
 });
 
-test("0.9.0 dictionary upgrade appends twelve rules once and preserves edited defaults, custom rules and notes", async (t) => {
+test("0.9.0 dictionary upgrade offers twelve rules after confirmation and preserves edited defaults, custom rules and notes", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "commandlens-rules-090-"));
   assert.equal(path.dirname(dir), path.resolve(tmpdir()));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const old = createRuleFiles(dir, rules.slice(0, 211));
-  await old.load();
-  const { document } = parseCompleteRuleMarkdown(await readFile(old.path, "utf8"));
+  const document = { version: 2, builtinRules: rules.slice(0, 211).map(({ source, ...rule }) => rule),
+    customRules: [], processedBuiltinIds: rules.slice(0, 211).map(rule => rule.id), acceptedDefaults: "0".repeat(64) };
   document.customRules.push({ id: "tsc", shell: "any", command: "tsc", summary: "用户编译说明" });
   document.builtinRules[0].summary = "保留原默认区编辑";
-  await writeFile(old.path, "```json\n" + JSON.stringify(document, null, 2) + "\n```\n保留笔记\n");
+  await writeFile(path.join(dir, "rules.md"), "```json\n" + JSON.stringify(document, null, 2) + "\n```\n保留笔记\n");
   const current = createRuleFiles(dir, rules);
   const updated = await current.load();
-  assert.equal(updated.rules.length, 223);
+  assert.equal(updated.rules.length, 212);
+  assert.equal(updated.updateAvailable, true);
   assert.equal(explainCommand("tsc", "pwsh", updated.rules).summary, "用户编译说明");
   assert.equal(updated.rules.find((rule) => rule.id === rules[0].id).summary, "保留原默认区编辑");
-  const saved = await readFile(current.path, "utf8");
+  const saved = await readFile(current.paths.custom, "utf8");
   await current.load();
-  assert.equal(await readFile(current.path, "utf8"), saved);
+  assert.equal(await readFile(current.paths.custom, "utf8"), saved);
   assert.match(saved, /保留笔记/);
+  const accepted = await current.load(true);
+  assert.equal(accepted.rules.length, 223);
+  assert.equal(accepted.updateAvailable, false);
+  assert.equal(await readFile(current.paths.custom, "utf8"), saved);
+  assert.equal(parseRuleMarkdown(await readFile(current.paths.builtin, "utf8")).length, 223);
 });

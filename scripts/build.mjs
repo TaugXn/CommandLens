@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { cp, lstat, mkdir, readFile, realpath, readdir, rm } from "node:fs/promises";
+import { cp, lstat, mkdir, readFile, realpath, readdir, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { hanaToolEnv } from "./hana-toolchain.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const dist = path.join(root, "dist");
@@ -59,7 +60,7 @@ await rm(scaffoldRoot, { recursive: true, force: true });
 await rm(output, { recursive: true, force: true });
 await mkdir(scaffoldRoot, { recursive: true });
 const env = {
-  ...process.env,
+  ...hanaToolEnv(serverRoot),
   PATH: `${path.dirname(nodeExe)}${path.delimiter}${process.env.PATH ?? ""}`,
 };
 const result = spawnSync(process.env.PYTHON || "python", [
@@ -75,13 +76,28 @@ const result = spawnSync(process.env.PYTHON || "python", [
 if (result.error) throw result.error;
 if (result.status !== 0) throw new Error(`Hana App Creator 失败（退出码 ${result.status}）。`);
 
-await cp(scaffoldApp, output, { recursive: true, force: true });
+// server-client.js imports only these four sibling modules; the UI uses its
+// standalone ui/assets/sdk.js bundle and does not use sdk/components or app-ui.
+const runtimeSdk = new Set([
+  "sdk/app-contract/server-client.js", "sdk/app-contract/bus-requests.js",
+  "sdk/app-contract/model-stream.js", "sdk/app-contract/sdk-error.js", "sdk/app-contract/rpc-error.js",
+  "sdk/THIRD_PARTY_NOTICES.txt",
+]);
+await cp(scaffoldApp, output, { recursive: true, force: true, filter(source) {
+  const relative = path.relative(scaffoldApp, source).split(path.sep).join("/");
+  if (/\.(?:map|d\.ts)$/.test(relative)) return false;
+  return !relative.startsWith("sdk/") || relative === "sdk/app-contract" || runtimeSdk.has(relative);
+} });
 await cp(path.join(root, "app"), output, { recursive: true, force: true });
 await cp(path.join(root, "README.md"), path.join(output, "README.md"), { force: true });
 await cp(path.join(root, "LICENSE"), path.join(output, "LICENSE"));
 await cp(path.join(root, "licenses", "HANA-SDK-APACHE-2.0.txt"), path.join(output, "sdk", "LICENSE-APACHE-2.0.txt"));
 await rm(scaffoldRoot, { recursive: true, force: true });
 const entries = await readdir(output);
+const { version } = JSON.parse(await readFile(path.join(output, "manifest.json"), "utf8"));
+const files = (await readdir(output, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile())
+  .map(entry => path.relative(output, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"));
+await writeFile(path.join(output, "release.json"), JSON.stringify({ version, files: [...files.sort(), "release.json"] }));
 if (!entries.includes("sdk") || !entries.includes("index.js") || !entries.includes("manifest.json")) {
   throw new Error("构建产物缺少 Creator SDK 或 App 入口文件。");
 }

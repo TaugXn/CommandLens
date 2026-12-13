@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { explainCommand, parseRuleMarkdown } from "../app/src/core/explain.mjs";
+import { explainFlatCommand, parseRuleMarkdown } from "../app/src/core/explain.mjs";
 
 const rules = parseRuleMarkdown(await readFile(new URL("../app/rules/builtin.md", import.meta.url), "utf8"), "built-in");
 const cases = [
@@ -35,35 +35,35 @@ const cases = [
   ["Get-Content -Raw script.py | python -", /script.py.*标准输入.*Python|script.py.*Python.*标准输入/],
   ["'console.log(1)' | node --input-type=module -", /标准输入.*ES module/],
   ["'const a =' | node --check -", /标准输入.*检查.*语法/],
-  ["'Get-Date' | pwsh -NoProfile -Command -", /标准输入.*PowerShell.*不加载配置/],
+  ["'Get-Date' | pwsh -NoProfile -Command -", /标准输入.*不加载 PowerShell 配置/],
   ["@'\n{\"a\":1}\n'@ | ConvertFrom-Json", /多行文本.*JSON.*对象/],
-  ["python -c 'print(1)'", /执行 Python 代码/],
-  ["node -p '1+1'", /求值并打印/],
+  ["python -c 'print(1)'", /执行内嵌 Python 代码/],
+  ["node -p '1+1'", /计算并输出.*JavaScript/],
 ];
 for (const [command, expected] of cases) test(`1.0.0 explains ${command}`, () => {
-  assert.match(explainCommand(command, "pwsh", rules).summary, expected);
+  assert.match(explainFlatCommand(command, "pwsh", rules).summaryLines.join("；"), expected);
 });
 test("1.0.0 script inputs respect modes, shell versions, and custom rules", () => {
-  assert.match(explainCommand("python - <<'PY'\nprint('a|b; c')\nPY", "bash", rules).summary, /Python.*脚本.*here-document/);
-  assert.match(explainCommand("python - <<< 'print(1)'", "bash", rules).summary, /标准输入.*脚本/);
-  assert.doesNotMatch(explainCommand("python script.py", "pwsh", rules).summary, /标准输入/);
-  assert.match(explainCommand("$a ??= 1", "powershell-5.1", rules).summary, /不支持/);
+  assert.match(explainFlatCommand("python - <<'PY'\nprint('a|b; c')\nPY", "bash", rules).summary, /Python.*脚本.*here-document/);
+  assert.match(explainFlatCommand("python - <<< 'print(1)'", "bash", rules).summaryLines.join("；"), /临时 Python 脚本.*字符串/);
+  assert.doesNotMatch(explainFlatCommand("python script.py", "pwsh", rules).summary, /标准输入/);
+  assert.match(explainFlatCommand("$a ??= 1", "powershell-5.1", rules).summary, /不支持/);
   const custom = rules.map((r) => r.command === "python" ? { ...r, source: "user", summary: "用户 Python" } : r);
-  assert.match(explainCommand("'x' | python -", "pwsh", custom).summary, /用户 Python/);
-  assert.ok(explainCommand("$saved=Remove-Item file.txt", "pwsh", rules).effects.length);
+  assert.match(explainFlatCommand("'x' | python -", "pwsh", custom).summary, /用户 Python/);
+  assert.ok(explainFlatCommand("$saved=Remove-Item file.txt", "pwsh", rules).effects.length);
 });
 
 test("multiline boundaries preserve script bodies and reject incomplete input", () => {
   for (const newline of ["\n", "\r\n"]) {
     const command = ["@'", "git status; rm x | python -", "'@near", "'@ | node --check -"].join(newline);
-    const result = explainCommand(command, "pwsh", rules);
+    const result = explainFlatCommand(command, "pwsh", rules);
     assert.match(result.summary, /多行文本.*检查语法/);
     assert.deepEqual(result.effects, []);
     assert.doesNotMatch(result.summary, /Git|删除/);
   }
-  assert.match(explainCommand("@'\nmissing end", "pwsh", rules).summary, /无法可靠识别/);
-  assert.match(explainCommand("python - <<'PY'\nmissing end", "bash", rules).summary, /无法可靠识别/);
-  const bash = explainCommand("node <<'JS' > result.txt\nconsole.log('rm file; git status');\nJS", "bash", rules);
+  assert.match(explainFlatCommand("@'\nmissing end", "pwsh", rules).summary, /无法可靠识别/);
+  assert.match(explainFlatCommand("python - <<'PY'\nmissing end", "bash", rules).summary, /无法可靠识别/);
+  const bash = explainFlatCommand("node <<'JS' > result.txt\nconsole.log('rm file; git status');\nJS", "bash", rules);
   assert.match(bash.summary, /JavaScript.*脚本.*here-document.*result.txt/);
   assert.ok(bash.effects.some((effect) => effect.includes("result.txt")));
   assert.doesNotMatch(bash.summary, /删除|Git/);
@@ -71,11 +71,11 @@ test("multiline boundaries preserve script bodies and reject incomplete input", 
 
 test("compound operations preserve RHS effects and known types", () => {
   for (const [operator, verb] of [["-=", "减去"], ["*=", "乘以"], ["/=", "除以"], ["%=", "取余数"]]) {
-    assert.match(explainCommand(`$n=12; $n${operator}2`, "pwsh", rules).summary, new RegExp(`${verb}.*写回 \\$n`));
+    assert.match(explainFlatCommand(`$n=12; $n${operator}2`, "pwsh", rules).summary, new RegExp(`${verb}.*写回 \\$n`));
   }
-  assert.match(explainCommand("$s='a'; $s+='b'", "pwsh", rules).summary, /追加.*b/);
-  assert.ok(explainCommand("$x+=Remove-Item file.txt", "pwsh", rules).effects.length);
-  assert.doesNotMatch(explainCommand("$x | Where-Object Length -gt 4", "pwsh", rules).summary, /字节/);
-  assert.doesNotMatch(explainCommand("'a' | python file.py", "pwsh", rules).summary, /标准输入/);
-  assert.match(explainCommand("'data' | powershell -File -", "pwsh", rules).summary, /标准输入.*PowerShell.*-File/);
+  assert.match(explainFlatCommand("$s='a'; $s+='b'", "pwsh", rules).summary, /追加.*b/);
+  assert.ok(explainFlatCommand("$x+=Remove-Item file.txt", "pwsh", rules).effects.length);
+  assert.doesNotMatch(explainFlatCommand("$x | Where-Object Length -gt 4", "pwsh", rules).summary, /字节/);
+  assert.doesNotMatch(explainFlatCommand("'a' | python file.py", "pwsh", rules).summary, /标准输入/);
+  assert.match(explainFlatCommand("'data' | powershell -File -", "pwsh", rules).summaryLines.join("；"), /标准输入.*PowerShell.*-File/);
 });

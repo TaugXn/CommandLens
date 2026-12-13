@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { explainCommand, mergeRules, parseRuleMarkdown } from "../app/src/core/explain.mjs";
+import { explainFlatCommand, mergeRules, parseRuleMarkdown } from "../app/src/core/explain.mjs";
 
 const rules = parseRuleMarkdown(await readFile(new URL("../app/rules/builtin.md", import.meta.url), "utf8"), "built-in");
 export const examples = [
@@ -35,16 +35,16 @@ export const examples = [
   ["cut -d, -f1,3 data.csv", "bash", /data.csv.*分隔符「,」.*1,3/, null],
   ["wc -l data.txt", "bash", /data.txt.*行数/, null],
   ["xargs -n 1 echo", "bash", /输入.*echo.*1/, /执行/],
-  ["git log -n 5 --oneline", "bash", /最近 5 条.*一行/, null],
-  ["git diff --stat -- src", "bash", /差异.*src.*统计/, null],
+  ["git log -n 5 --oneline", "bash", /简要查看最近 5 次提交/, null],
+  ["git diff --stat -- src", "bash", /src.*尚未暂存的修改.*统计/, null],
   ["git restore --staged -- a.txt", "bash", /暂存区.*a.txt/, /暂存区/],
   ["git reset --soft HEAD~1", "bash", /HEAD~1.*保留暂存区和工作区/, /提交位置/],
   ["git reset --hard HEAD", "bash", /HEAD.*工作区/, /丢弃/],
   ["git clean -nd", "bash", /仅预演.*目录/, null],
   ["git clean -fdx -- build", "bash", /build.*忽略/, /删除/],
-  ["npm --prefix app run build", "bash", /脚本「build」.*app/, /脚本/],
-  ["pnpm run test", "bash", /脚本「test」/, /脚本/],
-  ["npm install lodash --save-dev", "bash", /安装.*lodash.*开发依赖/, /依赖/],
+  ["npm --prefix app run build", "bash", /build 构建命令.*app/, /脚本/],
+  ["pnpm run test", "bash", /test 测试命令/, /脚本/],
+  ["npm install lodash --save-dev", "bash", /安装开发依赖 lodash/, /依赖/],
   ["uv sync --project app --dry-run", "bash", /预演.*app/, /索引/],
   ["Compress-Archive a.txt a.zip", "pwsh", /a.txt.*ZIP.*a.zip/, /a.zip/],
   ["Compress-Archive -DestinationPath a.zip -Path a.txt -Force", "pwsh", /a.txt.*a.zip.*覆盖/, /覆盖/],
@@ -66,7 +66,7 @@ export const examples = [
   ["Get-NetTCPConnection -OwningProcess 42 -RemotePort 80", "pwsh", /远程端口「80」.*进程 ID「42」/, null],
   ["Test-NetConnection -Port 80 -ComputerName example.com", "powershell.exe", /example.com.*80/, /网络/],
   ["jq -rc '.name' data.json", "bash", /name.*文本.*一行/, null],
-  ["stat -c '%s' a.txt", "bash", /属性.*格式「%s」/, null],
+  ["stat -c '%s' a.txt", "bash", /属性.*格式“%s”/, null],
   ["file --mime a.txt", "bash", /MIME/, null],
   ["ps -p 42 -o pid,comm", "bash", /42.*pid,comm/, null],
   ["ps aux", "bash", /所有.*用户.*资源/, null],
@@ -88,7 +88,7 @@ export const examples = [
 
 for (const [command, shell, summary, effect] of examples) {
   test(`0.7.0 ${shell}: ${command}`, () => {
-    const actual = explainCommand(command, shell, rules);
+    const actual = explainFlatCommand(command, shell, rules);
     assert.match(actual.summary, summary);
     if (effect) assert.match(actual.effects.join("；"), effect);
     else assert.deepEqual(actual.effects, []);
@@ -98,22 +98,22 @@ for (const [command, shell, summary, effect] of examples) {
 
 test("0.7.0 memory-only table has no effects", () => {
   const command = '$cols = 1..20; $obj = [ordered]@{}; foreach ($c in $cols) { $obj["列$c"] = "值$c" }; [pscustomobject]$obj | Format-Table -AutoSize';
-  const result = explainCommand(command, "pwsh", rules);
-  assert.match(result.summary, /整数序列.*集合.*遍历.*表格/);
+  const result = explainFlatCommand(command, "pwsh", rules);
+  assert.match(result.summary, /整数序列.*集合.*遍历集合.*表格/);
   assert.deepEqual(result.effects, []);
 });
 
 test("0.7.0 effects keep their target and conditional context", () => {
-  const result = explainCommand("Copy-Item a b && Copy-Item c d", "pwsh", rules);
+  const result = explainFlatCommand("Copy-Item a b && Copy-Item c d", "pwsh", rules);
   assert.equal(result.effects.length, 2);
   assert.match(result.effects[0], /b/);
   assert.match(result.effects[1], /若成功.*d/);
-  assert.match(explainCommand("echo hi >> log.txt", "bash", rules).effects.join(""), /追加.*log.txt/);
+  assert.match(explainFlatCommand("echo hi >> log.txt", "bash", rules).effects.join(""), /追加.*log.txt/);
 });
 
 test("0.7.0 custom rules keep their own summary and effects", () => {
   const custom = { ...rules.find(({ id }) => id === "curl"), summary: "用户请求", effects: ["用户影响"], source: "rules.md" };
-  const result = explainCommand("curl -L https://example.com -o a", "bash", mergeRules(rules, [custom]));
+  const result = explainFlatCommand("curl -L https://example.com -o a", "bash", mergeRules(rules, [custom]));
   assert.match(result.summary, /^用户请求/);
   assert.deepEqual(result.effects, ["用户影响"]);
 });
@@ -132,28 +132,28 @@ const equivalents = [
 ];
 for (const [shell, commands] of equivalents) {
   test(`0.7.0 equivalent forms: ${commands[0]}`, () => {
-    const results = commands.map((command) => explainCommand(command, shell, rules));
+    const results = commands.map((command) => explainFlatCommand(command, shell, rules));
     for (const result of results.slice(1)) assert.deepEqual(result, results[0]);
   });
 }
 
 test("0.7.0 effects retain conditions throughout a pipeline and distinguish targets", () => {
   for (const shell of ["pwsh", "bash"]) {
-    const result = explainCommand("git status && npm install a | npm install b", shell, rules);
+    const result = explainFlatCommand("git status && npm install a | npm install b", shell, rules);
     assert.ok(result.effects.length >= 4);
     assert.ok(result.effects.every((effect) => effect.startsWith("若成功，")));
-    assert.match(result.effects.join("；"), /安装「a」.*安装「b」/);
+    assert.match(result.effects.join("；"), /安装 a.*安装 b/);
   }
-  assert.doesNotMatch(explainCommand("curl -o - https://example.com", "bash", rules).effects.join(""), /写入/);
-  assert.doesNotMatch(explainCommand("uv add requests --no-sync", "bash", rules).effects.join(""), /项目环境/);
+  assert.doesNotMatch(explainFlatCommand("curl -o - https://example.com", "bash", rules).effects.join(""), /写入/);
+  assert.doesNotMatch(explainFlatCommand("uv add requests --no-sync", "bash", rules).effects.join(""), /项目环境/);
 });
 
 test("0.7.0 unsupported expressions keep base explanations and known effects", () => {
-  const sed = explainCommand("sed -i -e 's/x/y/; /z/d' a.txt", "bash", rules);
-  assert.match(sed.summary, /按编辑指令处理文本/);
+  const sed = explainFlatCommand("sed -i -e 's/x/y/; /z/d' a.txt", "bash", rules);
+  assert.match(sed.summary, /按编辑指令处理输入文本/);
   assert.match(sed.effects.join(""), /修改.*a.txt/);
-  const copy = explainCommand("Copy-Item $src out.txt", "pwsh", rules);
-  assert.doesNotMatch(copy.summary, /将「\$src」/);
+  const copy = explainFlatCommand("Copy-Item $src out.txt", "pwsh", rules);
+  assert.match(copy.summary, /将「\$src」复制到「out.txt」/);
   assert.match(copy.effects.join(""), /覆盖/);
-  assert.match(explainCommand("jq '.items | map(.name)' a.json", "bash", rules).summary, /读取并提取 JSON/);
+  assert.match(explainFlatCommand("jq '.items | map(.name)' a.json", "bash", rules).summary, /读取并提取 JSON/);
 });

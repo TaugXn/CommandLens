@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -21,9 +21,18 @@ test("DSH creates an empty custom file outside the plugin and keeps profiles sep
   const initial = await load();
   assert.equal(initial.ok, true);
   assert.equal(initial.customCount, 0);
-  assert.equal(initial.path, path.join(dir, "command-lens", "rules.md"));
+  assert.equal(initial.path, path.join(dir, "command-lens", "custom.md"));
   assert.ok(initial.rules.length > 200);
   const original = await readFile(initial.path, "utf8");
+  const example = JSON.parse(original.match(/~~~text\n([\s\S]*?)\n~~~/)[1]);
+  assert.ok(!initial.rules.some(rule => rule.id === example.id));
+  const enabled = original.replace('"rules": []', `"rules": [${JSON.stringify(example)}]`);
+  await writeFile(initial.path, enabled);
+  const withExample = await load();
+  assert.equal(withExample.ok, true, withExample.error);
+  assert.equal(withExample.customCount, 1);
+  assert.equal(explainCommand("mytool inspect", "bash", withExample.rules).summary, example.summary);
+  await writeFile(initial.path, original);
   await load();
   assert.equal(await readFile(initial.path, "utf8"), original);
   const second = await createDshRuleLoader(path.join(dir, "another-profile"))();
@@ -44,7 +53,11 @@ test("DSH reload adds and overrides rules, survives a new loader and restores de
   assert.equal(explainCommand("git status", "bash", loaded.rules).summary, override.summary);
   const restarted = await createDshRuleLoader(dir)();
   assert.equal(restarted.customCount, 2);
-  assert.equal(await readFile(initial.path, "utf8"), text);
+  const supplemented = await readFile(initial.path, "utf8");
+  assert.ok(supplemented.startsWith(text), "keep existing rules and notes byte for byte");
+  assert.equal(supplemented, text);
+  await load();
+  assert.equal(await readFile(initial.path, "utf8"), supplemented);
   await writeFile(initial.path, markdown([]));
   const restored = await load();
   assert.equal(restored.customCount, 0);
@@ -67,7 +80,7 @@ test("DSH invalid reloads preserve valid rules and report the file, then recover
   }
   const restarted = await createDshRuleLoader(dir)();
   assert.equal(restarted.ok, false);
-  assert.deepEqual(restarted.rules, initial.rules);
+  assert.deepEqual(restarted.rules, valid.rules);
   await writeFile(initial.path, markdown([]));
   assert.equal((await load()).ok, true);
 });
@@ -97,10 +110,28 @@ test("DSH opens only the current profile rules with the native text-file API", a
   });
   const service = new Service({ profileContext: { dir }, invocation: { signal } });
   const loaded = await service.rules();
-  assert.deepEqual(methods, ["rules", "openRules"]);
-  await service.openRules();
+  assert.deepEqual(methods, ["rules", "openBuiltin", "openCustom", "replaceDefaults", "programUpdate"]);
+  await service.openCustom();
   assert.equal(calls[0][0], loaded.path);
   assert.equal(calls[0][1], signal);
+  await service.openBuiltin();
+  assert.equal(calls[1][0], loaded.paths.builtin);
+  await assert.rejects(service.openFile("../file"), /类型/);
   fail = true;
-  await assert.rejects(service.openRules(), /cannot open editor/);
+  await assert.rejects(service.openCustom(), /cannot open editor/);
+});
+
+test("DSH migrates only its own profile rules and keeps the original intact", async t => {
+  const { dir, load } = await fixture(t);
+  const old = path.join(dir, "command-lens", "rules.md");
+  await mkdir(path.dirname(old));
+  const text = "我的标记\n" + markdown([override]);
+  await writeFile(old, text);
+  const result = await load();
+  assert.equal(result.customCount, 1);
+  assert.equal(await readFile(old, "utf8"), text);
+  assert.match(await readFile(result.paths.custom, "utf8"), /我的标记/);
+  await writeFile(result.paths.builtin, markdown([]));
+  assert.equal((await createDshRuleLoader(dir)()).rules.length, 1);
+  assert.equal((await createDshRuleLoader(path.join(dir, "web"))()).rules.length, 223);
 });

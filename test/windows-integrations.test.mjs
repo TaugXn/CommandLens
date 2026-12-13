@@ -32,7 +32,7 @@ test("Claude tool success keeps the exit code unknown and never crosses sessions
   assert.equal(first.output, "hello\nwarning");
   assert.equal(second.status, "failed");
   assert.equal(second.exitCode, 42);
-  assert.equal(first.explanation.summary, "echo 词典未定义");
+  assert.equal(first.explanation.summaryLines[0], "echo 词典未定义");
 });
 
 test("Codex ignores exit codes printed by the command itself", () => {
@@ -187,13 +187,11 @@ test("terminal display truncates by column and removes control characters", () =
 test("terminal bodies show explanation and title-only command/output sections", () => {
   const summary = "为 PowerShell 变量赋值，再启动 Node.js 解释器。".repeat(50);
   const command = `Write-Output "${"𠮷".repeat(4_200)}"\r\nDoNotShowThisTail`;
-  const title = commandTooltip(command, summary);
-  const [excerpt, translation] = title.split("\n");
-  assert.equal(translation, summary);
-  assert.equal(Array.from(excerpt).length, 100);
-  assert.ok(excerpt.endsWith("…"));
-  assert.doesNotMatch(excerpt, /DoNotShowThisTail|\uFFFD/);
-  assert.equal(commandTooltip("Get-Location\r\n  Get-ChildItem", ""), "Get-Location Get-ChildItem\n暂无翻译");
+  const title = commandTooltip({ command, summary });
+  assert.equal(title, summary);
+  assert.equal(commandTooltip({ summaryLines: ["步骤一", "步骤二"], effects: ["影响"] }), "步骤一\n步骤二\n影响");
+  assert.doesNotMatch(title, /Write-Output|DoNotShowThisTail/);
+  assert.equal(commandTooltip({}), "暂时无法判断操作");
 
   const [record] = commandRecords("first", [fromHook("codex", {
     ...hook, hook_event_name: "PostToolUse", tool_input: { command }, tool_response: { exit_code: 0 },
@@ -236,7 +234,7 @@ test("Windows expanded explanations show rule details only when present", async 
   assert.equal(notes.props["aria-label"], "命令影响");
   assert.equal(notes.children[0], "可能导致：");
   assert.deepEqual(notes.children[1].children.map(({ children }) => children[0]), ["创建目标副本到「target.txt」，同名项可能被覆盖"]);
-  assert.deepEqual(detail("Get-Location").children, ["说明：\n查看当前工作目录"]);
+  assert.deepEqual(detail("Get-Location").children, ["说明：\n查看当前所在目录"]);
 });
 
 test("PowerShell 0.6.0 B08: Windows panels recompute damaged historical summaries and keep saved partial records", async () => {
@@ -246,20 +244,22 @@ test("PowerShell 0.6.0 B08: Windows panels recompute damaged historical summarie
   const event = fromHook("claude", { ...hook, tool_name: "PowerShell", hook_event_name: "PreToolUse", tool_input: { command } });
   const original = "为 PowerShell 变量赋值；1..8 词典未定义 → 按条件筛选对象 → 将格式化输出写入文件，文件「log.txt」，追加到末尾";
   const regression = "执行尚未解释的 Custom-Setup；执行尚未解释的 1..8 → 按暂未解析的条件筛选 → 将格式化输出写入文件，文件「log.txt」，追加到末尾";
-  const summary = original.replace("1..8 词典未定义", "生成从 1 到 8 的整数序列").replace("为 PowerShell 变量赋值", "Custom-Setup 词典未定义，将该命令的输出保存到 $unresolved");
   const details = ["向文件追加格式化输出到「log.txt」"];
   for (const historical of [{ summary: original, details, ruleVersion: 3 }, { summary: regression, details, ruleVersion: 4 }]) {
     const [record] = commandRecords("first", [{ ...event, explanation: historical }], rules);
-    assert.deepEqual(record.explanation, { summary, summaryLines: ["Custom-Setup 词典未定义，将该命令的输出保存到 $unresolved", summary.slice("Custom-Setup 词典未定义，将该命令的输出保存到 $unresolved；".length)], details, effects: details, ruleVersion: EXPLANATION_VERSION, ruleIds: ["ps-where-object", "ps-out-file"] });
+    assert.equal(record.explanation.summary, "追加 log.txt");
+    assert.equal(record.explanation.ruleVersion, EXPLANATION_VERSION);
+    assert.deepEqual(record.explanation.ruleIds, ["ps-where-object", "ps-out-file"]);
+    assert.match(record.explanation.summaryLines.join(" "), /Custom-Setup.*1 到 8.*筛选.*追加.*log.txt/);
     const [partial] = commandRecords("first", [{ ...event, rawCommand: command.slice(0, 40), commandTruncated: true, explanation: historical }], rules);
     assert.deepEqual(partial.explanation, historical);
     const element = (tag, props, ...children) => ({ tag, props, children });
     const box = renderCommandBox(element, panelRecord(record));
-    assert.equal(box.children[0].children[0].children[1].children[0], summary);
-    assert.equal(box.props.title.split("\n")[1], summary);
+    assert.match(JSON.stringify(box.children[0]), /追加.*log.txt/);
+    assert.equal(box.props.title, record.explanation.summaryLines.join("\n"));
     const [translation, supplements] = box.children[1].children[0].children;
     assert.equal(translation, `说明：\n${record.explanation.summaryLines.join("\n")}`);
-    assert.deepEqual(supplements.children[1].children.map(({ children }) => children[0]), details);
+    assert.equal(supplements, undefined);
   }
 });
 
