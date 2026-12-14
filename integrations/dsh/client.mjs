@@ -20,31 +20,26 @@ function sidebarPlugin(React) {
     const [ruleState, setRuleState] = useState({ rules: [], path: "", loading: true, error: "", notice: "" });
     const [openState, setOpenState] = useState({ busy: false, error: "" });
     const [menu, setMenu] = useState(false);
-    const [confirming, setConfirming] = useState(false);
-    const replace = useRef(false);
     useEffect(() => {
-      let active = true, timer;
+      let active = true;
       setRuleState((previous) => ({ ...previous, loading: true, error: "", notice: "" }));
-      const update = replace.current;
-      replace.current = false;
-      loadRules(update).then((result) => {
+      loadRules().then((result) => {
         if (!active) return;
         setRuleState({ ...result, loading: false, error: result.ok ? "" : `加载失败：${result.error}`,
-          notice: update && result.ok
-            ? "默认词典已更新。" + (result.backup ? "备份：" + result.backup : "原默认文件已删除。")
-              + (result.conflicts.length ? " 自定义优先：" + result.conflicts.join("、") : "")
-            : revision && result.ok ? "规则已重新加载" : "" });
-        if (!update && revision && result.ok) timer = setTimeout(() => {
-          if (active) setRuleState((previous) => ({ ...previous, notice: "" }));
-        }, 3000);
+          notice: revision && result.ok ? "规则已重新加载" : "" });
       }).catch((error) => {
         if (active) setRuleState((previous) => ({ ...previous, loading: false, error: `加载失败：${error.message}` }));
       });
-      return () => { active = false; clearTimeout(timer); };
+      return () => { active = false; };
     }, [loadRules, revision]);
     useEffect(() => {
+      if (!ruleState.notice && !ruleState.error) return;
+      const timer = setTimeout(() => setRuleState(previous => ({ ...previous, notice: "", error: "" })), 3000);
+      return () => clearTimeout(timer);
+    }, [ruleState.notice, ruleState.error, revision]);
+    useEffect(() => {
       if (!openState.error) return;
-      const timer = setTimeout(() => setOpenState({ busy: false, error: "" }), 10_000);
+      const timer = setTimeout(() => setOpenState({ busy: false, error: "" }), 3000);
       return () => clearTimeout(timer);
     }, [openState]);
     async function openFile(kind) {
@@ -69,14 +64,14 @@ function sidebarPlugin(React) {
       if (scroll.current.sessionId !== sessionId) scroll.current = { sessionId, follow: true, top: 0 };
       if (list.current) list.current.scrollTop = scroll.current.follow ? list.current.scrollHeight : scroll.current.top;
     }, [records, sessionId]);
-    const buttonStyle = { flex: 1, minWidth: 0, height: 28, padding: "0 10px", font: "inherit", color: "inherit", background: "#ffffff09", border: "1px solid var(--dsw-alias-border-l3, #8885)", borderRadius: 5, cursor: "pointer" };
+    const buttonStyle = { flex: "1 1 auto", minWidth: 0, height: 28, padding: "0 2px", whiteSpace: "nowrap", font: "inherit", color: "inherit", background: "#ffffff09", border: "1px solid var(--dsw-alias-border-l3, #8885)", borderRadius: 5, cursor: "pointer" };
     const error = openState.error || ruleState.error;
     return el("div", { "data-command-lens-dsh": "", style: { display: "flex", flexDirection: "column", height: "100%", minHeight: 0, fontSize: 14, fontWeight: 400, lineHeight: 1.5 } },
       el("div", { style: { padding: "8px 10px", flexShrink: 0, maxHeight: "40%", overflow: "auto", borderBottom: "1px solid var(--dsw-alias-border-l3, #8885)" } },
-        el("div", { style: { display: "flex", gap: 8 } },
-          el("button", { type: "button", style: buttonStyle, disabled: ruleState.loading || openState.busy || !ruleState.path, "aria-expanded": menu, onClick: () => setMenu(value => !value) }, "规则文件"),
+        el("div", { style: { display: "flex", gap: 4 } },
+          el("button", { type: "button", style: buttonStyle, disabled: ruleState.loading || openState.busy || !ruleState.path, "aria-expanded": menu, onClick: () => setMenu(value => !value) }, "打开规则文件"),
           el("button", { type: "button", style: buttonStyle, disabled: ruleState.loading, onClick: () => {
-            setMenu(false); setConfirming(false);
+            setMenu(false);
             setOpenState((previous) => ({ ...previous, error: "" }));
             setRevision((value) => value + 1);
           } }, "重新加载"),
@@ -89,13 +84,6 @@ function sidebarPlugin(React) {
         menu && el("div", { style: { display: "grid", gap: 4, marginTop: 4 } },
           el("button", { style: buttonStyle, onClick: () => openFile("builtin") }, "打开默认规则文件"),
           el("button", { style: buttonStyle, onClick: () => openFile("custom") }, "打开自定义规则文件")),
-        ruleState.updateAvailable && (confirming
-          ? el("div", {}, "更新将重置默认规则的改写、删除和清空。保留自定义规则，先备份现有默认文件。",
-            el("button", { style: buttonStyle, onClick: () => {
-              setConfirming(false); replace.current = true; setRevision(value => value + 1);
-            } }, "确认更新"),
-            el("button", { style: buttonStyle, onClick: () => setConfirming(false) }, "取消"))
-          : el("button", { style: buttonStyle, disabled: ruleState.loading, onClick: () => setConfirming(true) }, "更新默认词典")),
         error || ruleState.notice ? el("p", { role: "status", style: { margin: "6px 0 0", fontSize: "0.85em", overflowWrap: "anywhere", color: error ? "#f28b82" : "inherit" } }, error || ruleState.notice) : null),
       !records.length ? el("p", { style: { margin: 12 } }, "当前会话暂无记录") : el("ol", {
       ref: list,
@@ -120,7 +108,7 @@ function sidebarPlugin(React) {
         return result.value;
       };
       const requestUpdate = input => rulesRequest("programUpdate", { input });
-      const loadRules = update => rulesRequest(update ? "replaceDefaults" : "rules");
+      const loadRules = () => rulesRequest("rules");
       const openRules = kind => rulesRequest(kind === "builtin" ? "openBuiltin" : "openCustom");
       ctx.sidebarRightTabs.register(definition);
       ctx.slots.inject("sidebar.right.pane.tab", () => ctx.slots.register({

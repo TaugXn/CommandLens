@@ -11,8 +11,8 @@ const name = `command-lens-windows-${version}`;
 const stage = path.join(root, "dist", name);
 const artifacts = path.join(root, "artifacts");
 const files = [
-  "LICENSE", "README.md", "CHANGELOG.md", `RELEASE-${version}.md`, "docs/DEVELOPMENT.md", "docs/images/codex-panel.png", "package.json", "app/ui/assets/polling.mjs", "app/src/core/script-input.mjs", "app/src/core/operations.mjs", "app/src/core/explain.mjs", "app/src/core/rule-files.mjs",
-  "app/ui/assets/updates.mjs", "app/src/core/updates.mjs", "app/src/core/archive.mjs", "app/src/core/releases.mjs",
+  "LICENSE", "README.md", "CHANGELOG.md", `RELEASE-${version}.md`, "docs/DEVELOPMENT.md", "package.json", "app/ui/assets/polling.mjs", "app/src/core/script-input.mjs", "app/src/core/operations.mjs", "app/src/core/explain.mjs", "app/src/core/rule-files.mjs",
+  "app/ui/assets/explanation.mjs", "app/ui/assets/updates.mjs", "app/src/core/updates.mjs", "app/src/core/archive.mjs", "app/src/core/releases.mjs",
   "integrations/boot.mjs", "integrations/update.mjs", "integrations/dsh/update.mjs",
   "app/src/core/powershell.mjs", "app/src/core/bash.mjs", "app/src/core/command-specific.mjs", "app/src/core/file-ops.mjs", "app/src/core/lifecycle.mjs", "app/rules/builtin.md",
   "integrations/install.mjs", "integrations/codex-mcp.mjs", "integrations/panel.mjs", "integrations/panel-service.mjs",
@@ -29,7 +29,11 @@ const files = [
 for (const file of files) {
   const destination = path.join(stage, file);
   await mkdir(path.dirname(destination), { recursive: true });
-  await cp(path.join(root, file), destination);
+  // The 1.3.0 updater compares the bootstrap byte for byte with its Windows ZIP.
+  if (file === "integrations/boot.mjs") {
+    const boot = await readFile(path.join(root, file), "utf8");
+    await writeFile(destination, boot.replace(/\r?\n/g, "\r\n"));
+  } else await cp(path.join(root, file), destination);
 }
 
 await writeFile(path.join(stage, "integrations/dsh/client.js"), await dshClient());

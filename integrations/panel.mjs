@@ -50,6 +50,9 @@ async function servePanel(host, sessionId, { port, token }) {
     ["command-box.mjs", "text/javascript"], ["record-list.mjs", "text/javascript"], ["panel.css", "text/css"],
   ].map(async ([name, type]) => [name, [type, await readFile(new URL(`./panel/${name}`, import.meta.url))]])));
   files.set("polling.mjs", ["text/javascript", await readFile(new URL("../app/ui/assets/polling.mjs", import.meta.url))]);
+  const [type, box] = files.get("command-box.mjs");
+  files.set("command-box.mjs", [type, box.toString().replace("../../app/ui/assets/explanation.mjs", "./explanation.mjs")]);
+  files.set("explanation.mjs", ["text/javascript", await readFile(new URL("../app/ui/assets/explanation.mjs", import.meta.url))]);
   files.set("updates.mjs", ["text/javascript", await readFile(new URL("../app/ui/assets/updates.mjs", import.meta.url))]);
   const updates = windowsUpdater(host);
   const server = createServer(async (request, response) => {

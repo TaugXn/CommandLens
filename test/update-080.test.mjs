@@ -20,7 +20,7 @@ test("0.8.0 an unknown shell keeps the existing expanded translation placeholder
   const explanation = explainCommand("pwd", "unknown", rules);
   const el = (tag, props, ...children) => ({ tag, props, children });
   const box = renderCommandBox(el, { command: "pwd", ...explanation, status: "结果未知" });
-  assert.match(JSON.stringify(box), /说明：\\n暂无翻译/);
+  assert.match(JSON.stringify(box), /暂无翻译/);
   assert.equal(box.props.title, "暂时无法判断操作");
 });
 

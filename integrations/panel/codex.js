@@ -1,11 +1,10 @@
 import { mountProgramUpdates } from "../../app/ui/assets/updates.mjs";
 import { mountRuleControls } from "./rule-controls.mjs";
 import { replaceRecordList } from "./record-list.mjs";
-import { createPanelPoller } from "../../app/ui/assets/polling.mjs";
+import { createPanelPoller, panelStatus } from "../../app/ui/assets/polling.mjs";
 
 const picker = document.getElementById("session");
-const refresh = document.getElementById("refresh");
-const status = document.getElementById("status");
+const setStatus = panelStatus(document.getElementById("status"));
 const list = document.getElementById("records");
 const requests = new Map();
 let nextId = 0;
@@ -22,6 +21,7 @@ const syncRules = mountRuleControls(async action => {
 
 function stop() {
   stopped = true;
+  setStatus("");
   updateId += 1;
   poller?.stop();
   program?.stop();
@@ -70,8 +70,7 @@ async function update(background, isCurrent) {
   const requestId = ++updateId;
   const sessionId = picker.value;
   if (!background) {
-    refresh.disabled = true;
-    status.textContent = "正在读取所选会话";
+    setStatus("正在读取所选会话", true);
   }
   try {
     const result = await call("tools/call", {
@@ -96,24 +95,19 @@ async function update(background, isCurrent) {
       replaceRecordList(list, current ? records : []);
       previousRecords = recordData;
     }
-    status.textContent = current ? (records.length ? "" : "当前会话暂无记录")
-      : sessions.length ? "请选择要查看的会话" : "暂无记录。等待命令或文件操作。";
+    setStatus(current ? (records.length ? "" : "当前会话暂无记录")
+      : sessions.length ? "请选择要查看的会话" : "暂无记录。等待命令或文件操作。");
     return changed;
   } catch {
-    if (requestId === updateId && isCurrent()) status.textContent = "读取会话失败，将自动重试。";
-  } finally {
-    if (requestId === updateId) {
-      if (!background || refresh.disabled) refresh.disabled = false;
-    }
+    if (requestId === updateId && isCurrent()) setStatus("读取会话失败，将自动重试。", true);
   }
 }
 
 async function connect() {
-  refresh.disabled = true;
   try {
     await call("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "CommandLens", version: "1.3.0" },
+      appInfo: { name: "CommandLens", version: "1.5.0" },
       appCapabilities: {},
     });
     post({ method: "ui/notifications/initialized" });
@@ -125,12 +119,9 @@ async function connect() {
     });
     document.getElementById("check-update").onclick = () => program.run("check");
     poller ??= createPanelPoller(update);
-    refresh.onclick = () => poller.refresh();
     await poller.refresh();
-    if (!stopped) refresh.disabled = false;
   } catch {
-    refresh.disabled = false;
-    status.textContent = "无法连接命令透镜，请重试刷新。";
+    if (!stopped) setStatus("无法连接命令透镜，请重新打开面板。", true);
   }
 }
 
@@ -139,6 +130,6 @@ picker.addEventListener("change", () => {
   previousRecords = undefined;
   void poller?.refresh();
 });
-refresh.onclick = connect;
 window.addEventListener("beforeunload", stop);
+setStatus("正在连接命令透镜", true);
 connect();

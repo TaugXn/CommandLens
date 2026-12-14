@@ -4,9 +4,9 @@
 
 命令透镜可以捕获 Agent 执行的终端命令和原生文件工具调用，把命令含义、文件操作和执行状态放在一起显示。支持 Codex、Claude Code、DSH 和 HanaAgent。
 
-**当前解释流程使用本地代码和规则，不发送模型推理请求。** 被解释的命令本身仍可能访问网络，例如 `curl`、下载依赖或 `git fetch`；那是该操作的行为，与命令透镜的解释过程无关。
+命令解释在本机完成，无需调用模型。[下载 1.5.0](#用户安装) · [更新日志](CHANGELOG.md)
 
-> **[1.3.0 正式版](https://github.com/TaugXn/CommandLens/releases/tag/v1.3.0)** · [Windows 下载](https://github.com/TaugXn/CommandLens/releases/download/v1.3.0/command-lens-windows-1.3.0.zip) · [Hana 下载](https://github.com/TaugXn/CommandLens/releases/download/v1.3.0/app-command-lens-1.3.0.zip) · [更新日志](CHANGELOG.md)
+**升级前请注意**　新版首次加载时会用随包文件覆盖默认词典。需要保留的解释请提前把整条规则放进 `custom.md` 的 `rules` 数组，保留相同的 `id`。已有自定义文件保持原样。
 
 ## 能做什么
 
@@ -23,9 +23,7 @@
 
 ## 怎么实现
 
-首次使用时，程序在本机创建默认词典和自定义词典。日常解释只合并这两份文件。DSH 的原始词典编入插件，其余宿主随包提供原始文件。本版保留了原有 223 条规则的 ID，调整了中文表述和多步命令的组合说明。
-
-解释流程：宿主 Hook、事件或本地日志提供记录 → 根据 PowerShell／Bash 语法识别命令、参数、管道与赋值 → 匹配本地词典并组合说明 → 与宿主状态和输出一起显示。
+程序从宿主 Hook、事件或本地日志读取记录，按 PowerShell 或 Bash 语法识别参数、管道与赋值，再匹配本地词典生成说明。
 
 原生文件工具根据宿主提供的结构化动作使用独立模板；修改普通命令词典，通常不会改变这类工具的显示方式。对于直接传入的 Python 和 JavaScript 代码，可识别部分文件读写、目录遍历、图片尺寸读取和网页操作。只提供脚本路径时显示脚本名，不打开文件。复杂、动态或截断的命令可能只能解释部分操作，需核对时请展开原文。
 
@@ -33,29 +31,15 @@
 
 ## 用户安装
 
-从旧版升级请先读[旧词典迁移](#旧词典迁移)，尤其是直接改过安装目录的用户。先准备对应宿主。源码构建步骤见 [开发文档](docs/DEVELOPMENT.md)。
+1.0.0 和 1.3.0 已废弃，建议升级至 1.5.0。旧版用户请先看[更新和卸载](#更新和卸载)。源码构建步骤见 [开发文档](docs/DEVELOPMENT.md)。
 
 | 安装包 | 用途 | 运行环境 |
 | --- | --- | --- |
-| [command-lens-windows-1.3.0.zip](https://github.com/TaugXn/CommandLens/releases/download/v1.3.0/command-lens-windows-1.3.0.zip) | Codex、Claude Code、DSH 本地安装 | Windows；Codex／Claude 的脚本使用 Node.js 24 或更新版本 |
-| [app-command-lens-1.3.0.zip](https://github.com/TaugXn/CommandLens/releases/download/v1.3.0/app-command-lens-1.3.0.zip) | Hana App Manager | 使用 Hana 1.6.5-beta 工具构建，桌面卡片未完成实测 |
-| [SHA256SUMS.txt](https://github.com/TaugXn/CommandLens/releases/download/v1.3.0/SHA256SUMS.txt) | 校验下载的 ZIP | PowerShell Get-FileHash |
+| [command-lens-windows-1.5.0.zip](https://github.com/TaugXn/CommandLens/releases/download/v1.5.0/command-lens-windows-1.5.0.zip) | Codex、Claude Code、DSH 本地安装 | Windows；Codex／Claude 的脚本使用 Node.js 24 或更新版本 |
+| [app-command-lens-1.5.0.zip](https://github.com/TaugXn/CommandLens/releases/download/v1.5.0/app-command-lens-1.5.0.zip) | Hana App Manager | 使用 Hana 1.6.5-beta 工具构建，已通过官方隔离加载测试 |
+| [SHA256SUMS.txt](https://github.com/TaugXn/CommandLens/releases/download/v1.5.0/SHA256SUMS.txt) | 校验下载的 ZIP | PowerShell Get-FileHash |
 
-### 旧词典迁移
-
-**先备份，再替换安装目录。** 使用 Agent 升级时也按这个顺序操作。关闭旧面板和后台服务，保留旧目录，在另一处解压新版。请在同一个用户和数据目录下完成迁移、安装与使用。
-
-- Codex／Claude Code 从旧版迁入时，在新版目录运行下面的命令，把示例路径换成旧安装包里仍可读取的文件或其完整备份。两者共用数据目录时只运行一次，必须在首次打开新版面板或启动状态栏前完成。
-- Hana 升级前备份[词典目录](#词典在哪里)。首次读取时拆分旧 `rules.md` 的默认区和自定义区，保留已删除和改写的状态、更新记录及笔记。只有更早的 `user-rules.md` 时，将它作为自定义规则导入。
-- DSH 升级前备份需要的每个 profile。首次打开侧栏把旧 `command-lens/rules.md` 迁入 `custom.md`，并初始化默认副本。旧文件保留，旧版示例说明会换成新格式。
-
-```powershell
-node integrations/install.mjs migrate-rules 'D:\旧安装目录\app\rules\builtin.md'
-```
-
-Windows 迁移命令先在数据目录的 `rules` 下保留 `legacy-builtin.bak`，再校验并把完整旧文件作为 `builtin.md`。确认备份、默认副本和自定义文件后再替换程序。若旧目录已被覆盖且没有备份，旧改动无法找回。
-
-旧版独立规则放在同一 `rules` 目录时，程序识别 `rules.md` 的单数组或双区结构，也识别单独的 `user-rules.md`。双区文件已有默认区，不能与安装目录备份自动合并。来源冲突或目标已编辑时，先分别备份，按 ID 手动合并。已经初始化的用户直接编辑现有两份文件，避免再次导入。迁移报错时按提示路径修复格式后重新加载，原文件不会被删除。
+首次初始化且没有 `custom.md` 时，程序会导入同目录旧 `rules.md` 的个人规则或双区文件的自定义区，保留笔记和原文件。Codex、Claude 和 Hana 也支持单独的 `user-rules.md`。两个来源同时存在时，按提示路径手动合并。旧默认区由新版随包规则接替。
 
 ### Codex
 
@@ -74,7 +58,7 @@ Windows 迁移命令先在数据目录的 `rules` 下保留 `legacy-builtin.bak`
 node integrations/install.mjs install claude
 ```
 
-状态栏显示最近记录。用 `node integrations/panel.mjs claude '会话ID'` 打开该会话的浏览器面板。安装器保留已有状态栏的输出，卸载时恢复。Claude 以代码检查及隔离安装、升级、事件和卸载测试验收。
+状态栏显示最近记录。用 `node integrations/panel.mjs claude '会话ID'` 打开该会话的浏览器面板。安装器保留已有状态栏的输出，卸载时恢复。
 
 ### DeepSeek Harness（DSH）
 
@@ -84,7 +68,7 @@ node integrations/install.mjs install claude
 https://github.com/TaugXn/CommandLens
 ```
 
-根包附带可运行客户端。如需固定使用 1.3.0，请从 Windows 安装包中安装本地插件。重启宿主，在会话右侧标签选择“命令透镜”。旧版沿用相同包名和插件 ID，升级后应只显示一个命令透镜。
+根包附带可运行客户端。如需固定使用 1.5.0，请从 Windows 安装包中安装本地插件。重启宿主，在会话右侧标签选择“命令透镜”。旧版沿用相同包名和插件 ID，升级后应只显示一个命令透镜。
 
 本地 ZIP 方式：完全退出 DSH，在 Windows 包目录运行后重启：
 
@@ -100,7 +84,7 @@ dsh plugin --profile desktop add --prefer-offline "file:$((Resolve-Path 'integra
 
 ## Agent安装
 
-以下命令用于首次安装正式版。已有安装时先按[旧词典迁移](#旧词典迁移)备份，不要对旧目录直接解压。下面在 PowerShell 查询最新正式版、下载并校验 Windows 包，解压到当前用户的固定目录；将 host 设为 codex 或 claude。指定版本时只改 version，留空取最新正式版。
+首次安装时，在 PowerShell 将 `$hostName` 设为 `codex` 或 `claude`。`$version` 留空取最新正式版，指定版本可填 `1.5.0`。脚本会下载并校验 Windows 包，解压到当前用户的固定目录。
 
 ```powershell
 $hostName = 'codex'
@@ -135,6 +119,9 @@ DSH：运行 `dsh plugin --profile desktop add github:TaugXn/CommandLens`，重�
 Hana：将示例中的资产名改成 `app-command-lens-$v.zip`，使用同样的校验流程。拿到 ZIP 绝对路径后调用宿主 `extension_manager`：kind 为 app、action 为 install，source 为 `{type:"local",path:"ZIP绝对路径"}`。返回 awaiting_confirmation 时报告待审阅；用户确认后用原 stagedId 调用 status，核对安装结果。下载完成和安装生效分别报告。
 
 ## 基本使用
+
+- Codex、Claude Code 和 DSH 顶部依次是「打开规则文件」「重新加载」「检查更新」。展开第一项可选「打开默认规则文件」或「打开自定义规则文件」。Codex 选择会话后立即读取，后续自动刷新。
+- Hana 卡头菜单和卡内备用按钮提供文件预览、重新加载、检查更新和清空记录。「主」表示当前聊天，「子」表示宿主任务及会话身份能可靠关联到此聊天的子命令。缺少关联时会提示，无法确认的命令不会补入历史。
 
 - Codex、Claude、DSH 点击记录展开；Hana 点击记录正文。命令原文和输出均默认收起，收起时只显示标题，点击后在下一行显示内容。各折叠区独立开合，刷新保留状态。
 - Codex 原生面板、Codex／Claude 浏览器面板和 Hana 卡片空闲时降低读取频率，隐藏时暂停显示刷新，再次可见时立即读取。DSH 随事件更新。自动刷新保留展开和阅读位置。
@@ -185,20 +172,24 @@ Hana 用 ✓ 和 × 表示成功和失败。其余面板和 Claude 状态栏显�
 
 ## 自己添加／修改词典
 
+程序升级后的第一次加载会完整替换 `builtin.md`。同版本重新加载会保留本地编辑、删除和清空。长期修改放在 `custom.md`，同 ID 的自定义规则整条优先。
+
 ### 词典在哪里
 
 | 宿主 | 打开方式 | 词典目录 |
 | --- | --- | --- |
 | Hana | 卡头“···”直接选“打开默认规则文件”或“打开自定义规则文件”。菜单不可用时用卡内按钮。 | `<HANA_HOME>/app-data/command-lens/rules/` |
-| DSH | 右侧栏点“规则文件”，选择默认或自定义。 | `<DSH_HOME>/profiles/<profile>/command-lens/`，默认桌面位置为 `%USERPROFILE%\.dsh\profiles\desktop\command-lens\` |
-| Codex | 原生面板和备用浏览器面板点“规则文件”，选择默认或自定义。 | `%LOCALAPPDATA%\CommandLens\rules\` |
+| DSH | 右侧栏点“打开规则文件”，选择默认或自定义。 | `<DSH_HOME>/profiles/<profile>/command-lens/`，默认桌面位置为 `%USERPROFILE%\.dsh\profiles\desktop\command-lens\` |
+| Codex | 原生面板和备用浏览器面板点“打开规则文件”，选择默认或自定义。 | `%LOCALAPPDATA%\CommandLens\rules\` |
 | Claude Code | 浏览器面板操作同 Codex。终端状态栏只显示文本，下次输出时读取生效词典。 | 与使用同一数据根的 Codex 共用 |
+
+Windows 面板会把解析后的实际文件路径交给记事本。Codex 的路径可能位于应用包的 `LocalCache` 下。启动失败时可复制提示中的路径打开文件。
 
 Codex 和 Claude 设置 `COMMANDLENS_DATA_DIR` 时使用其下的 `rules` 目录。没有 `LOCALAPPDATA` 时默认根目录为用户主目录下的 `CommandLens`。DSH 的 desktop、web 等 profile 各自独立，详见 [DSH 词典说明](integrations/dsh/README.md)。
 
 - `builtin.md` 是默认副本，首次新装有 223 条。允许修改、增加、删除，或把 `rules` 改成 `[]` 清空全部默认规则。
 - `custom.md` 是长期保留个人修改的地方。初始数组为空，块外有一条默认不参与匹配的完整示例。
-- 每份文件使用 UTF-8。只保留一个 `json` 围栏块，包含 `"version": 1` 和 `"rules"` 数组。笔记放在围栏外。每份最多 256 KiB。程序维护 `rules-state.json` 保存初始化和更新信息及上次有效规则，无需手动编辑。
+- 每份文件使用 UTF-8。只保留一个 `json` 围栏块，包含 `"version": 1` 和 `"rules"` 数组。笔记放在围栏外。每份最多 256 KiB。程序维护 `rules-state.json` 保存上次有效规则，`builtin.version` 记录已交付的默认词典版本，无需手动编辑。
 
 ### 添加与覆盖规则
 
@@ -220,38 +211,7 @@ Codex 和 Claude 设置 `COMMANDLENS_DATA_DIR` 时使用其下的 `rules` 目录
 
 **用户规则可以使用相同 `id` 覆盖内置规则，覆盖方式是整条规则替换。** 原规则的 `parameters`、`switches` 等字段不会自动逐项补回；如果还需要它们，要在覆盖规则里保留。删除自定义覆盖并重新加载，即可恢复当前默认文件中的同 ID 规则。默认文件里也已删除的规则不会恢复。
 
-### 完整规则模板与字段用法
-
-下面是包含全部九个规则字段的 Markdown 文件模板，适用于 `version: 1` 的文件结构。`id`、`shell`、`command`、`summary` 必填，其余五个字段选填，可按需删除。示例中的 `project-check` 代表你自己的检查命令。
-
-````markdown
-# 我的规则说明
-
-这里可以写给自己看的笔记。
-
-```json
-{
-  "version": 1,
-  "rules": [
-    {
-      "id": "user-project-check",
-      "shell": "any",
-      "command": "project-check",
-      "subcommand": "run",
-      "summary": "运行项目自定义检查",
-      "parameters": {
-        "--output": "检查报告输出路径"
-      },
-      "switches": ["--verbose"],
-      "effects": ["检查脚本可能写入报告文件"],
-      "examples": ["project-check run --output report.txt --verbose"]
-    }
-  ]
-}
-```
-````
-
-`version: 1` 是**文件格式版本**，表示程序该按照哪种结构读取它。四个宿主的两份文件均使用这一格式。
+### 规则字段
 
 | 字段 | 是否必填 | 写法与作用 |
 | --- | --- | --- |
@@ -273,24 +233,19 @@ PowerShell 命令匹配忽略大小写，Bash 保留大小写语义。新增命�
 
 两份文件校验通过后才一起生效。任何一份为空白、JSON 损坏、ID 重复或字段错误，都会提示位置和原因。按提示修复后再点“重新加载”。上次有效结果可跨进程保留，首次就出错时会提示暂无有效规则。
 
-初始化后删除整个 `builtin.md` 相当于零条默认规则，再次打开只创建空模板。`custom.md` 丢失会报错，先找回备份。确认无需恢复时，在原位置新建 `custom.md`，仅写入以下三行。
+初始化后删除整个 `builtin.md` 相当于零条默认规则，再次打开只创建空模板。`custom.md` 丢失会报错，可在原路径恢复文件。如需从空词典开始，在原位置新建 `custom.md`，仅写入以下三行。
 
 ```json
 {"version": 1, "rules": []}
 ```
 
-### 更新词典与保留私人修改
-
-- **重新加载**读取当前两份文件，不会把删除的条目补回来。安装新版插件也会保留两份文件。
-- **更新默认词典**只在随包规则有变化时提示。Hana 使用“保留自增规则并更新词典”。确认后，现有默认文件先备份为同目录的 `builtin-*.bak`，随后按新版重建，原有默认规则的改写、删除和清空将重置。没有默认文件时无需备份。备份失败或检测到文件变化会中止替换。
-- 能识别为用户新增的默认规则会迁到自定义文件。同 ID 冲突以已有自定义规则为准，界面显示冲突及备份位置。需要长期保留的说明请放在 `custom.md`。
-- 恢复时先另存当前两份文件，再把选定备份的全文复制回 `builtin.md`，检查 `custom.md` 中的覆盖和迁入条目，保存并重新加载。
-
 ## 更新和卸载
 
-**1.2.0 及更早版本需先手动安装 1.3.0。** 从 [1.3.0 正式版](https://github.com/TaugXn/CommandLens/releases/tag/v1.3.0) 获取对应安装包并核对 SHA-256。已使用两份词典的用户直接保留数据目录。更早版本请先看[旧词典迁移](#旧词典迁移)。Windows 用户退出旧面板和后台服务，另存旧安装目录，在原路径放入全新解压的程序，重新运行对应安装命令。不要把新旧目录叠在一起。
+**从 1.3.0 升级**　打开面板点「检查更新」。四端面板的提示均在 3 秒后收起，包括检查进度、错误、新版和打开安装包的操作。提示收起后，检查或下载会继续，结果出现时重新计时。错过操作可再次点击「检查更新」。自动检查无新版时保持安静。
 
-安装 1.3.0 后，每个安装目录或宿主配置每天首次打开面板时自动查询一次 GitHub 正式版。Claude 仅使用终端时也会在当天首次使用时启动一次短暂的后台检查，状态栏根据本地缓存提示新版。自动检查失败不弹窗。点“稍后提醒”后当天不再主动提示该版本，随时可点“检查更新”。
+**从 1.2.0 及更早版本升级**　从[下载表](#用户安装)取得当前包并核对 SHA-256。Windows 用户退出旧面板和后台服务，移开旧安装目录，在原路径放入完整解压的新程序，重新运行对应安装命令。DSH 和 Hana 按上方各自的安装步骤直接使用新版。
+
+每个安装目录或宿主配置每天首次打开面板时自动查询一次 GitHub 正式版。Claude 仅使用终端时也会在当天首次使用时启动一次短暂的后台检查，状态栏根据本地缓存提示新版。Claude 终端状态栏在提示满 3 秒后的首次重绘时移除提示。自动检查失败不弹窗。点“稍后提醒”后当天不再主动提示该版本，随时可点“检查更新”。
 
 | 入口 | 点击更新后 |
 | --- | --- |
@@ -299,18 +254,16 @@ PowerShell 命令匹配忽略大小写，Bash 保留大小写语义。新增命�
 | DSH 侧栏 | 使用当前 profile 离线安装已校验的插件目录。重启 DSH 后核对版本。请保留 profile 下的 `command-lens-updates`，其中有插件来源和配置备份。 |
 | Hana 卡头“···” | 点“下载并校验”，在“市场 → 已安装 → 安装”选择提示路径的 ZIP，按宿主要求审阅。卡片只能打开或显示包路径。取消审阅后继续用旧版。 |
 
-检查只向 `api.github.com` 请求 TaugXn/CommandLens 的发布信息。点击更新后按对应标签从 `github.com` 和 `release-assets.githubusercontent.com` 取包和校验文件。不提交命令、输出、词典、路径或会话。SHA-256 可检查文件完整性，同一发布页的校验值不能独立证明发布者身份。更新程序不重置词典，采用新版默认规则仍需另行确认。
+检查只向 `api.github.com` 请求 TaugXn/CommandLens 的发布信息。点击更新后按对应标签从 `github.com` 和 `release-assets.githubusercontent.com` 取包和校验文件。不提交命令、输出、词典、路径或会话。SHA-256 可检查文件完整性，同一发布页的校验值不能独立证明发布者身份。
 
 **恢复** 断网或限流后可手动重试。Windows 保留旧程序，在安装目录的 `.commandlens` 下校验新版并切换启动位置。写入失败或切换前中断时仍启动原版。启动异常时先关闭相关进程，备份整个安装目录，将 `.commandlens/active.json` 改名可回到初次解压的版本。需要指定版本时按上面的手动流程重新安装。DSH 安装异常请先检查当前 profile 下的版本，再按提示核对备份并重装原插件。Hana 可重新导入旧 ZIP 交给宿主确认。
 
-Codex／Claude 卸载脚本保留本地记录与两份词典。DSH、Hana 数据的保留还取决于宿主的数据清理选项，卸载前请另存词典目录。
-
-DSH 完全退出后重新运行安装命令并重启；Hana 导入同 ID 的新 ZIP，或由 Agent 通过 `extension_manager install` 提交宿主审阅，确认后查询结果。
+Codex／Claude 卸载脚本保留本地记录与两份词典。DSH、Hana 数据的保留还取决于宿主的数据清理选项。
 
 - Codex：先在设置中删除本插件 MCP，再运行 `node integrations/install.mjs uninstall codex`；同时移除备用面板登录任务。
 - Claude：运行 `node integrations/install.mjs uninstall claude`，恢复原状态栏。
 - DSH：退出桌面端后运行 `dsh plugin --profile desktop remove command-lens-dsh`。
-- Hana：在 App Manager 卸载；需要保留词典时先备份。
+- Hana：在 App Manager 卸载。
 
 ## 常见问题
 
@@ -320,7 +273,7 @@ DSH 完全退出后重新运行安装命令并重启；Hana 导入同 ID 的新 
 
 **文件没有直接打开？** Hana 通过宿主预览打开文件。若预览无法编辑，请按[词典目录](#词典在哪里)找到文件，用文本编辑器打开。DSH 调用宿主文本编辑器，Codex 和 Claude 的 Windows 面板请求启动记事本。若 MCP 请求被拒绝，请核对宿主授权，或复制路径手动编辑。编辑后请保存到原位置。
 
-**权限有哪些？** Hook 读取宿主提供的调用信息。Codex MCP 读取本地记录，面板专用词典操作可请求打开指定文件和写入确认后的更新。Hana 使用聊天、任务关联与本地资源权限，并申请上面三个域名的 GET 请求。浏览器服务只监听回环地址，词典操作会校验访问路径和请求来源。链接含访问密钥，请勿分享。
+**权限有哪些？** Hook 读取宿主提供的调用信息。Codex MCP 读取本地记录，词典操作只接受打开默认文件、打开自定义文件和重新加载。安装程序更新使用独立的 `install_update` 请求。Hana 使用聊天、任务关联与本地资源权限，并申请上面三个域名的 GET 请求。浏览器服务只监听回环地址，词典操作会校验访问路径和请求来源。链接含访问密钥，请勿分享。
 
 反馈问题时附宿主及插件版本、Shell、复现命令和实际说明；去除命令或输出中的敏感内容。[提交问题](https://github.com/TaugXn/CommandLens/issues)
 

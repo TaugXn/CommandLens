@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { explainCommand, mergeRules, parseRuleMarkdown, EXPLANATION_VERSION } from "../app/src/core/explain.mjs";
+import pkg from "../package.json" with { type: "json" };
 import { createRuleFiles } from "../app/src/core/rule-files.mjs";
 
 const rules = parseRuleMarkdown(await readFile(new URL("../app/rules/builtin.md", import.meta.url), "utf8"), "built-in");
@@ -63,7 +64,7 @@ test("0.9.0 adds twelve effective rules and keeps user overrides for bare and wr
   assert.match(explainCommand("npx tsc --noEmit", "bash", mergeRules(rules, [custom])).summary, /自定义编译/);
 });
 
-test("0.9.0 dictionary upgrade offers twelve rules after confirmation and preserves edited defaults, custom rules and notes", async (t) => {
+test("090 imports personal rules and refreshes defaults", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "commandlens-rules-090-"));
   assert.equal(path.dirname(dir), path.resolve(tmpdir()));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -72,19 +73,14 @@ test("0.9.0 dictionary upgrade offers twelve rules after confirmation and preser
   document.customRules.push({ id: "tsc", shell: "any", command: "tsc", summary: "用户编译说明" });
   document.builtinRules[0].summary = "保留原默认区编辑";
   await writeFile(path.join(dir, "rules.md"), "```json\n" + JSON.stringify(document, null, 2) + "\n```\n保留笔记\n");
-  const current = createRuleFiles(dir, rules);
+  const current = createRuleFiles(dir, rules, "hana", pkg.version);
   const updated = await current.load();
-  assert.equal(updated.rules.length, 212);
-  assert.equal(updated.updateAvailable, true);
+  assert.equal(updated.rules.length, 223);
   assert.equal(explainCommand("tsc", "pwsh", updated.rules).summary, "用户编译说明");
-  assert.equal(updated.rules.find((rule) => rule.id === rules[0].id).summary, "保留原默认区编辑");
+  assert.equal(updated.rules.find((rule) => rule.id === rules[0].id).summary, rules[0].summary);
   const saved = await readFile(current.paths.custom, "utf8");
   await current.load();
   assert.equal(await readFile(current.paths.custom, "utf8"), saved);
   assert.match(saved, /保留笔记/);
-  const accepted = await current.load(true);
-  assert.equal(accepted.rules.length, 223);
-  assert.equal(accepted.updateAvailable, false);
-  assert.equal(await readFile(current.paths.custom, "utf8"), saved);
   assert.equal(parseRuleMarkdown(await readFile(current.paths.builtin, "utf8")).length, 223);
 });

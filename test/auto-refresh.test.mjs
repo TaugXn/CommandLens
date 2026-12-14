@@ -18,7 +18,7 @@ function nativePanel(hidden = false) {
   let sessions = [], records = new Map();
   const document = { hidden, getElementById: (id) => elements.get(id),
     addEventListener: (name, handler) => handlers.set(name, handler), removeEventListener: (name) => handlers.delete(name) };
-  for (const id of ["session", "refresh", "status", "records", "check-update"]) elements.set(id, {
+  for (const id of ["session", "status", "records", "check-update"]) elements.set(id, {
     value: "", disabled: true, textContent: "", rows: [], events: new Map(),
     replaceChildren(...children) { this.children = children; },
     addEventListener(name, handler) { this.events.set(name, handler); },
@@ -46,7 +46,7 @@ function nativePanel(hidden = false) {
     setData(nextSessions, nextRecords) { sessions = nextSessions; records = nextRecords; },
     setDeferred(value) { defer = value; },
     async tick() {
-      const next = [...timers].find(([, timer]) => timer.delay <= 10000);
+      const next = [...timers].find(([, timer]) => timer.delay <= 10000 && timer.delay !== 3000);
       assert.ok(next, "the native panel must schedule its next automatic refresh");
       timers.delete(next[0]); next[1].callback(); await settle();
     },
@@ -91,23 +91,8 @@ test("automatic refresh waits for a slow read, retries failure and preserves the
   assert.equal(panel.elements.get("status").textContent, "");
 });
 
-test("background polling leaves the refresh button stable and manual refresh shows busy state", async () => {
-  const panel = nativePanel(); await settle();
-  const button = panel.elements.get("refresh");
-  let disabled = button.disabled;
-  const changes = [];
-  Object.defineProperty(button, "disabled", { get: () => disabled, set: (value) => { changes.push(value); disabled = value; } });
-  panel.setDeferred(true);
-  await panel.tick();
-  assert.equal(button.disabled, false);
-  assert.deepEqual(changes, [], "automatic reads must not toggle the button");
-  panel.reads.at(-1).respond({ _meta: { sessions: [], records: [] } }); await settle();
-  assert.deepEqual(changes, []);
-  const manual = button.onclick();
-  assert.equal(button.disabled, true);
-  panel.reads.at(-1).respond({ _meta: { sessions: [], records: [] } });
-  await manual;
-  assert.deepEqual(changes, [true, false]);
+test("Codex uses automatic refresh and session selection only", () => {
+  assert.doesNotMatch(nativeSource, /getElementById\("refresh"\)|重试刷新/);
 });
 
 test("a session switch discards an old automatic response and leaves only one refresh timer", async () => {
@@ -131,9 +116,12 @@ test("Codex request timeouts schedule a retry instead of accumulating concurrent
   const panel = nativePanel(); await settle(); panel.setDeferred(true); await panel.tick();
   const timeout = [...panel.timers].find(([, timer]) => timer.delay === 30000);
   assert.ok(timeout); panel.timers.delete(timeout[0]); timeout[1].callback(); await settle();
-  assert.equal([...panel.timers.values()].filter((timer) => timer.delay <= 10000).length, 1);
+  const notice = [...panel.timers].find(([, timer]) => timer.delay === 3000);
+  assert.ok(notice);
+  panel.timers.delete(notice[0]); notice[1].callback();
+  assert.equal(panel.elements.get("status").textContent, "");
+  assert.equal(panel.timers.size, 1);
   panel.setDeferred(false); await panel.tick();
-  assert.equal(panel.elements.get("refresh").disabled, false);
 });
 
 test("closing Codex while a refresh is pending cancels its timer and ignores late data", async () => {
@@ -173,7 +161,7 @@ test("idle native panels back off, pause while hidden and catch up immediately o
   await panel.select("chat");
   assert.equal(panel.elements.get("records").rows[0].id, "captured-while-hidden");
   for (let i = 0; i < 5; i++) await panel.tick();
-  await panel.elements.get("refresh").onclick();
+  await panel.select("chat");
   assert.equal([...panel.timers.values()][0].delay, 1000);
   panel.close();
 });
@@ -190,25 +178,11 @@ test("hiding during a slow native read discards it and resuming supersedes it", 
   panel.close();
 });
 
-test("a native panel opened while hidden waits for visibility and leaves refresh usable", async () => {
+test("a native panel opened while hidden waits for visibility", async () => {
   const panel = nativePanel(true); await settle();
   assert.equal(panel.reads.length, 0);
-  assert.equal(panel.elements.get("refresh").disabled, false);
   await panel.hide(false);
   assert.equal(panel.reads.length, 1);
-  assert.equal(panel.elements.get("refresh").disabled, false);
-  panel.close();
-});
-
-test("a visible background refresh releases the button after superseding a hidden manual read", async () => {
-  const panel = nativePanel(); await settle(); panel.setDeferred(true);
-  const manual = panel.elements.get("refresh").onclick();
-  const old = panel.reads.at(-1);
-  assert.equal(panel.elements.get("refresh").disabled, true);
-  await panel.hide(true);
-  panel.setDeferred(false); await panel.hide(false);
-  assert.equal(panel.elements.get("refresh").disabled, false);
-  old.respond({ _meta: { sessions: [], records: [] } }); await manual;
   panel.close();
 });
 
@@ -310,6 +284,9 @@ async function dshPanel() {
 test("DSH event subscription redraws new commands, file calls and completed statuses", async () => {
   const panel = await dshPanel();
   assert.match(panel.text, /当前会话暂无记录/);
+  const buttons = panel.tree.children[0].children[0].children;
+  assert.deepEqual(Array.from(buttons, button => button.children[0]), ["打开规则文件", "重新加载", "检查更新"]);
+  assert.ok(buttons.every(button => button.props.style.whiteSpace === "nowrap"));
   const time = Date.now();
   const command = { event: { type: "tool/call", time, data: { name: "bash", callId: "one", arguments: '{"command":"pwd"}' } } };
   const file = { event: { type: "tool/call", time: time + 1, data: { name: "write", callId: "two", arguments: '{"file_path":"new.txt","content":"new"}' } } };
@@ -342,6 +319,9 @@ test("DSH rule reload reinterprets existing commands and retains explanations on
   await panel.reload(undefined, new Error("connection closed"));
   assert.match(panel.text, /重载后的新说明/);
   assert.match(panel.text, /connection closed/);
+  assert.deepEqual(panel.timerDelays, [3000]);
+  await panel.expireNotices();
+  assert.doesNotMatch(panel.text, /connection closed/);
   await panel.reload(result);
   assert.doesNotMatch(panel.text, /加载失败/);
   panel.close();
@@ -358,7 +338,7 @@ test("DSH rule file button calls the native open action and reports opening fail
   await panel.open(new Error("editor unavailable"));
   assert.match(panel.text, /无法打开规则文件：editor unavailable/);
   await panel.open(new Error("editor unavailable"));
-  assert.deepEqual(panel.timerDelays, [10_000]);
+  assert.deepEqual(panel.timerDelays, [3000]);
   await panel.expireNotices();
   assert.doesNotMatch(panel.text, /无法打开规则文件/);
   await panel.open(new Error("editor unavailable"), 1);

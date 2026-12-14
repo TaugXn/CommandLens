@@ -310,6 +310,26 @@ export function splitPowerShell(source, allowLeadingPipe = true, recover = false
   return groups;
 }
 
+export function powerShellSubstitutions(source) {
+  const commands = [];
+  for (const token of tokenizePowerShell(source)) {
+    const text = token.raw;
+    if (text.startsWith("$(")) commands.push(text.slice(2,-1));
+    else if (token.expandable || token.dynamic && text.includes('"')) {
+      let expand = token.expandable;
+      for (let i = token.expandable ? 2 : 0; i < text.length; i++) {
+        if (text[i] === "\x60") { i++; continue; }
+        if (!token.expandable && text[i] === '"') expand = !expand;
+        if (!expand || !text.startsWith("$(", i)) continue;
+        const end = findBalancedExpression(text, i);
+        if (text[end-1] === ")") commands.push(text.slice(i+2, end-1));
+        i = end - 1;
+      }
+    }
+  }
+  return commands;
+}
+
 function readQuoted(source, start) {
   const quote = source[start];
   let value = "";

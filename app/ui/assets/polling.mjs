@@ -36,3 +36,15 @@ export function createPanelPoller(read, interval = 1_000) {
     },
   };
 }
+
+// Keep selection and empty states visible, but announce each read failure only once.
+export function panelStatus(element) {
+  let timer, previous;
+  return (message, temporary = false) => {
+    if (temporary && previous === message) return;
+    previous = temporary ? message : null;
+    clearTimeout(timer);
+    element.textContent = message;
+    if (temporary) timer = setTimeout(() => { element.textContent = ""; }, 3000);
+  };
+}

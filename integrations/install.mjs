@@ -111,28 +111,7 @@ async function configure(host, action, override) {
 }
 
 const [action, host, option, sessionId, ...extra] = process.argv.slice(2);
-if (action === "migrate-rules" && host && !option) {
-  try {
-    const { ruleFiles } = await import("./hooks/store.mjs");
-    const files = await ruleFiles();
-    const dir = path.dirname(files.paths.builtin);
-    const backup = path.join(dir, "legacy-builtin.bak");
-    const source = path.resolve(host);
-    const bytes = await readFile(source);
-    await mkdir(dir, { recursive: true });
-    if (existsSync(path.join(dir, "rules-state.json")) || existsSync(files.paths.builtin)) {
-      throw new Error("已存在本地词典，请备份后手动合并：" + files.paths.builtin);
-    }
-    if (!existsSync(backup)) await writeFile(backup, bytes, { flag: "wx" });
-    if (!(await readFile(backup)).equals(bytes)) throw new Error("已有不同备份，请核对：" + backup);
-    const result = await files.load();
-    if (!result.ok) throw new Error(result.error);
-    console.log("旧词典备份：" + backup + "\n默认词典：" + files.paths.builtin);
-  } catch (error) {
-    console.error(error.message);
-    process.exitCode = 1;
-  }
-} else if (action === "clear" && ["claude", "codex"].includes(host)
+if (action === "clear" && ["claude", "codex"].includes(host)
   && !extra.length && ((option === "--all" && !sessionId) || (option === "--session" && sessionId?.trim()))) {
   try {
     const { clearRecords } = await import("./hooks/store.mjs");

@@ -1,3 +1,4 @@
+import pkg from "../../package.json" with { type: "json" };
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -149,7 +150,7 @@ let files;
 export async function ruleFiles() {
   if (!files) {
     const source = await readFile(new URL("../../app/rules/builtin.md", import.meta.url), "utf8");
-    files = createRuleFiles(path.resolve(dataRoot, "rules"), parseRuleMarkdown(source, "built-in"), "windows");
+    files = createRuleFiles(path.resolve(dataRoot, "rules"), parseRuleMarkdown(source, "built-in"), "windows", pkg.version);
   }
   return files;
 }

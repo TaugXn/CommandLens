@@ -1,7 +1,9 @@
+import { fitCommandTitle, explanationContent } from "../../app/ui/assets/explanation.mjs";
+
 const clipped = { display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
 const wrapped = { margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" };
 const divider = "1px solid var(--dsw-alias-border-l3, #8885)";
-const separated = { ...wrapped, paddingTop: "8px", borderTop: divider };
+const separated = { ...wrapped, lineHeight: "1.5", paddingTop: "8px", borderTop: divider };
 const typeStyle = { flexShrink: 0, fontSize: "10px", border: divider, borderRadius: "3px", padding: "0 3px" };
 
 function renderFileBox(el, record) {
@@ -35,9 +37,8 @@ export function commandTooltip(record) {
 
 export function renderCommandBox(el, record) {
   if (record.kind === "file") return renderFileBox(el, record);
-  const { command, summary, summaryLines, effects = [], commandTruncated, status, output, outputTruncated } = record;
-  const translation = summary || "暂无翻译";
-  const explanation = el("div", { "aria-label": "命令翻译", style: separated }, `说明：\n${summaryLines?.join("\n") || translation}`,
+  const { command, summary, effects = [], commandTruncated, status, output, outputTruncated } = record;
+  const explanation = el("div", { "aria-label": "命令翻译", style: separated }, ...explanationContent(el, record),
     ...(effects.length ? [el("div", { "aria-label": "命令影响", style: { marginTop: "4px" } }, "可能导致：",
       el("ul", { style: { margin: "4px 0 0", paddingInlineStart: "1.4em" } },
         ...effects.map((line) => el("li", { style: { borderBottom: "none" } }, line))))] : []));
@@ -47,9 +48,9 @@ export function renderCommandBox(el, record) {
   return el("details", { title: commandTooltip(record) },
     el("summary", { style: { cursor: "pointer", padding: "8px 0" } },
       el("span", { style: { display: "inline-block", verticalAlign: "top", width: "calc(100% - 1.4em)" } },
-        el("span", { style: { display: "flex", gap: "8px" } },
+        el("span", { style: { display: "flex", gap: "6px", alignItems: "flex-start" } },
           el("span", { style: typeStyle }, record.label || "终端"),
-          el("span", { style: { ...clipped, flex: "1", minWidth: 0 } }, record.title || summary || "暂时无法判断操作"),
+          el("span", { ref: fitCommandTitle(record), style: { ...clipped, flex: "1", minWidth: 0 } }, record.title || summary || "暂时无法判断操作"),
           el("span", { style: { flexShrink: 0 } }, status)))),
     el("div", { style: { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "8px", padding: "8px 10px", marginBottom: "8px", borderTop: divider } },
       explanation,

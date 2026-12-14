@@ -8,7 +8,7 @@ li { border-bottom: 1px solid color-mix(in srgb, CanvasText 18%, Canvas); }
 
 #rule-controls { padding-top: 8px; overflow-wrap: anywhere; user-select: text; }
 #rule-controls button { font: inherit; padding: 3px 8px; min-width: 0; cursor: pointer; }
-.rule-row { display: flex; gap: 8px; }
-.rule-row button { flex: 1; }
+.rule-row { display: flex; gap: 4px; }
+#rule-controls .rule-row button { flex: 1 1 auto; padding-inline: 2px; white-space: nowrap; }
 .rule-menu:not([hidden]) { display: grid; gap: 4px; margin-top: 4px; }
-#rule-controls [role="status"]:not(:empty), #update-defaults { margin-top: 6px; }
+#rule-controls [role="status"]:not(:empty) { margin-top: 6px; }

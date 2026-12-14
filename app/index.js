@@ -18,7 +18,7 @@ import {
   RECORD_RETENTION_MS,
 } from "./src/core/lifecycle.mjs";
 
-const EVENT_TYPES = ["tool_execution_start", "tool_execution_update", "tool_execution_end"];
+const EVENT_TYPES = ["block_update", "tool_execution_start", "tool_execution_update", "tool_execution_end"];
 const MAX_BINDINGS = 30;
 const MAX_PENDING_EVENTS = 128;
 const PENDING_EVENT_TTL_MS = 15_000;
@@ -28,7 +28,9 @@ function restoreState(saved) {
   if (!saved || saved.version !== 1 || typeof saved !== "object") return state;
   state.records = Array.isArray(saved.records) ? saved.records.filter((record) => record && typeof record.id === "string" && typeof record.rootSessionId === "string") : [];
   state.bindings = Array.isArray(saved.bindings)
-    ? saved.bindings.filter((binding) => typeof binding?.sessionId === "string" && typeof binding.sessionPath === "string").slice(-MAX_BINDINGS)
+    ? [...new Map(saved.bindings
+      .filter(binding => typeof binding?.sessionId === "string" && binding.sessionId && typeof binding.sessionPath === "string" && binding.sessionPath)
+      .map(binding => [binding.sessionId, binding])).values()].sort((a, b) => a.lastBoundAt - b.lastBoundAt).slice(-MAX_BINDINGS)
     : [];
   state.activeRootId = typeof saved.activeRootId === "string" ? saved.activeRootId : null;
   state.blockedSessionIds = Array.isArray(saved.blockedSessionIds) ? saved.blockedSessionIds.filter((id) => typeof id === "string") : [];
@@ -85,10 +87,10 @@ export default defineApp(async (sdk) => {
 
   const builtInMarkdown = await readFile(new URL("./rules/builtin.md", import.meta.url), "utf8");
   const builtInRules = parseRuleMarkdown(builtInMarkdown, "built-in");
-  const ruleFiles = createRuleFiles(rulesDir, builtInRules);
+  const manifest = JSON.parse(await readFile(new URL("./manifest.json", import.meta.url), "utf8"));
+  const ruleFiles = createRuleFiles(rulesDir, builtInRules, "hana", manifest.version);
   const state = restoreState(await storage.get("commandlens.state.v1", null));
   let activeRules = state.effectiveRules ?? (state.customRules.length ? mergeRules(builtInRules, state.customRules) : []);
-  let defaultRulesUpdateAvailable = false;
   const explain = (command, shell) => explainCommand(command, shell, activeRules);
 
   const adapter = createHanaAdapter();
@@ -98,7 +100,11 @@ export default defineApp(async (sdk) => {
   let eventQueue = Promise.resolve();
   let persistQueue = Promise.resolve();
   let persistenceWarning = null;
-  let taskAssociationEnabled = true;
+  const patches = [];
+  const verified = new Map();
+  const missingRoots = new Set();
+  let childTasks = [];
+  let taskAccess = true;
   let nextTaskRefreshAt = 0;
   let nextCapabilityRefreshAt = 0;
 
@@ -126,9 +132,9 @@ export default defineApp(async (sdk) => {
     }
   }
 
-  async function loadRules(replace = false) {
+  async function loadRules() {
     try {
-      const result = await ruleFiles.load(replace);
+      const result = await ruleFiles.load();
       if (!result.ok) {
         if (result.hasSnapshot) {
           const changed = JSON.stringify(state.effectiveRules) !== JSON.stringify(result.rules);
@@ -139,11 +145,10 @@ export default defineApp(async (sdk) => {
       }
       const rulesChanged = JSON.stringify(state.effectiveRules) !== JSON.stringify(result.rules);
       activeRules = state.effectiveRules = result.rules;
-      defaultRulesUpdateAvailable = result.updateAvailable;
       state.ruleError = null;
       refreshExplanations(rulesChanged);
       await schedulePersist();
-      return { ok: true, count: result.rules.length, backup: result.backup, migrated: result.migrated, preservedCustom: result.preservedCustom, conflicts: result.conflicts };
+      return { ok: true, count: result.rules.length };
     } catch (error) {
       state.ruleError = safeErrorText(error);
       await schedulePersist();
@@ -153,14 +158,38 @@ export default defineApp(async (sdk) => {
 
   await loadRules();
   let ruleQueue = Promise.resolve();
-  async function updateRules(context, replace = false) {
-    const pending = ruleQueue.then(() => loadRules(replace));
+  async function updateRules(context) {
+    const pending = ruleQueue.then(() => loadRules());
     ruleQueue = pending.catch(() => {});
     const result = await pending;
     return context.json(result, result.ok ? 200 : 422);
   }
 
-  function updateIdentityMaps(tasks = []) {
+  const validId = value => typeof value === "string" && value.length > 0 && value.length <= 2048;
+  function forgetAssociations(root) {
+    const remove = id => !root || id === root;
+    for (const [key, item] of verified) if (remove(item.root)) verified.delete(key);
+    for (const queue of [patches, pendingEvents]) {
+      for (let i = queue.length - 1; i >= 0; i--) if (remove(queue[i].rootIdAtObservation)) queue.splice(i, 1);
+    }
+    if (root) missingRoots.delete(root);
+    else missingRoots.clear();
+  }
+
+  function updateIdentityMaps(tasks) {
+    if (tasks) {
+      childTasks = tasks.filter(task => task?.type === "subagent" && validId(task.taskId))
+        .map(({ taskId, parentSessionId, parentSessionPath, metadata }) => ({
+          taskId, parentSessionId, parentSessionPath, sessionId: metadata?.sessionId,
+          sessionPath: metadata?.sessionPath, threadId: metadata?.threadId,
+        }));
+    }
+    const previous = new Map([...identityByPath.values()].map(item => [item.sessionId, item]));
+    const priorTasks = new Map(verified);
+    verified.clear();
+    const now = Date.now();
+    while (patches.length && pendingIsExpired(patches[0], now)) patches.shift();
+    missingRoots.clear();
     identityByPath = new Map();
     identityById = new Map();
     for (const binding of state.bindings) {
@@ -169,23 +198,51 @@ export default defineApp(async (sdk) => {
       identityByPath.set(binding.sessionPath, identity);
       identityById.set(binding.sessionId, identity);
     }
+    const unresolved = new Set(childTasks);
     let changed = true;
     while (changed) {
       changed = false;
-      for (const task of tasks) {
-        if (task?.type !== "subagent" || typeof task.parentSessionId !== "string") continue;
+      for (const task of unresolved) {
         const parent = identityById.get(task.parentSessionId);
-        const metadata = task.metadata && typeof task.metadata === "object" ? task.metadata : {};
-        const childSessionId = metadata.sessionId;
-        const childSessionPath = metadata.sessionPath;
-        if (!parent || typeof childSessionId !== "string" || !childSessionId || typeof childSessionPath !== "string" || !childSessionPath) continue;
-        if (typeof task.parentSessionPath === "string" && task.parentSessionPath && task.parentSessionPath !== parent.sessionPath) continue;
-        if (identityById.has(childSessionId) || identityByPath.has(childSessionPath)) continue;
-        const identity = { rootSessionId: parent.rootSessionId, sessionId: childSessionId, source: "child", sessionPath: childSessionPath };
-        identityByPath.set(childSessionPath, identity);
-        identityById.set(childSessionId, identity);
+        if (!parent || (task.parentSessionPath && task.parentSessionPath !== parent.sessionPath)) continue;
+        const root = parent.rootSessionId;
+        const matches = item => item && item.root === root && item.parent === parent.sessionId
+          && item.path === parent.sessionPath && (!task.threadId || !item.threadId || task.threadId === item.threadId)
+          && (!task.sessionId || task.sessionId === item.sessionId) && (!task.sessionPath || task.sessionPath === item.sessionPath);
+        const known = priorTasks.get(task.taskId);
+        const patch = patches.find(item => item.taskId === task.taskId && matches(item) && (!item.reply ||
+          [...priorTasks.values(), ...verified.values()].some(old => old.root === root && old.parent === parent.sessionId
+            && old.threadId === item.threadId && old.sessionId === item.sessionId && old.sessionPath === item.sessionPath)));
+        const source = validId(task.sessionId) && validId(task.sessionPath) ? task : matches(known) ? known : patch;
+        if (!source) continue;
+        const { sessionId, sessionPath } = source;
+        const existing = identityById.get(sessionId);
+        if (existing || identityByPath.has(sessionPath)) {
+          if (existing?.source !== "child" || existing.rootSessionId !== root || existing.sessionPath !== sessionPath) continue;
+        }
+        const threadId = task.threadId || source.threadId;
+        verified.set(task.taskId, { root, parent: parent.sessionId, path: parent.sessionPath, threadId, sessionId, sessionPath });
+        const identity = { rootSessionId: root, sessionId, source: "child", sessionPath };
+        identityByPath.set(sessionPath, identity);
+        identityById.set(sessionId, identity);
+        unresolved.delete(task);
         changed = true;
       }
+    }
+    for (let i = patches.length - 1; i >= 0; i--) {
+      if (verified.has(patches[i].taskId)) patches.splice(i, 1);
+    }
+    for (const task of unresolved) {
+      const parent = identityById.get(task.parentSessionId);
+      if (parent && (!task.parentSessionPath || task.parentSessionPath === parent.sessionPath)) missingRoots.add(parent.rootSessionId);
+    }
+    // A task may leave the registry before its last tool result arrives.
+    if (taskAccess) for (const record of state.records) {
+      const old = previous.get(record.sessionId);
+      if (old?.source !== "child" || old.rootSessionId !== record.rootSessionId || !identityById.has(old.rootSessionId)
+        || identityByPath.has(old.sessionPath) || identityById.has(old.sessionId)
+        || !["pending", "running", "unknown"].includes(record.status)) continue;
+      identityByPath.set(old.sessionPath, { ...old, finishing: true });
     }
   }
 
@@ -197,7 +254,10 @@ export default defineApp(async (sdk) => {
     const inFlightRoots = new Set(state.records.filter((record) => ["pending", "running", "unknown"].includes(record.status)).map((record) => record.rootSessionId));
     state.bindings = state.bindings.filter((binding) => binding.sessionId === state.activeRootId || inFlightRoots.has(binding.sessionId));
     const keep = new Set(state.bindings.map((binding) => binding.sessionId));
-    for (const [path, identity] of identityByPath) if (!keep.has(identity.rootSessionId)) identityByPath.delete(path);
+    for (const [path, identity] of identityByPath) if (!keep.has(identity.rootSessionId)) {
+      forgetAssociations(identity.rootSessionId);
+      identityByPath.delete(path);
+    }
     for (const [sessionId, identity] of identityById) if (!keep.has(identity.rootSessionId)) identityById.delete(sessionId);
   }
 
@@ -225,8 +285,26 @@ export default defineApp(async (sdk) => {
     const identity = identityByPath.get(sessionPath);
     const eventName = typeof event?.toolName === "string" ? event.toolName : "";
     const eventCallId = typeof event?.toolCallId === "string" ? event.toolCallId : "";
+    const reply = eventName === "subagent_reply" && event.type === "tool_execution_end" && !event.isError;
+    if (event.type === "block_update" || reply) {
+      if (!taskAccess || !identity || identity.finishing || identity.rootSessionId !== rootIdAtObservation) return;
+      const data = reply ? event.result?.details : event.patch;
+      const taskId = reply ? data?.taskId : event.taskId;
+      const sessionId = data?.sessionId, childPath = reply ? data?.sessionPath : data?.streamKey;
+      if (![taskId, sessionId, childPath].every(validId) || ((reply || data.threadId != null) && !validId(data.threadId))) return;
+      patches.push({ taskId, root: identity.rootSessionId, parent: identity.sessionId, path: sessionPath,
+        sessionId, sessionPath: childPath, threadId: data.threadId, reply, rootIdAtObservation, createdAt: Date.now() });
+      if (patches.length > MAX_PENDING_EVENTS) patches.shift();
+      if (childTasks.some(task => task.taskId === taskId)) {
+        updateIdentityMaps();
+        await replayPendingEvents();
+      } else await refreshChildAssociations();
+      return;
+    }
+    if (identity?.finishing && (event.type !== "tool_execution_end" || !state.records.some(record =>
+      record.sessionId === identity.sessionId && record.rootSessionId === identity.rootSessionId && record.commandId === eventCallId))) return;
     if (!identity) {
-      if (allowBuffer && rootIdAtObservation) {
+      if (taskAccess && allowBuffer && rootIdAtObservation) {
         const deferred = deferredEvent(event, sessionPath);
         if (deferred) {
           deferred.rootIdAtObservation = rootIdAtObservation;
@@ -291,7 +369,7 @@ export default defineApp(async (sdk) => {
         if (allowed) state.blockedSessionIds = state.blockedSessionIds.filter((id) => id !== binding.sessionId);
         else state.blockedSessionIds.push(binding.sessionId);
         if (!allowed) {
-          pendingEvents.splice(0, pendingEvents.length, ...pendingEvents.filter((item) => item.rootIdAtObservation !== binding.sessionId));
+          forgetAssociations(binding.sessionId);
         }
         changed = true;
       }
@@ -300,7 +378,7 @@ export default defineApp(async (sdk) => {
     const nextNotice = activeBlocked ? "聊天读取权限已撤销或未授予；命令采集已暂停。重新授予权限后请重新选择聊天。" : null;
     if (state.permissionNotice !== nextNotice) { state.permissionNotice = nextNotice; changed = true; }
     if (changed) {
-      updateIdentityMaps([]);
+      updateIdentityMaps();
       nextTaskRefreshAt = 0;
       await schedulePersist();
     }
@@ -309,14 +387,17 @@ export default defineApp(async (sdk) => {
 
   async function refreshChildAssociations() {
     const usableBindings = state.bindings.filter((binding) => !state.blockedSessionIds.includes(binding.sessionId));
-    if (!taskAssociationEnabled || !usableBindings.length || Date.now() < nextTaskRefreshAt) return;
+    if (!usableBindings.length || Date.now() < nextTaskRefreshAt) return;
     try {
       const tasks = await sdk.tasks.list({ scope: "all" });
+      taskAccess = true;
       updateIdentityMaps(tasks);
       await settleTerminalTasks(tasks);
       state.trackingNotice = null;
       await replayPendingEvents();
     } catch {
+      taskAccess = false;
+      forgetAssociations();
       updateIdentityMaps([]);
       nextTaskRefreshAt = Date.now() + 15_000;
       state.trackingNotice = "宿主未提供跨任务关联权限；主聊天仍会记录，部分子 Agent 命令可能无法归属。";
@@ -362,16 +443,8 @@ export default defineApp(async (sdk) => {
   }
 
   await refreshSessionCapabilities(true);
-  const allowedBindings = state.bindings.filter((binding) => !state.blockedSessionIds.includes(binding.sessionId));
-  const initialTasks = allowedBindings.length ? await sdk.tasks.list({ scope: "all" }).catch(() => null) : [];
-  if (initialTasks) updateIdentityMaps(initialTasks);
-  else {
-    updateIdentityMaps([]);
-    if (state.bindings.length) {
-      state.trackingNotice = "宿主未提供跨任务关联权限；主聊天仍会记录，部分子 Agent 命令可能无法归属。";
-      nextTaskRefreshAt = Date.now() + 15_000;
-    }
-  }
+  updateIdentityMaps([]);
+  await refreshChildAssociations();
 
   const subscribeReceipt = await sdk.bus.subscribe((event, sessionPath) => {
     const rootIdAtObservation = state.activeRootId;
@@ -401,14 +474,16 @@ export default defineApp(async (sdk) => {
       if (sessionId !== null) {
         if (sessionId !== state.activeRootId) return context.json({ error: "当前聊天已切换，请重新发起清理。" }, 409);
         state.records = state.records.filter((record) => record.rootSessionId !== sessionId);
-        pendingEvents.splice(0, pendingEvents.length, ...pendingEvents.filter((item) => item.rootIdAtObservation !== sessionId));
+        forgetAssociations(sessionId);
       } else {
         state.records = [];
         state.nextSequence = 1;
-        pendingEvents.length = 0;
+        forgetAssociations();
         state.bindings = state.bindings.filter((binding) => binding.sessionId === state.activeRootId);
-        updateIdentityMaps([]);
       }
+      if (sessionId) childTasks = childTasks.filter(task => identityById.get(task.parentSessionId)?.rootSessionId !== sessionId);
+      else childTasks = [];
+      updateIdentityMaps();
       const revision = state.clearRevision = state.nextRevision++;
       await schedulePersist();
       if (persistenceWarning) return context.json({ error: "清理结果未能保存，请重试。" }, 500);
@@ -418,7 +493,6 @@ export default defineApp(async (sdk) => {
     return pending;
   }
 
-  const manifest = JSON.parse(await readFile(new URL("./manifest.json", import.meta.url), "utf8"));
   const updatesDir = join(dataDir, "updates");
   const update = createUpdater({
     dir: updatesDir, current: manifest.version, kind: "hana",
@@ -456,14 +530,19 @@ export default defineApp(async (sdk) => {
         commandLimit: MAX_COMMAND_LENGTH,
         outputLimit: MAX_OUTPUT_LENGTH,
         ruleError: state.ruleError,
-        defaultRulesUpdateAvailable,
         permissionNotice: state.permissionNotice,
-        trackingNotice: state.trackingNotice,
+        trackingNotice: state.trackingNotice || (missingRoots.has(rootId) ? "宿主缺少子会话关联信息，当前聊天的部分子命令无法归属。" : null),
         persistenceWarning,
       });
     });
 
-    app.post("/bind", async (context) => {
+    app.post("/bind", context => {
+      const pending = eventQueue.then(() => bind(context));
+      eventQueue = pending.catch(() => {});
+      return pending;
+    });
+
+    async function bind(context) {
       let body;
       try { body = await context.req.json(); } catch { return context.json({ error: "会话选择数据无效。" }, 400); }
       if (body?.sessionId === null) {
@@ -500,13 +579,17 @@ export default defineApp(async (sdk) => {
         lastBoundAt: Date.now(),
       };
       const inFlightRoots = new Set(state.records.filter((record) => ["pending", "running", "unknown"].includes(record.status)).map((record) => record.rootSessionId));
-      state.bindings = [...state.bindings.filter((item) => item.sessionId === binding.sessionId || inFlightRoots.has(item.sessionId)), binding].slice(-MAX_BINDINGS);
+      for (const item of state.bindings) {
+        if (item.sessionId === binding.sessionId ? item.sessionPath !== binding.sessionPath : !inFlightRoots.has(item.sessionId))
+          forgetAssociations(item.sessionId);
+      }
+      state.bindings = [...state.bindings.filter(item => item.sessionId !== binding.sessionId && inFlightRoots.has(item.sessionId)), binding].slice(-MAX_BINDINGS);
       state.activeRootId = binding.sessionId;
-      updateIdentityMaps([]);
+      updateIdentityMaps();
       await schedulePersist();
       await refreshChildAssociations();
       return context.json({ ok: true, session: { sessionId: binding.sessionId, title: binding.title } });
-    });
+    }
 
     app.post("/clear", (context) => clearRecords(context));
     app.post("/clear-session", async (context) => {
@@ -522,7 +605,6 @@ export default defineApp(async (sdk) => {
       });
     }
     app.post("/rules/reload", (context) => updateRules(context));
-    app.post("/rules/replace-defaults", (context) => updateRules(context, true));
   });
 
   try { await sdk.logger.info("命令透镜已启动。"); } catch { /* logging is optional */ }

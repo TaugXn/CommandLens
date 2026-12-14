@@ -1,3 +1,4 @@
+import { fitCommandTitle, explanationContent } from "./explanation.mjs";
 import { mountProgramUpdates } from "./updates.mjs";
 import { createPanelPoller } from "./polling.mjs";
 import { createHanaAppUiSdk } from "./sdk.js";
@@ -18,7 +19,8 @@ let revision = 0;
 let pinnedToBottom = true;
 let activeListener = null;
 let stopped = false;
-let feedbackTimer = null;
+const noticeTimers = new Map();
+let previousNotice = "", snapshotError = "";
 let chromeListener = null;
 
 function followTheme() {
@@ -62,16 +64,14 @@ async function api(path, init) {
   return body;
 }
 
-function showNotice(message, error = false, target = feedback, timeout = error ? 0 : 3000) {
+function showNotice(message, error = false, target = feedback) {
   const follow = pinnedToBottom;
   target.textContent = message || "";
   target.hidden = !message;
   target.classList.toggle("error", error);
   if (follow) list.scrollTop = list.scrollHeight;
-  if (target === feedback) {
-    clearTimeout(feedbackTimer);
-    if (message && timeout) feedbackTimer = setTimeout(() => showNotice(""), timeout);
-  }
+  clearTimeout(noticeTimers.get(target));
+  if (message) noticeTimers.set(target, setTimeout(() => showNotice("", false, target), 3000));
 }
 
 function isAtBottom() {
@@ -116,12 +116,12 @@ function renderRecord(record) {
   status.setAttribute("aria-label", label);
   line.append(badge, type, command, status);
   const summaryText = isFile ? record.fileView.summary : record.explanation?.summary ?? "解释暂不可用。";
-  const summary = textElement("span", "record-summary", !isFile && expanded.has(record.id)
-    ? record.explanation?.summaryLines?.join("\n") || summaryText : summaryText);
+  if (!isFile) fitCommandTitle(record.explanation || {}, expanded.has(record.id))(command);
+  const summary = textElement("span", "record-summary", isFile ? summaryText : "");
   article.title = isFile ? record.fileView.items.map((item) => item.description).join("\n")
     : [record.explanation?.summaryLines?.join("\n") || summaryText, ...(record.explanation?.effects ?? [])].join("\n");
   button.append(line);
-  if (isFile && summaryText || !isFile && expanded.has(record.id)) button.append(summary);
+  if (isFile && summaryText) button.append(summary);
   button.addEventListener("click", () => {
     if (expanded.has(record.id)) expanded.delete(record.id);
     else expanded.add(record.id);
@@ -162,6 +162,17 @@ function renderRecord(record) {
       article.append(detail);
       return article;
     }
+    summary.setAttribute("aria-label", "命令翻译");
+    summary.append(...explanationContent((tag, props, ...children) => {
+      const element = document.createElement(tag);
+      for (const [key,value] of Object.entries(props)) {
+        if (key === "style") Object.assign(element.style,value);
+        else element.setAttribute(key,value);
+      }
+      element.append(...children);
+      return element;
+    }, record.explanation || {}));
+    detail.append(summary);
     const originalDetails = document.createElement("details");
     originalDetails.className = "output-details";
     originalDetails.dataset.section = "original";
@@ -256,8 +267,11 @@ function applySnapshot(snapshot, full) {
   }
   revision = snapshot.revision;
   const notices = [snapshot.ruleError, snapshot.permissionNotice, snapshot.trackingNotice, snapshot.persistenceWarning].filter(Boolean);
-  byId("rule-upgrade").hidden = !snapshot.defaultRulesUpdateAvailable;
-  showNotice(notices.join(" · "), Boolean(snapshot.ruleError || snapshot.persistenceWarning), notice);
+  const message = notices.join(" · ");
+  if (message !== previousNotice) {
+    previousNotice = message;
+    showNotice(message, Boolean(snapshot.ruleError || snapshot.persistenceWarning), notice);
+  }
   if (changed) renderList();
   return changed;
 }
@@ -272,8 +286,16 @@ async function loadSnapshot(full = false, isCurrent = () => true) {
 }
 
 const poller = createPanelPoller(async (background, isCurrent) => {
-  try { return await loadSnapshot(!background, isCurrent); }
-  catch (error) { if (isCurrent()) showNotice(error.message, true); }
+  try {
+    const changed = await loadSnapshot(!background, isCurrent);
+    if (isCurrent()) snapshotError = "";
+    return changed;
+  } catch (error) {
+    if (isCurrent() && snapshotError !== error.message) {
+      snapshotError = error.message;
+      showNotice(error.message, true);
+    }
+  }
 }, 1800);
 
 async function chooseSession(session) {
@@ -286,6 +308,8 @@ async function chooseSession(session) {
   outputExpanded.clear();
   originalExpanded.clear();
   emptyState.textContent = session ? "当前聊天还没有可显示的记录" : "尚未选择聊天";
+  previousNotice = snapshotError = "";
+  showNotice("", false, notice);
   showNotice("");
   renderList(false);
   try {
@@ -325,7 +349,7 @@ async function openRules(kind) {
     showNotice("");
     return true;
   } catch (error) {
-    showNotice((error.message || "打开规则文件失败。") + (path ? " " + path : ""), true, feedback, 10_000);
+    showNotice((error.message || "打开规则文件失败。") + (path ? " " + path : ""), true);
   } finally { openingRules = false; }
 }
 
@@ -387,31 +411,12 @@ async function clearRecords(sessionId = null) {
   } catch (error) { showNotice(error.message || "清空记录失败。", true); }
 }
 
-async function replaceDefaults() {
-  const button = byId("replace-defaults");
-  button.disabled = true;
-  try {
-    const { backup, migrated, preservedCustom, conflicts } = await api("/rules/replace-defaults", { method: "POST" });
-    await poller.refresh();
-    showNotice(`默认规则已更新，保留自定义规则 ${preservedCustom} 条，其中从默认区迁入 ${migrated} 条。${conflicts?.length ? `同 ID 冲突保留自定义区优先：${conflicts.join("、")}。` : ""}${backup ? "备份文件：" + backup : "原默认文件已删除，无需备份。"}`, false, feedback, 0);
-  } catch (error) {
-    showNotice(error.message || "替换默认规则失败。", true);
-    await poller.refresh().catch(() => {});
-  } finally { button.disabled = false; }
-}
-
-byId("replace-defaults").addEventListener("click", () => confirmAction(
-  "更新随包默认规则？将先备份现有默认文件。默认规则的改写、删除和清空会重置。自行新增的规则、自定义区及笔记会保留，同 ID 的自定义规则仍优先。",
-  "保留自增规则并更新词典",
-  replaceDefaults,
-));
-
 const program = mountProgramUpdates(byId("program-update"), input => api("/updates", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
 }), async path => {
   const result = await hana.resources.open({ resource: { kind: "local-file", path }, mode: "preview" });
   if (!result.opened) throw new Error("无法打开 ZIP。");
-});
+}, showNotice);
 const actions = new Map([
   ["open-builtin", () => openRules("builtin")],
   ["open-custom", () => openRules("custom")],
@@ -493,7 +498,7 @@ const stopTheme = followTheme();
 window.addEventListener("beforeunload", () => {
   stopped = true;
   poller.stop();
-  clearTimeout(feedbackTimer);
+  for (const timer of noticeTimers.values()) clearTimeout(timer);
   activeListener?.();
   chromeListener?.();
   stopTheme();

@@ -60,7 +60,9 @@ export function incrementAction(text) {
 
 // Examine a small set of complete statements. Never load a path or execute code.
 function scriptStatements(body, python) {
-  if (!body || body.length > 6000 || /\\\r?\n/.test(body)) return [];
+  if (!body) return [];
+  const clipped = body.length > 6000;
+  body = body.slice(0,6000);
   const statements = [];
   let start = 0, quote = "", stack = "";
   for (let i = 0; i <= body.length; i++) {
@@ -81,19 +83,42 @@ function scriptStatements(body, python) {
       i--;
       continue;
     }
-    if (!python && body.startsWith("/*", i)) return [];
+    if (!python && body.startsWith("/*", i)) break;
     if ("([{".includes(c)) stack += c;
     if (")]}".includes(c)) {
-      if (!stack || "([{".indexOf(stack.at(-1)) !== ")]}".indexOf(c)) return [];
+      if (!stack || "([{".indexOf(stack.at(-1)) !== ")]}".indexOf(c)) break;
       stack = stack.slice(0, -1);
     }
     if (!stack && (c === ";" || c === "\n")) {
+      if (clipped && i === body.length || statements.length >= 100) break;
       const part = body.slice(start, i);
-      if (part.trim()) statements.push({ text: part.trim(), indented: python && start && body[start - 1] === "\n" && /^\s/.test(part) });
+      if (part.trim()) statements.push({ text: part.trim(), indented: python && /^\s/.test(body.slice(body.lastIndexOf("\n", start-1)+1,i)) });
       start = i + 1;
     }
   }
-  return stack || quote || statements.length > 100 ? [] : statements;
+  if (start <= body.length) statements.push({ text: "?" });
+  return statements;
+}
+
+// Split only at the current expression level. Nested arguments are visited separately.
+function expressionParts(text, separator) {
+  let quote = "", depth = 0, start = 0;
+  const parts = [];
+  for (let i=0; i<text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === "\\") i++;
+      else if (ch === quote) quote = "";
+    } else if ("'\"\x60".includes(ch)) quote = ch;
+    else if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch)) depth--;
+    else if (!depth && text.startsWith(separator,i)) {
+      parts.push(text.slice(start,i).trim());
+      i += separator.length - 1;
+      start = i + 1;
+    }
+  }
+  return [...parts, text.slice(start).trim()];
 }
 
 function scriptActions(body, python) {
@@ -101,8 +126,134 @@ function scriptActions(body, python) {
   let path = false, image = false, os = false, browser, chromium, folder, fs, page, partial = false;
   const actions = [];
   const paths = new Map();
-  let names, candidate;
-  for (const { text, indented } of statements) {
+  const imports = new Map(), constants = new Map();
+  let names, candidate, condition, handle, json = false, visited = 0;
+  const literal = text => /^(['"])([^'"\\]*)\1$/.exec(text)?.[2];
+  function visit(call, when = "", depth = 0) {
+    if (depth > 12 || ++visited > 400) return false;
+    const next = (s, guard = when) => visit(s, guard, depth+1);
+    const add = action => actions.push({ ...action, when });
+    if (python) {
+      const choice = expressionParts(call," if ");
+      if (choice.length === 2) {
+        const branches = expressionParts(choice[1]," else ");
+        if (branches.length !== 2) return false;
+        const exists = path && /^Path\((['"])([^'"\\]+)\1\)\.exists\(\)$/.exec(branches[0]);
+        const ok = next(choice[0], "仅当 " + (exists ? exists[2] + " 存在" : branches[0] + " 成立") + "时");
+        return next(branches[1],"否则") && ok;
+      }
+    } else {
+      for (const op of ["||","&&","+"]) {
+        const parts = expressionParts(call,op);
+        if (parts.length < 2) continue;
+        let ok = true;
+        for (const [i,part] of parts.entries()) {
+          const guard = i && op !== "+" ? (when ? when + "，且" : "") + "前一结果为" + (op === "&&" ? "真值" : "假值") + "时" : when;
+          if (!next(part,guard)) ok = false;
+        }
+        return ok;
+      }
+    }
+    const wrapper = /^(print|len|json\.loads|console\.log|JSON\.parse)\((.*)\)$/s.exec(call);
+    if (wrapper && (python ? ["print","len"].includes(wrapper[1]) || json && wrapper[1] === "json.loads" : ["console.log","JSON.parse"].includes(wrapper[1]))) {
+      const start = actions.length;
+      const args = expressionParts(wrapper[2],",");
+      const output = ["print","console.log"].includes(wrapper[1]);
+      if (output && when && args.length === 1 && (literal(args[0]) != null || /^\d+$/.test(args[0]))) {
+        add({label:"输出",target:args[0]});
+        return true;
+      }
+      let ok = true;
+      for (const arg of args) if (!next(arg)) ok = false;
+      if (actions.length === start) return false;
+      const last = actions.at(-1);
+      const length = wrapper[1] === "len";
+      const meaning = output ? "输出结果" : length ? last.unit || "长度" : "解析 JSON";
+      last.scope = [last.scope, length ? "计算" + meaning : meaning].filter(Boolean).join("，");
+      if (length) last.count = meaning;
+      return ok;
+    }
+    const chain = expressionParts(call,".");
+    let mode, target, scope, unit, data;
+    if (python) {
+      const receiver = chain.shift();
+      const direct = path && /^Path\(\s*([rR]?)(['"])([^'"]+)\2\s*\)$/.exec(receiver);
+      const opened = /^open\((.*)\)$/s.exec(receiver);
+      if (opened || handle && receiver === handle.name) {
+        const args = opened ? expressionParts(opened[1],",") : handle.args;
+        target = literal(args[0]);
+        const option = args[1]?.replace(/^mode\s*=\s*/,"");
+        const flag = !option || /^encoding\s*=/.test(option) ? "r" : literal(option);
+        if (!target || !flag || !/^[warx]b?$/.test(flag)) return false;
+        mode = flag[0];
+        const method = /^(read|write)\((.*)\)$/s.exec(chain.shift() || "");
+        if (method?.[1] === "write") {
+          if (mode === "r") return false;
+          data = method[2];
+          if (/open\(|\.read/.test(data)) {
+            add({label:"打开",target,suffix:mode==="w" ? "（同名时覆盖）" : "（准备写入）"});
+            if (!next(data)) partial = true;
+            mode = "update";
+          }
+        } else if (method && mode !== "r") return false;
+        unit = flag.endsWith("b") ? "字节数" : "字符数";
+      } else if (direct || paths.has(receiver)) {
+        if (direct && !direct[1] && direct[3].includes("\\")) return false;
+        target = direct ? direct[3] : paths.get(receiver);
+        const method = /^(read_text|read_bytes|write_text|write_bytes|iterdir|glob|unlink|exists)\((.*)\)$/s.exec(chain.shift() || "");
+        if (!method) return false;
+        mode = ["glob","iterdir"].includes(method[1]) ? "dir" : method[1][0];
+        if (mode === "w") data = expressionParts(method[2],",")[0];
+        if (method[1] === "glob") scope = "按条件查找 " + method[2];
+        unit = method[1] === "read_text" ? "字符数" : "字节数";
+      } else if (os && receiver === "os") {
+        target = /^(?:listdir|scandir)\(\s*(['"])([^'"\\]+)\1\s*\)$/.exec(chain.shift() || "")?.[2];
+        mode = "dir";
+      }
+    } else {
+      let method = chain.shift();
+      if (method === fs || /^require\(['"](?:node:)?fs['"]\)$/.test(method)) {
+        if (chain[0] === "promises") chain.shift();
+        method = chain.shift();
+      } else {
+        const id = method.split("(")[0];
+        if (!imports.has(id)) return false;
+        method = imports.get(id) + method.slice(id.length);
+      }
+      const node = /^(readFile|writeFile|appendFile|readdir)(?:Sync)?\((.*)\)$/s.exec(method || "");
+      if (!node) return false;
+      const args = expressionParts(node[2],",");
+      target = literal(args[0]) || constants.get(args[0]);
+      mode = node[1] === "readdir" ? "dir" : node[1][0];
+      if (["w","a"].includes(mode)) {
+        data = args[1];
+        if (!data || args.length > 3 || data.startsWith("...")) mode = "unknown";
+        if (args[2] && !literal(args[2])) {
+          const obj = /^\{(.*)\}$/s.exec(args[2]);
+          const flags = obj && expressionParts(obj[1],",").filter(x=>x && !/^encoding\s*:\s*['"][\w-]+['"]$/.test(x));
+          if (!flags || flags.length) mode = flags?.length === 1 && /^flag\s*:\s*['"](a|w|ax|wx)['"]$/.exec(flags[0])?.[1] || "unknown";
+        }
+      }
+    }
+    if (!target) return false;
+    if (data && mode !== "update" && literal(data) == null && !/^(?:\w+|b['"].*['"]|JSON\.stringify\(\{[^()]*\}\))$/.test(data) && !next(data)) partial = true;
+    const label = { u:"删除", dir:"查看", r:"读取", w:"写入", update:"写入", a:"追加", wx:"新建", ax:"新建", x:"新建", unknown:"写入", e:"检查" }[mode];
+    const suffix = { dir:" 文件夹中的内容", w:"（同名时覆盖）", unknown:"（写入方式未知）", e:" 是否存在" }[mode] || "";
+    for (const part of chain) {
+      const meaning = { "trim()":"去除首尾空白", "toString()":"转换为文本", "splitlines()":"分行", length:"计算长度" }[part] || (/^split\(.*\)$/.test(part) && "分割文本");
+      if (!meaning) { partial = true; break; }
+      scope = [scope,meaning].filter(Boolean).join("，");
+    }
+    add({label,target,suffix,scope,unit});
+    return true;
+  }
+  for (let { text, indented } of statements) {
+    if (!indented) condition = handle = null;
+    if (indented && (condition || handle)) {
+      if (/^(?:def |class |if |from |import |\w+\s*(?:,|[-+*/]?=))/.test(text)) { partial = true; break; }
+      if (!visit(text,condition)) partial = true;
+      continue;
+    }
     if (indented) {
       const child = names && /^(\w+)\s*=\s*(\w+)\s*\/\s*(['"])([^'"\\]+)\3\s*\/\s*(\w+)$/.exec(text);
       if (child && child[5] === names.item && paths.has(child[2])) {
@@ -132,6 +283,23 @@ function scriptActions(body, python) {
       paths.delete(batch[1]);
       continue;
     }
+    if (python && text === "import json") { json = true; continue; }
+    const withOpen = python && /^with open\((.*)\) as (\w+):$/.exec(text);
+    if (withOpen) {
+      handle = {name:withOpen[2],args:expressionParts(withOpen[1],",")};
+      if (handle.args[1] && !/^encoding\s*=|^['"]r[b]?['"]$/.test(handle.args[1])) {
+        if (!visit("open(" + withOpen[1] + ")")) partial = true;
+      }
+      continue;
+    }
+    const branch = python ? /^if ([^:]+):\s*(.*)$/.exec(text) : /^if\s*\((\w+)\)\s*(.+)$/.exec(text);
+    if (branch) {
+      const exists = /^(\w+)\.exists\(\)$/.exec(branch[1]);
+      condition = "仅当 " + (exists && paths.has(exists[1]) ? paths.get(exists[1]) + " 存在" : branch[1] + " 成立") + "时";
+      if (/^\w+\s*(?:,|[-+*/]?=)/.test(branch[2])) { partial = true; break; }
+      if (branch[2] && !visit(branch[2],condition)) partial = true;
+      continue;
+    }
     if (python && /^(?:def|async def|class|if|elif|else|while|try|except|with)\b/.test(text)) { partial = true; break; }
     if (python && text === "from pathlib import Path") { path = true; continue; }
     if (python && text === "from PIL import Image") { image = true; continue; }
@@ -141,9 +309,26 @@ function scriptActions(body, python) {
     const mod = !python && /^(?:(?:const|let|var)\s+(\w+)\s*=\s*require\(\s*['"](?:node:)?fs(?:\/promises)?['"]\s*\)|import\s+(?:\*\s+as\s+)?(\w+)\s+from\s+['"](?:node:)?fs(?:\/promises)?['"])$/.exec(text);
     if (mod) { fs = mod[1] || mod[2]; continue; }
     if (!python && /^(?:const\s*\{\s*chromium\s*\}\s*=\s*require\(['"]playwright['"]\)|import\s*\{\s*chromium\s*\}\s*from\s*['"]playwright['"])$/.test(text)) { chromium = true; continue; }
+    const named = !python && /^(?:(?:const|let|var)\s*\{([^}]+)\}\s*=\s*require\(['"](?:node:)?fs(?:\/promises)?['"]\)|import\s*\{([^}]+)\}\s*from\s*['"](?:node:)?fs(?:\/promises)?['"])$/.exec(text);
+    if (named) {
+      for (const entry of (named[1] || named[2]).split(",")) {
+        const [method, alias] = entry.trim().split(/\s*(?::|\bas\b)\s*/);
+        imports.set(alias || method,method);
+      }
+      continue;
+    }
+    if (python && (/^(?:from|import)\b/.test(text) || /^\w+\s*(?:,|[-+*/]=)/.test(text))) { partial = true; break; }
+    if (!python && (/^\w+\s*(?:\.\w+\s*=|[-+*/]=)/.test(text) || /^(?:\(?\{.*\}\s*=|import\b)/.test(text))) { partial = true; break; }
     const assignment = /^(?:(?:const|var|let)\s+)?(\w+)\s*=\s*(?!=)/.exec(text);
     const dest = assignment?.[1];
     let call = text.slice(assignment?.[0].length || 0).replace(/^await\s+/, "");
+    if (!python && dest) {
+      if (dest === "require" || dest === fs) { partial = true; break; }
+      imports.delete(dest);
+      constants.delete(dest);
+      if (literal(call)) { constants.set(dest,literal(call)); continue; }
+    }
+    if (python && dest && ["Path","open","os","json","Image"].includes(dest)) { partial = true; break; }
     if (python && path) {
       const direct = /^Path\((['"])([^'"\\]+)\1\)$/.exec(call) || /^Path\([rR](['"])([^'"]+)\1\)$/.exec(call);
       const child = /^(\w+)\s*\/\s*(['"])([^'"\\/:][^'"\\:]*)\2$/.exec(call);
@@ -166,36 +351,8 @@ function scriptActions(body, python) {
       if (web) { actions.push({ label: web[1] === "goto" ? "打开网页" : "点击", target: web[3] }); continue; }
       if (shot) { actions.push({ label: "截图", target: shot[2], suffix: "（同名时覆盖）" }); continue; }
     }
-    const pathlib = python && path && /^Path\(\s*([rR]?)(['"])([^'"]+)\2\s*\)\.(read_text|read_bytes|write_text|write_bytes|iterdir|glob|unlink)\((.*)\)$/s.exec(call);
-    const opened = python && /^open\(\s*(['"])([^'"\\]+)\1\s*(?:,\s*(?:mode\s*=\s*)?['"]([warx]b?)['"])?\s*\)(?:\.(?:read|write)\(.*\))?$/.exec(call);
-    const directory = python && os && /^os\.(?:listdir|scandir)\(\s*(['"])([^'"\\]+)\1\s*\)$/.exec(call);
-    const node = !python && /^(\w+)\.(?:promises\.)?(readFile|writeFile|appendFile|readdir)(?:Sync)?\(\s*(['"])([^'"\\]+)\3\s*(?:,\s*([\s\S]+))?\)$/.exec(call);
-    let mode, target, scope;
-    if (pathlib && (pathlib[1] || !pathlib[3].includes("\\"))) {
-      target = pathlib[3];
-      mode = /^(glob|iterdir)$/.test(pathlib[4]) ? "dir" : pathlib[4][0];
-      if (pathlib[4] === "glob") scope = "按条件查找 " + pathlib[5];
-    } else if (opened) { mode = opened[3]?.[0] || "r"; target = opened[2]; }
-    else if (directory) { mode = "dir"; target = directory[2]; }
-    else if (node && node[1] === fs) {
-      target = node[4];
-      mode = node[2] === "readdir" ? "dir" : node[2][0];
-      if (["w","a"].includes(mode)) {
-        const args = /^(?:'[^']*'|"[^"]*"|\w+)(?:\s*,\s*(?:['"][\w-]+['"]|\{([^{}]*)\}))?$/.exec(node[5] || "");
-        if (!args) mode = "unknown";
-        else if (args[1]?.trim()) {
-          const options = args[1].split(",").map(item => item.trim()).filter(Boolean);
-          const flags = options.filter(item => !/^encoding\s*:\s*['"][\w-]+['"]$/.test(item));
-          if (flags.length) mode = flags.length === 1 && /^flag\s*:\s*['"](a|w|ax|wx)['"]$/.exec(flags[0])?.[1] || "unknown";
-        }
-      }
-    }
-    if (target) {
-      const label = { u: "删除", dir: "查看", r: "读取", w: "写入", a: "追加", wx: "新建", ax: "新建", x: "新建", unknown: "写入" }[mode];
-      const suffix = { dir: " 文件夹中的内容", w: "（同名时覆盖）", unknown: "（写入方式未知）" }[mode] || "";
-      actions.push({ label, target, suffix, scope });
-    } else if (!/^(?:print|console\.log)\((?:['"][^'"]*['"]|[\w.]+)\)$/.test(call)) partial = true;
-    if (dest && [fs, page, browser, "Path", "os", "Image", "open", "require"].includes(dest) || !target && /^(?:\w+\.)?\w+\s*=(?!=)/.test(text) && !assignment) break;
+    if (!visit(call,condition) && !/^(?:print|console\.log)\((?:['"][^'"]*['"]|[\w.]+)\)$/.test(call)) partial = true;
+    if (dest && [fs,page,browser,"Path","os","Image","open","require"].includes(dest)) break;
   }
   return { actions, partial };
 }
@@ -222,13 +379,16 @@ export function scriptOperation(step, input, make, shorten) {
   const kind = inline ? "内嵌" : "临时";
   const body = inline ? (inline[1] || (!args[1]?.dynamic && args[1]?.value)) : (!first || first === "-") && input?.body;
   const { actions, partial } = scriptActions(body, python);
-  if (!actions.length) return make("运行", `${kind} ${lang} 脚本`, `运行${kind} ${lang} 脚本，暂时无法确定具体操作`, [], 1);
+  if (!actions.length) return make("运行", `${kind} ${lang} 脚本`, `运行${kind} ${lang} 脚本（具体操作未知）`, [], 1);
   const write = actions.find(a => a.label === "删除") || actions.find(a => ["写入","追加","新建","截图"].includes(a.label));
   const main = write || actions[0];
-  const lines = actions.map(a => `${lang} 脚本${a.label} ${a.target}${a.suffix || ""}${a.scope ? "，" + a.scope : ""}`);
-  const title = (main.label === "删除" && main.scope ? "指定文件（仅存在时）" : shorten(main.target) + (main.suffix || ""));
+  const lines = actions.map(a => (a.when ? a.when + "，" : "") + `${lang} 脚本${a.label} ${a.target}${a.suffix || ""}${a.scope ? "，" + a.scope : ""}`);
+  if (main.count && !write && !partial && actions.length === 1)
+    return make("统计", shorten(main.target) + " 的" + main.count, lines, [], 2);
+  const opened = actions.find(a => a.label === "打开" && a.target === main.target);
+  const title = (main.label === "删除" && main.scope ? "指定文件（仅存在时）" : shorten(main.target) + (main.suffix || opened?.suffix || "")) + (main.when ? "（" + main.when + "）" : "");
   if (partial) return make("运行", `脚本（含${main.label} ${title} 等操作）`, [...lines, "其余操作未完全识别"], [], write ? 5 : 3);
   if (actions[0].label === "打开网页" && actions.every(a => ["打开网页","点击","截图"].includes(a.label)) && actions.length > 1)
     return make("打开", "网页并" + actions.slice(1).map(a => a.label).join("、"), lines, [], write ? 5 : 3);
-  return make(main.label, title + (actions.length > 1 ? " 等操作" : ""), lines, [], write ? 5 : 2);
+  return make(main.label, title + (actions.length > 1 && !write ? " 等操作" : ""), lines, [], write ? 5 : 2);
 }

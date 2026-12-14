@@ -1,10 +1,10 @@
 import { mountProgramUpdates } from "./updates.mjs";
 import { mountRuleControls } from "./rule-controls.mjs";
 import { replaceRecordList } from "./record-list.mjs";
-import { createPanelPoller } from "./polling.mjs";
+import { createPanelPoller, panelStatus } from "./polling.mjs";
 
 const list = document.getElementById("records");
-const status = document.getElementById("status");
+const setStatus = panelStatus(document.getElementById("status"));
 let previous;
 const recordsUrl = `./records${window.location.search}`;
 
@@ -19,15 +19,16 @@ async function update(background, isCurrent) {
       replaceRecordList(list, JSON.parse(json));
       previous = json;
     }
-    status.textContent = list.childElementCount ? "" : "当前会话暂无记录";
+    setStatus(list.childElementCount ? "" : "当前会话暂无记录");
     return changed;
   } catch {
-    if (isCurrent()) status.textContent = "无法读取当前会话";
+    if (isCurrent()) setStatus("无法读取当前会话", true);
   }
 }
 
 const poller = list ? createPanelPoller(update) : null;
-window.addEventListener("beforeunload", () => poller?.stop());
+window.addEventListener("beforeunload", () => { poller?.stop(); if (list) setStatus(""); });
+if (list) setStatus("正在读取当前会话", true);
 void poller?.refresh();
 
 async function ruleRequest(action) {

@@ -14,6 +14,7 @@ export function panelRecord(record) {
     command: record.fullCommand,
     label: record.explanation.label,
     title: record.explanation.title,
+    display: record.explanation.display,
     summary: record.explanation.summary,
     summaryLines: Array.isArray(record.explanation.summaryLines) ? record.explanation.summaryLines : [],
     details: record.explanation.details,

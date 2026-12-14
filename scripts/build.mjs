@@ -85,16 +85,19 @@ const runtimeSdk = new Set([
 ]);
 await cp(scaffoldApp, output, { recursive: true, force: true, filter(source) {
   const relative = path.relative(scaffoldApp, source).split(path.sep).join("/");
+  if (relative === "ui/assets/app-ui.js") return false;
   if (/\.(?:map|d\.ts)$/.test(relative)) return false;
   return !relative.startsWith("sdk/") || relative === "sdk/app-contract" || runtimeSdk.has(relative);
 } });
 await cp(path.join(root, "app"), output, { recursive: true, force: true });
-await cp(path.join(root, "README.md"), path.join(output, "README.md"), { force: true });
 await cp(path.join(root, "LICENSE"), path.join(output, "LICENSE"));
 await cp(path.join(root, "licenses", "HANA-SDK-APACHE-2.0.txt"), path.join(output, "sdk", "LICENSE-APACHE-2.0.txt"));
 await rm(scaffoldRoot, { recursive: true, force: true });
 const entries = await readdir(output);
 const { version } = JSON.parse(await readFile(path.join(output, "manifest.json"), "utf8"));
+const readme = await readFile(path.join(root, "README.md"), "utf8");
+await writeFile(path.join(output, "README.md"), readme.replace(/\]\((CHANGELOG\.md|docs\/DEVELOPMENT\.md|integrations\/dsh\/README\.md)\)/g,
+  "](https://github.com/TaugXn/CommandLens/blob/v" + version + "/$1)"));
 const files = (await readdir(output, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile())
   .map(entry => path.relative(output, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"));
 await writeFile(path.join(output, "release.json"), JSON.stringify({ version, files: [...files.sort(), "release.json"] }));

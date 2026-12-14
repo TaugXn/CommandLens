@@ -13,8 +13,8 @@ const browser = process.env.COMMANDLENS_BROWSER || "C:/Program Files (x86)/Micro
 const html = (await readFile(path.join(root, "app/ui/panel.html"), "utf8"))
   .replace(/<link[^>]+>/g, "").replace(/<script[^>]*src=[^>]+><\/script>/g, "");
 const css = await readFile(path.join(root, "app/ui/assets/panel.css"), "utf8");
-const ui = (await readFile(path.join(root, "app/ui/assets/updates.mjs"), "utf8")).replace(/^export /gm, "") + "\n" + (await readFile(path.join(root, "app/ui/assets/polling.mjs"), "utf8")).replace(/^export /gm, "") + "\n" + (await readFile(path.join(root, "app/ui/assets/panel.js"), "utf8")).replace(/^import .*;\r?\n/gm, "");
-const cases = [{ height: 90, actions: false, update: false }, { height: 180, actions: false, update: false }, { height: 300, actions: true, update: true }, { height: 220, actions: false, update: true }, { height: 400, interaction: true }];
+const ui = (await readFile(path.join(root, "app/ui/assets/explanation.mjs"), "utf8")).replace(/^export /gm, "") + "\n" + (await readFile(path.join(root, "app/ui/assets/updates.mjs"), "utf8")).replace(/^export /gm, "") + "\n" + (await readFile(path.join(root, "app/ui/assets/polling.mjs"), "utf8")).replace(/^export /gm, "") + "\n" + (await readFile(path.join(root, "app/ui/assets/panel.js"), "utf8")).replace(/^import .*;\r?\n/gm, "");
+const cases = [{ height: 90, actions: false }, { height: 180, actions: false }, { height: 300, actions: true }, { height: 220, actions: false }, { height: 400, interaction: true }];
 const server = createServer((request, response) => {
   const index = Number(new URL(request.url, "http://127.0.0.1").pathname.slice(1));
   const fixture = cases[index];
@@ -26,16 +26,20 @@ const server = createServer((request, response) => {
       const fixtureRecords = [{id:'terminal',kind:'terminal',command:'Write-Output "first line"\\nWrite-Output "second line"',commandTruncated:true,output:'first output\\nsecond output',outputTruncated:true,status:'succeeded',exitCode:0,explanation:{label:'显示',title:'两行文本',summary:'显示 两行文本',summaryLines:['显示第一行','显示第二行'],effects:[]},startedAt:Date.now(),sequence:1,revision:1}];
       let chromeActions, chromeCallback;
       const opened = [];
-      let allowOpen = true;
+      let allowOpen = true, latest = false;
       window.createHanaAppUiSdk = () => ({
         chrome: {set:async value=>{chromeActions=value.actions},onAction:fn=>{chromeCallback=fn;return ()=>{}}},
         resources:{open:async value=>{opened.push(value.resource.path);return {opened:allowOpen}}},
-        ready(){}, theme:{subscribe:()=>()=>{}}, sessions:{getActive:async()=>fixtureSession,onActiveChanged:()=>()=>{}}, api:{fetch:async(path,init)=>Response.json(path==='/updates' ? (JSON.parse(init.body).action==='check'?{version:'1.3.1',current:'1.3.0',notes:'<b>提示</b>'}:{}) : path.startsWith('/snapshot')?{session:fixtureSession,records:fixtureRecords,revision:fixtureRevision,recordFloorSequence:1,retentionDays:7}: {ok:true,path:path.slice(12)+".md"})} });
+        ready(){}, theme:{subscribe:()=>()=>{}}, sessions:{getActive:async()=>fixtureSession,onActiveChanged:()=>()=>{}}, api:{fetch:async(path,init)=>Response.json(path==='/updates' ? (JSON.parse(init.body).action==='check'?latest?{type:'latest',current:'1.4.0',message:'当前已是最新正式版 v1.4.0。'}:{version:'1.3.1',current:'1.3.0',notes:'<b>提示</b>'}:{}) : path.startsWith('/snapshot')?{session:fixtureSession,records:fixtureRecords,revision:fixtureRevision,recordFloorSequence:1,retentionDays:7,trackingNotice:"宿主缺少子会话关联信息"}: {ok:true,path:path.slice(12)+".md"})} });
       ${ui}
       setTimeout(async () => {
         const requireCondition = (value,message) => {if(!value)throw new Error(message);};
         const toggled = () => new Promise(resolve => setTimeout(resolve,0));
         try {
+          requireCondition(!notice.hidden && notice.textContent.includes("缺少子会话"), "关联提示出现");
+          await new Promise(resolve => setTimeout(resolve, 3100));
+          await loadSnapshot();
+          requireCondition(notice.hidden, "相同的轮询结果不能让提示常驻或重新出现");
           const labels = "打开默认规则文件|打开自定义规则文件|重新加载|检查更新|清空记录|清空所有记录";
           requireCondition(chromeActions.map(item=>item.label).join("|")===labels, "卡片菜单顺序");
           requireCondition([...byId("fallback-actions").children].map(item=>item.textContent).join("|")===labels, "备用操作顺序");
@@ -43,8 +47,27 @@ const server = createServer((request, response) => {
           for(let i=0;i<30 && !byId("program-update").querySelector("button");i++) await toggled();
           const banner = byId("program-update");
           requireCondition(banner.textContent.includes("下载并校验") && banner.textContent.includes("<b>提示</b>") && !banner.querySelector("b"), "更新提示和纯文本");
+          await new Promise(resolve => setTimeout(resolve, 3000));
+          requireCondition(banner.hidden && !banner.childElementCount, "新版操作应自动收起");
+          await program.run("check");
           await banner.querySelectorAll("button")[1].onclick();
           requireCondition(banner.hidden, "稍后提醒收起提示 " + banner.textContent);
+          const shell = document.querySelector(".app-shell");
+          shell.style.width = "320px";
+          shell.style.height = "90px";
+          latest = true;
+          await chromeCallback({kind:"action",actionId:"check-update"});
+          for(let i=0;i<30 && feedback.hidden;i++) await toggled();
+          requireCondition(banner.hidden && feedback.textContent === "当前已是最新正式版 v1.4.0。", "手动检查结果");
+          requireCondition(feedback.scrollHeight <= feedback.clientHeight && list.clientHeight >= 20, "短卡片反馈及记录可见");
+          await new Promise(resolve => setTimeout(resolve, 2999));
+          requireCondition(!feedback.hidden, "结果提前消失");
+          await new Promise(resolve => setTimeout(resolve, 1));
+          requireCondition(feedback.hidden, "结果未按时消失");
+          shell.style.height = "400px";
+          byId("check-update").click();
+          for(let i=0;i<30 && feedback.hidden;i++) await toggled();
+          requireCondition(!feedback.hidden && feedback.scrollHeight <= feedback.clientHeight, "备用按钮结果可见");
           for(const item of chromeActions.slice(0,2)) await chromeCallback({kind:"action",actionId:item.id});
           requireCondition(opened.join("|")==="builtin.md|custom.md", "打开两份规则文件");
           requireCondition(feedback.hidden && !feedback.textContent, "成功打开规则后不应占用解释区");
@@ -54,7 +77,7 @@ const server = createServer((request, response) => {
           const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
           await wait(1500);
           await openRules("custom");
-          await wait(9900);
+          await wait(2900);
           requireCondition(!feedback.hidden && feedback.textContent.includes("custom.md"), "重复失败要重新计时");
           await wait(200);
           requireCondition(feedback.hidden && !feedback.textContent, "失败提示应自动消失");
@@ -72,6 +95,12 @@ const server = createServer((request, response) => {
           requireCondition(!row.querySelector('.record-summary') && !row.textContent.includes('Write-Output'), '折叠行不得显示原文和第二行');
           requireCondition(row.closest('article').title === '显示第一行\\n显示第二行', '悬浮显示完整中文说明');
           row.click();
+          const translation = document.querySelector(".record-summary");
+          requireCondition(translation.querySelectorAll('[role="listitem"]').length === 2, "两步分别缩进");
+          getSelection().selectAllChildren(translation);
+          translation.click();
+          requireCondition(getSelection().toString().includes("显示第一行") && row.isConnected === false && translation.isConnected, "选择说明不折叠");
+          getSelection().removeAllRanges();
           requireCondition(!document.querySelector('.copy-button'), '原文复制按钮必须移除');
           let original = document.querySelector('[data-section="original"]'), output = document.querySelector('[data-section="result"]');
           requireCondition(original && output && !original.open && !output.open, '原文和输出必须默认收起');
@@ -93,6 +122,7 @@ const server = createServer((request, response) => {
           fixtureRevision++; fixtureRecords[0].output='latest output';
           await loadSnapshot(true); await toggled();
           requireCondition(!document.querySelector('[data-section="original"]').open && document.querySelector('[data-section="result"]').open, '刷新保留独立开合状态');
+          shell.style.height = "540px";
           document.body.dataset.qa='PASS';
         } catch(error) {document.body.dataset.qa='FAIL:'+error.message;}
       },100);
@@ -103,7 +133,6 @@ const server = createServer((request, response) => {
   const script = `
     const shell = document.querySelector('.app-shell'); shell.style.height = '${fixture.height}px'; shell.style.width = '320px';
     document.getElementById('fallback-actions').hidden = ${!fixture.actions};
-    document.getElementById('rule-upgrade').hidden = ${!fixture.update};
     const notice = document.getElementById('notice'); notice.hidden = false; notice.classList.add('error');
     notice.textContent = '读取本地接口失败（HTTP 404）。请检查当前聊天。'.repeat(12);
     const list = document.getElementById('record-list');
@@ -111,8 +140,6 @@ const server = createServer((request, response) => {
     const rect = notice.getBoundingClientRect(), section = document.querySelector('.records-section').getBoundingClientRect();
     const minimum = Math.min(notice.scrollHeight + 2, ${fixture.height} * 0.28);
     try {
-      const updates = Array.from(document.querySelectorAll('button')).filter(button => button.textContent === '保留自增规则并更新词典');
-      if (updates.length !== 1 || updates[0].id !== 'replace-defaults') throw new Error('词典更新必须沿用原来的按钮');
       if (rect.height + 1 < minimum) throw new Error('提示区域被压缩：' + rect.height + ' < ' + minimum);
       const style = getComputedStyle(notice);
       const readableLine = parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + 2;
@@ -129,7 +156,7 @@ server.listen(0, "127.0.0.1"); await once(server, "listening");
 try {
   for (const [index, fixture] of cases.entries()) {
     const profile = path.join(work, String(index)); await mkdir(profile);
-    const child = spawn(browser, ["--headless=new", "--disable-gpu", "--in-process-gpu", "--use-angle=swiftshader", "--disable-extensions", "--disable-background-networking", "--no-first-run", "--no-default-browser-check", "--window-size=400,600", fixture.interaction ? "--virtual-time-budget=13000" : "--virtual-time-budget=1000", `--user-data-dir=${profile}`, `--screenshot=${path.join(work, `${index}.png`)}`, "--dump-dom", `http://127.0.0.1:${server.address().port}/${index}`], { windowsHide: true, timeout: 20_000 });
+    const child = spawn(browser, ["--headless=new", "--disable-gpu", "--in-process-gpu", "--use-angle=swiftshader", "--disable-extensions", "--disable-background-networking", "--no-first-run", "--no-default-browser-check", "--window-size=400,600", fixture.interaction ? "--virtual-time-budget=22000" : "--virtual-time-budget=1000", `--user-data-dir=${profile}`, `--screenshot=${path.join(work, `${index}.png`)}`, "--dump-dom", `http://127.0.0.1:${server.address().port}/${index}`], { windowsHide: true, timeout: 20_000 });
     let output = "", errors = ""; child.stdout.on("data", (c) => { output += c; }); child.stderr.on("data", (c) => { errors += c; });
     const [status] = await once(child, "close");
     assert.ok(/data-qa="PASS"/.test(output), `Hana ${fixture.height}px：${output.match(/data-qa="([^"]+)/)?.[1] ?? `浏览器退出 ${status} ${errors.slice(-300)}`}`);

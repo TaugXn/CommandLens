@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { explainCommand, mergeRules, parseRuleMarkdown } from "../app/src/core/explain.mjs";
+import pkg from "../package.json" with { type: "json" };
 import { createRuleFiles } from "../app/src/core/rule-files.mjs";
 
 const rules = parseRuleMarkdown(await readFile(new URL("../app/rules/builtin.md", import.meta.url), "utf8"), "built-in").slice(0, 211);
@@ -95,7 +96,7 @@ test("0.8.0 all 24 new rules match their examples and preserve user overrides", 
   }
 });
 
-test("0.8.0 default update offers 24 rules after confirmation, keeps custom rules and edited defaults", async (t) => {
+test("080 imports personal rules and refreshes defaults", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "commandlens-rules-080-"));
   assert.equal(path.dirname(dir), path.resolve(tmpdir()));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -105,18 +106,13 @@ test("0.8.0 default update offers 24 rules after confirmation, keeps custom rule
   document.customRules.push({ id: "npm-update", shell: "any", command: "npm", subcommand: "update", summary: "自定义更新", effects: [] });
   document.builtinRules[0].summary = "保留原默认区编辑";
   await writeFile(path.join(dir, "rules.md"), "```json\n" + JSON.stringify(document, null, 2) + "\n```\n笔记\n");
-  const files = createRuleFiles(dir, rules);
+  const files = createRuleFiles(dir, rules, "hana", pkg.version);
   const first = await files.load();
-  assert.equal(first.rules.length, 188);
-  assert.equal(first.updateAvailable, true);
+  assert.equal(first.rules.length, 211);
   assert.equal(explainCommand("npm update lodash", "bash", first.rules).summary, "自定义更新");
-  assert.equal(first.rules.find(({ id }) => id === rules[0].id).summary, "保留原默认区编辑");
+  assert.equal(first.rules.find(({ id }) => id === rules[0].id).summary, rules[0].summary);
   const saved = await readFile(files.paths.custom, "utf8");
   await files.load();
-  assert.equal(await readFile(files.paths.custom, "utf8"), saved);
-  const accepted = await files.load(true);
-  assert.equal(accepted.rules.length, 211);
-  assert.equal(accepted.updateAvailable, false);
   assert.equal(await readFile(files.paths.custom, "utf8"), saved);
   assert.equal(parseRuleMarkdown(await readFile(files.paths.builtin, "utf8")).length, 211);
 });

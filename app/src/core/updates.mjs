@@ -17,10 +17,10 @@ export async function readJson(file, fallback) {
   catch (error) { if (error.code === "ENOENT") return fallback; throw error; }
 }
 
-export async function saveJson(file, value) {
+export async function saveJson(file, value, flush = true) {
   const temp = file + "." + randomUUID() + ".tmp";
   try {
-    await writeFile(temp, JSON.stringify(value), { flag: "wx", flush: true });
+    await writeFile(temp, JSON.stringify(value), { flag: "wx", flush });
     for (let attempt = 0; ; attempt++) {
       try { await rename(temp, file); break; }
       catch (error) {
@@ -83,20 +83,21 @@ export async function running(dir) {
 export function createUpdater({ dir, current, kind, fetcher = fetch, now = () => new Date(), install, installed, restart }) {
   const file = path.join(dir, "state.json"), lock = path.join(dir, "busy");
   const state = () => readJson(file, {});
-  const save = value => saveJson(file, value);
+  // Hana AppHost disables fsync. Keep the atomic rename without requesting a flush there.
+  const save = value => saveJson(file, value, kind !== "hana");
   const day = () => localDay(now());
   const view = (data, manual) => {
     if (data.error) return manual ? { message: data.error } : {};
     const offer = data.offer;
     if (!offer || compareVersions(offer.version, current) <= 0)
-      return manual ? { message: "当前已是最新正式版 v" + current + "。" } : {};
+      return manual && data.checked === current ? { type: "latest", current, message: "当前已是最新正式版 v" + current + "。" } : {};
     if (!manual && data.later === day() + "/" + offer.version) return {};
     return { current, version: offer.version, notes: offer.notes };
   };
   const failure = error => ({ message: (error.message || "无法访问更新服务。") +
     " 当前运行 v" + current + "，可继续使用。请重试检查更新或按发布说明手动安装。" });
 
-  async function perform(action, data, date) {
+  async function perform(action, data) {
     const updating = action === "install";
     const progress = async message => {
       data.progress = message;
@@ -104,15 +105,11 @@ export function createUpdater({ dir, current, kind, fetcher = fetch, now = () =>
     };
     let work;
     try {
-      delete data.error;
-      delete data.result;
       if (!updating) {
-        data.manual = action === "check";
-        data.day = date;
-        delete data.offer;
-        await progress("正在检查更新…");
         const json = JSON.parse(await requestBytes(fetcher, API + "/latest", 1024 ** 2));
         const info = releaseInfo(json, current, kind);
+        data.checked = current;
+        if (kind !== "hana" || !info || info.version !== data.pending) delete data.result;
         if (info) data.offer = { tag: info.tag, version: info.version, notes: info.notes };
       } else {
         data.manual = true;
@@ -153,6 +150,7 @@ export function createUpdater({ dir, current, kind, fetcher = fetch, now = () =>
     const data = await state();
     if (action === "status") {
       if (data.progress) return failure(new Error("上次更新已中断，请核对当前版本。"));
+      if (data.error) return view(data, data.manual);
       return data.result ?? view(data, data.manual);
     }
     const active = installed && await installed();
@@ -183,9 +181,19 @@ export function createUpdater({ dir, current, kind, fetcher = fetch, now = () =>
         const selected = await installed();
         if (selected !== current) return { message: restart(selected) };
       }
+      delete fresh.error;
+      if (action !== "install") {
+        fresh.manual = action === "check";
+        fresh.day = day();
+        delete fresh.offer;
+        delete fresh.checked;
+        fresh.progress = "正在检查更新…";
+        // Fail the initiating request if the progress file cannot be published.
+        await save(fresh);
+      } else delete fresh.result;
       // Keep the host's event and RPC loops free while the job runs.
       started = true;
-      void perform(action, fresh, day()).catch(() => {}).finally(() => release(lock, process.pid)).catch(() => {});
+      void perform(action, fresh).catch(() => {}).finally(() => release(lock, process.pid)).catch(() => {});
       return { busy: true };
     } finally {
       if (!started) await release(lock, process.pid);

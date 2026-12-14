@@ -110,7 +110,7 @@ test("DSH opens only the current profile rules with the native text-file API", a
   });
   const service = new Service({ profileContext: { dir }, invocation: { signal } });
   const loaded = await service.rules();
-  assert.deepEqual(methods, ["rules", "openBuiltin", "openCustom", "replaceDefaults", "programUpdate"]);
+  assert.deepEqual(methods, ["rules", "openBuiltin", "openCustom", "programUpdate"]);
   await service.openCustom();
   assert.equal(calls[0][0], loaded.path);
   assert.equal(calls[0][1], signal);

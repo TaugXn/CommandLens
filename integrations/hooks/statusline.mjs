@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { readJson, saveJson } from "../../app/src/core/updates.mjs";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { statusLabels } from "../records.mjs";
-import { recentCommands, ruleFiles } from "./store.mjs";
+import { dataRoot, recentCommands, ruleFiles } from "./store.mjs";
 
 const graphemes = new Intl.Segmenter("zh", { granularity: "grapheme" });
 const wide = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe6f\uff01-\uff60\uffe0-\uffe6]|\p{Extended_Pictographic}|[\u{20000}-\u{3fffd}]/u;
@@ -17,6 +20,20 @@ export function fit(text, columns) {
     result += segment;
   }
   return result;
+}
+
+// Claude starts a new process per redraw. Persist only fingerprints and display times.
+async function visibleNotices(messages) {
+  const file = join(dataRoot, "claude-notices.json");
+  const previous = await readJson(file, {}).catch(() => ({}));
+  const now = Date.now(), next = {};
+  const visible = messages.filter(Boolean).filter(message => {
+    const key = createHash("sha256").update(message).digest("hex");
+    next[key] = previous?.[key] ?? now;
+    return now - next[key] < 3000;
+  });
+  if (JSON.stringify(previous) !== JSON.stringify(next)) await saveJson(file, next).catch(() => {});
+  return visible;
 }
 
 async function main() {
@@ -40,10 +57,10 @@ async function main() {
   }
   const columns = Math.max(1, (Number(process.env.COLUMNS) || 80) - 2);
   const notice = await import("../update.mjs").then(module => module.terminalNotice()).catch(() => "");
-  if (notice) { process.stdout.write(fit(notice, columns) + "\n"); originalLines++; }
-  const rows = Math.max(1, Math.min(10, Math.floor((Number(process.env.LINES) || 24) / 5)) - originalLines);
   const result = await (await ruleFiles()).load();
-  if (!result.ok) process.stdout.write(fit("词典错误 " + result.error, columns) + "\n");
+  const notices = await visibleNotices([notice, !result.ok && "词典错误 " + result.error]);
+  for (const message of notices) process.stdout.write(fit(message, columns) + "\n");
+  const rows = Math.max(1, Math.min(10, Math.floor((Number(process.env.LINES) || 24) / 5)) - originalLines - notices.length);
   const records = await recentCommands("claude", sessionId, result.rules);
   for (const record of records.slice(-rows)) {
     const status = statusLabels[record.status];

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, stat, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 import { unpack, validateFiles } from "../app/src/core/archive.mjs";
 
 const dir = await mkdtemp(path.join(tmpdir(), "lens upgrade "));
-const version = "1.3.1", name = "command-lens-windows-" + version;
+const version = "1.5.0", name = "command-lens-windows-" + version;
 const base = path.join(dir, "command-lens-windows-1.2.0");
 const tar = (...args) => execFileSync("tar", args, { windowsHide: true });
 const read = file => readFile(file, "utf8");
@@ -41,7 +41,7 @@ try {
   assert.equal(records().length, 1);
   const rules = path.join(dir, "data/rules");
   await writeFile(path.join(rules, "builtin.md"), '个人笔记\n```json\n{"version":1,"rules":[]}\n```\n');
-  await writeFile(path.join(rules, "custom.md"), '自定义\n```json\n{"version":1,"rules":[{"id":"my-status","shell":"any","command":"git","summary":"个人说明"}]}\n```\n');
+  await writeFile(path.join(rules, "custom.md"), '自定义\n```json\n{"version":1,"rules":[{"id":"git-status","shell":"any","command":"git","subcommand":"status","summary":"个人说明"}]}\n```\n');
   await writeFile(path.join(rules, "builtin-saved.bak"), "保留备份");
   await rename(base, base + ".backup");
   tar("-xf", "artifacts/command-lens-windows-1.3.0.zip", "-C", dir);
@@ -54,20 +54,12 @@ try {
   const before = await snapshot();
   console.log("通过 1.2.0 → 1.3.0 原路径手动安装，旧记录与自定义说明保留");
 
-  tar("-xf", "artifacts/command-lens-windows-1.3.0.zip", "-C", dir);
-  const candidate = path.join(dir, name);
-  await rename(path.join(dir, "command-lens-windows-1.3.0"), candidate);
-  for (const file of ["package.json", "release.json", "integrations/dsh/package.json", "integrations/codex-mcp.main.mjs", "integrations/panel/codex.js"]) {
-    const target = path.join(candidate, file);
-    await writeFile(target, (await read(target)).replaceAll("1.3.0", version));
-  }
-  await rename(path.join(candidate, "RELEASE-1.3.0.md"), path.join(candidate, "RELEASE-1.3.1.md"));
-  const files = (await json(path.join(candidate, "release.json"))).files;
-  const zip = path.join(dir, name + ".zip");
-  tar("-a", "-cf", zip, "-C", dir, ...files.map(file => name + "/" + file));
+  const customTime = (await stat(path.join(rules, "custom.md"))).mtimeMs;
+  const zip = path.join("artifacts", name + ".zip");
   const bytes = await readFile(zip);
   const archive = unpack(bytes, name + "/");
   validateFiles(archive, "windows", version);
+  const files = JSON.parse(archive.get("release.json")).files;
   assert.throws(() => validateFiles(archive, "windows", "1.9.0"));
   const central = bytes.readUInt32LE(bytes.length - 6);
   const link = Buffer.from(bytes);
@@ -100,9 +92,9 @@ try {
   assert.equal((await settle(codex, "auto")).version, version);
   assert.equal((await settle(claude, "auto")).version, version);
   assert.equal(calls.length, 1);
-  assert.match(run("hooks/statusline", [], '{"session_id":"test"}'), /1\.3\.1/);
+  assert.match(run("hooks/statusline", [], '{"session_id":"test"}'), /1\.4\.0/);
   await codex("later", version);
-  assert.doesNotMatch(run("hooks/statusline", [], '{"session_id":"test"}'), /1\.3\.1/);
+  assert.doesNotMatch(run("hooks/statusline", [], '{"session_id":"test"}'), /1\.4\.0/);
   assert.equal((await settle(claude, "check")).version, version);
 
   const pointer = path.join(state, "active.json");
@@ -133,13 +125,38 @@ try {
   assert.deepEqual(await snapshot(), before);
   assert.match((await codex("auto")).message, /重新连接 MCP/);
   assert.equal(active(), version);
-  assert.match(mcp("tools/call", { name: "check_update", arguments: {action:"auto"} })._meta.message, /已更新至 v1\.3\.1/);
+  assert.match(mcp("tools/call", { name: "check_update", arguments: {action:"auto"} })._meta.message, /已更新至 v1\.4\.0/);
   capture("second");
   assert.equal(records().length, 2);
   assert.ok(records().every(record => record.summary === "个人说明"));
-  console.log("通过 1.3.0 → 模拟 1.3.1，共享安装、重连、采集、词典与配置保留");
+  const after = await snapshot();
+  assert.deepEqual(after.slice(0, 4), before.slice(0, 4));
+  assert.match(after[4], /程序更新时会覆盖这份默认词典/);
+  assert.doesNotMatch(after[4], /个人笔记/);
+  assert.equal(after[5], before[5]);
+  assert.equal((await stat(path.join(rules, "custom.md"))).mtimeMs, customTime);
+  assert.equal(after[7], before[7]);
+  assert.equal(await read(path.join(rules, "builtin.version")), version);
+  assert.deepEqual((await readdir(rules)).filter(file => file.endsWith(".bak")), ["builtin-saved.bak"]);
+  console.log("通过 1.3.0 → 1.5.0，共享安装、重连、采集、词典与配置保留");
   const selected = await json(pointer);
   await rename(path.join(state, selected.slot), path.join(state, "unavailable"));
   assert.equal(active(), "1.3.0");
   console.log("通过切换失败、失效任务锁和新版目录缺失后的旧版启动");
+  await rename(base, base + ".previous");
+  await rename(base + ".backup", base);
+  env.COMMANDLENS_DATA_DIR = path.join(dir, "direct");
+  capture("direct");
+  assert.equal(records().length, 1);
+  const direct = path.join(env.COMMANDLENS_DATA_DIR, "rules");
+  await writeFile(path.join(direct, "custom.md"), before[5]);
+  await rename(base, base + ".old");
+  tar("-xf", zip, "-C", dir);
+  await rename(path.join(dir, name), base);
+  for (const host of ["codex", "claude"]) run("install", ["install", host]);
+  assert.equal(active(), version);
+  assert.equal(records()[0].summary, "个人说明");
+  assert.equal(await read(path.join(direct, "custom.md")), before[5]);
+  assert.equal(await read(path.join(direct, "builtin.version")), version);
+  console.log("通过 1.2.0 直接手动安装当前版");
 } finally { await rm(dir, { recursive: true, force: true, maxRetries: 3 }); }

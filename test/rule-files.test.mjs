@@ -7,8 +7,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { explainCommand, parseRuleMarkdown } from "../app/src/core/explain.mjs";
 import { ruleAction } from "../integrations/rule-actions.mjs";
-import { createRuleFiles } from "../app/src/core/rule-files.mjs";
+import pkg from "../package.json" with { type: "json" };
+import { createRuleFiles as openRuleFiles } from "../app/src/core/rule-files.mjs";
 
+const createRuleFiles = (dir, rules, host = "hana", version = pkg.version) => openRuleFiles(dir, rules, host, version);
 const rule = (id, summary = id) => ({ id, shell: "powershell", command: id, summary });
 const legacy = (rules) => "# 原规则\n\n```json\n" + JSON.stringify({ version: 1, rules }) + "\n```\n\n保留旧笔记。\n";
 const complete = (document, notes = "") => "# 完整规则\r\n\r\n```json\r\n" + JSON.stringify(document) + "\r\n```\r\n" + notes;
@@ -105,7 +107,7 @@ test("upgrade retries a transient state-file lock without changing migrated rule
   }
 });
 
-test("Hana v2 concurrent migration, notes, deletion, update state and conflicts", async t => {
+test("Hana v2 concurrent migration, notes, deletion, only personal rules", async t => {
   const dir = await fixture(t);
   const path = join(dir, "rules.md");
   const previous = complete({ version: 2, builtinRules: [rule("base", "手改"), rule("mine"), rule("clash")],
@@ -115,27 +117,11 @@ test("Hana v2 concurrent migration, notes, deletion, update state and conflicts"
   const pair = await Promise.all([open().load(), open().load()]);
   for (const loaded of pair) {
     assert.equal(loaded.ok, true, loaded.error);
-    assert.equal(loaded.updateAvailable, true);
-    assert.equal(loaded.rules.length, 3);
-    assert.equal(loaded.rules.find(r => r.id === "base").edited, true);
+    assert.deepEqual(loaded.rules.map(r => r.id), ["clash", "base", "deleted", "new"]);
+    assert.equal(loaded.rules[0].summary, "自定义优先");
   }
-  const files = open();
-  const { builtin, custom } = files.paths;
-  const before = await readFile(builtin, "utf8");
-  assert.match(await readFile(custom, "utf8"), /我的笔记/);
-  const updated = await files.load(true);
-  assert.equal(updated.ok, true, updated.error);
-  assert.equal(updated.updateAvailable, false);
-  assert.deepEqual(updated.conflicts, ["clash"]);
-  assert.equal(updated.migrated, 1);
-  assert.equal(updated.preservedCustom, 2);
-  assert.equal(await readFile(updated.backup, "utf8"), before);
-  assert.equal(updated.rules.find(r => r.id === "clash").summary, "自定义优先");
-  assert.match(await readFile(custom, "utf8"), /我的笔记/);
+  assert.match(await readFile(open().paths.custom, "utf8"), /我的笔记/);
   assert.equal(await readFile(path, "utf8"), previous);
-  assert.equal((await open().load()).updateAvailable, false);
-  await writeFile(builtin, before);
-  assert.equal((await open().load()).rules.length, 3);
 });
 
 test("legacy user-rules waits for repair, retains source and ignores later legacy changes", async t => {
@@ -154,24 +140,16 @@ test("legacy user-rules waits for repair, retains source and ignores later legac
   assert.equal(git(await files.load()), override.summary);
 });
 
-test("Windows imports an exact backup and validates independent rules before enabling", async t => {
+test("existing custom takes precedence over legacy sources", async t => {
   const dir = await fixture(t);
   const files = createRuleFiles(dir, bundled, "windows");
-  await writeFile(join(dir, "legacy-builtin.bak"), legacy([override]));
-  await writeFile(join(dir, "rules.md"), legacy([rule("personal")]));
-  await writeFile(files.paths.custom, legacy([rule("other")]));
-  assert.match((await files.load()).error, /custom.md/);
-  assert.equal(await readFile(files.paths.custom, "utf8"), legacy([rule("other")]));
-  await unlink(files.paths.custom);
-  const migrated = await files.load();
-  assert.equal(migrated.rules.length, 2);
-  assert.equal(git(migrated), override.summary);
-  assert.equal(await readFile(files.paths.builtin, "utf8"), legacy([override]));
-  await writeFile(files.paths.builtin, legacy([]));
-  assert.equal((await files.load()).rules.length, 1);
+  await writeFile(join(dir, "rules.md"), "invalid");
+  await writeFile(files.paths.custom, legacy([override]));
+  assert.equal(git(await files.load()), override.summary);
+  assert.equal(await readFile(files.paths.custom, "utf8"), legacy([override]));
 });
 
-test("PowerShell hand edits and deletions survive reloading and upgrading", async t => {
+test("PowerShell hand edits and deletions survive same-version reload", async t => {
   const dir = await fixture(t), files = createRuleFiles(dir, bundled);
   await files.load();
   const rules = bundled.filter(r => r.id !== "ps-measure-object").map(({ source, ...r }) => r);
@@ -179,11 +157,10 @@ test("PowerShell hand edits and deletions survive reloading and upgrading", asyn
   await writeFile(files.paths.builtin, legacy(rules));
   const loaded = await createRuleFiles(dir, [...bundled, rule("new")]).load();
   assert.equal(loaded.rules.length, 222);
-  assert.equal(loaded.updateAvailable, true);
   const explain = command => explainCommand(command, "pwsh", loaded.rules);
   assert.equal(explain("Select-Object -First 5").summary, "手动编辑的选择，选取开头 5 个对象");
   assert.deepEqual(explain("Select-Object -First 5").details, ["手动添加的影响"]);
-  assert.equal(explain("Measure-Object").summaryLines[0], "Measure-Object 词典未定义");
+  assert.equal(explain("Measure-Object").summaryLines[0], "有 1 个步骤未能识别");
   assert.equal(explain("Get-Member").summaryLines[0], "查看输入数据的类型、包含的信息和可用操作");
 });
 
@@ -211,80 +188,131 @@ test("resuming interrupted creation never overwrites an edited target or imports
     acceptedDefaults: "0".repeat(64), processedBuiltinIds: ["base"], builtin: legacy([rule("base")]), custom: legacy([override]) }));
   await writeFile(files.paths.builtin, legacy([]) + note);
   for (let i = 0; i < 2; i++) {
-    assert.equal((await files.load()).rules.length, 1);
-    assert.equal(await readFile(files.paths.builtin, "utf8"), legacy([]) + note);
+    assert.equal((await files.load()).rules.length, 2);
+    assert.doesNotMatch(await readFile(files.paths.builtin, "utf8"), /我的新笔记/);
     assert.equal(await readFile(files.paths.custom, "utf8"), legacy([override]));
   }
 });
-
-test("an invalid or oversized update leaves edited defaults and custom notes untouched", async t => {
-  const dir = await fixture(t);
-  const first = createRuleFiles(dir, [rule("base")]);
-  await first.load();
-  const previous = legacy([rule("base"), rule("personal")]);
-  await writeFile(first.paths.builtin, previous);
-  const personal = legacy([]) + "x".repeat(262000);
-  await writeFile(first.paths.custom, personal);
-  const files = createRuleFiles(dir, [rule("base", "新版")]);
-  const result = await files.load(true);
-  assert.equal(result.ok, false);
-  assert.match(result.error, /custom.md/);
-  assert.equal(await readFile(first.paths.builtin, "utf8"), previous);
-  assert.equal(await readFile(first.paths.custom, "utf8"), personal);
-  await writeFile(first.paths.custom, legacy([]));
-  assert.equal((await files.load(true)).migrated, 1);
-});
-
-test("previously accepted retired IDs are not imported as private additions", async t => {
-  const dir = await fixture(t);
-  await createRuleFiles(dir, [rule("base"), rule("retired")]).load();
-  const files = createRuleFiles(dir, [rule("base"), rule("introduced")]);
-  const before = await files.load();
-  assert.equal(before.updateAvailable, true);
-  assert.deepEqual(before.rules.map(rule => rule.id), ["base", "retired"]);
-  const result = await files.load(true);
-  assert.equal(result.migrated, 0);
-  assert.deepEqual(result.rules.map(rule => rule.id), ["base", "introduced"]);
-});
-
-test("a failed backup or simultaneous edit prevents default replacement", async t => {
-  const dir = await fixture(t);
-  const first = createRuleFiles(dir, [rule("base")]);
-  await first.load();
-  const files = createRuleFiles(dir, [rule("base", "新版")]);
-  const previous = await readFile(files.paths.builtin, "utf8");
-  const link = fs.link;
-  let denyBackup = true;
-  const changed = legacy([override]);
-  const stub = t.mock.method(fs, "link", async (temporary, file) => {
-    if (file.endsWith(".bak")) {
-      if (denyBackup) throw new Error("备份失败");
-      await writeFile(files.paths.custom, changed);
-    }
-    return link(temporary, file);
-  });
-  syncBuiltinESMExports();
-  try {
-    assert.match((await files.load(true)).error, /备份失败/);
-    assert.equal(await readFile(files.paths.builtin, "utf8"), previous);
-    denyBackup = false;
-    assert.match((await files.load(true)).error, /已更改/);
-    assert.equal(await readFile(files.paths.builtin, "utf8"), previous);
-    assert.equal(await readFile(files.paths.custom, "utf8"), changed);
-  } finally {
-    stub.mock.restore();
-    syncBuiltinESMExports();
-  }
-  assert.equal((await files.load(true)).ok, true);
-});
-
-test("Windows recognizes an independent dual-section file and keeps its own deleted IDs", async t => {
+test("Windows recognizes an independent dual-section file and ignores the old default section", async t => {
   const dir = await fixture(t);
   const previous = complete({ version: 2, builtinRules: [], customRules: [override],
     processedBuiltinIds: ["git-status"], acceptedDefaults: "0".repeat(64) }, "保留的笔记");
   await writeFile(join(dir, "rules.md"), previous);
   const files = createRuleFiles(dir, bundled, "windows");
-  assert.equal((await files.load()).rules.length, 1);
+  assert.equal((await files.load()).rules.length, 223);
   assert.match(await readFile(files.paths.custom, "utf8"), /保留的笔记/);
   assert.equal(await readFile(join(dir, "rules.md"), "utf8"), previous);
+});
+
+test("concurrent delivery by version, no downgrade or rewrite, invalid custom retains snapshot", async t => {
+  const dir = await fixture(t);
+  const open = version => createRuleFiles(dir, bundled, "windows", version);
+  const old = open("1.3.0"), { builtin, custom } = old.paths;
+  await old.load();
+  await writeFile(builtin, legacy([]));
+  await writeFile(custom, legacy([override]));
+  assert.equal(git(await old.load()), override.summary);
+  await writeFile(custom, "");
+  const before = await fs.stat(custom);
+  const original = fs.writeFile;
+  const writes = [];
+  fs.writeFile = (file, ...args) => { writes.push(file); return original(file, ...args); };
+  syncBuiltinESMExports();
+  try {
+    const results = await Promise.all(["1.4.0", "1.4.1", "1.4.0"].map(v => open(v).load()));
+    for (const result of results) {
+      assert.match(result.error, /custom.md/);
+      assert.equal(git(result), override.summary);
+    }
+    assert.match(await readFile(builtin, "utf8"), /程序更新时会覆盖/);
+    assert.equal((await fs.stat(custom)).mtimeMs, before.mtimeMs);
+    assert.equal(await readFile(custom, "utf8"), "");
+    assert.ok(!writes.some(file => file.startsWith(custom)));
+    await original(custom, legacy([]));
+    assert.equal((await open("1.4.1").load()).rules.length, 223);
+    await original(builtin, legacy([]));
+    await open("1.4.1").load();
+    writes.length = 0;
+    for (const v of ["1.4.1", "1.4.0", "1.3.0"]) assert.equal((await open(v).load()).rules.length, 0);
+    assert.deepEqual(writes, []);
+    assert.ok(!(await readdir(dir)).some(name => name.endsWith(".bak")));
+    await assert.rejects(ruleAction(old, "replace"), /未知/);
+  } finally { fs.writeFile = original; syncBuiltinESMExports(); }
+});
+
+test("Windows editor receives the resolved file even on launch failure", { skip: process.platform !== "win32" }, async t => {
+  const files = createRuleFiles(await fixture(t), bundled);
+  await files.load();
+  const original = fs.realpath, access = fs.access;
+  const real = join(await fixture(t), "中文 规则.md");
+  await writeFile(real, legacy([]));
+  fs.realpath = () => real;
+  syncBuiltinESMExports();
+  try {
+    let opened;
+    const result = await ruleAction(files, "custom", path => { opened = path; throw Error("denied"); });
+    assert.equal(opened, real);
+    assert.equal(result.path, real);
+    assert.equal(result.ok, false);
+    fs.access = async () => { throw Error("拒绝访问"); };
+    syncBuiltinESMExports();
+    opened = null;
+    const denied = await ruleAction(files, "builtin", path => { opened = path; });
+    assert.equal(denied.path, real);
+    assert.match(denied.error, /拒绝访问/);
+    assert.equal(opened, null);
+    await unlink(real);
+    const missing = await ruleAction(files, "builtin", path => { opened = path; });
+    assert.equal(missing.ok, false);
+    assert.equal(opened, null);
+  } finally { fs.realpath = original; fs.access = access; syncBuiltinESMExports(); }
+});
+
+test("failed delivery retries, commits the marker last and resumes without rewriting", async t => {
+  const dir = await fixture(t);
+  const old = createRuleFiles(dir, [rule("base")], "windows", "1.3.0");
+  await old.load();
+  const marker = join(dir, "builtin.version");
+  const { builtin, custom } = old.paths;
+  const personal = await readFile(custom);
+  const files = createRuleFiles(dir, [rule("base", "新版")]);
+  const rename = fs.rename;
+  let fail = builtin, attempts = 0;
+  fs.rename = async (from, to) => {
+    if (to === fail) {
+      attempts++;
+      throw Object.assign(Error("blocked"), { code: attempts === 1 ? "EBUSY" : "EIO" });
+    }
+    return rename(from, to);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.equal((await files.load()).rules[0].summary, "base");
+    assert.equal(attempts, 2);
+    assert.equal(await readFile(marker, "utf8"), "1.3.0");
+    fail = marker;
+    assert.match((await files.load()).error, /blocked/);
+    assert.match(await readFile(builtin, "utf8"), /新版/);
+    assert.equal(await readFile(marker, "utf8"), "1.3.0");
+    fail = builtin;
+    assert.equal((await files.load()).rules[0].summary, "新版");
+    assert.equal(await readFile(marker, "utf8"), pkg.version);
+    assert.deepEqual(await readFile(custom), personal);
+    assert.ok(!(await readdir(dir)).some(file => /\.(bak|lock|tmp)$/.test(file)));
+  } finally { fs.rename = rename; syncBuiltinESMExports(); }
+});
+
+test("missing custom does not block upgrading deleted or malformed defaults", async t => {
+  for (const text of [null, "", "invalid"]) {
+    const dir = await fixture(t);
+    const old = createRuleFiles(dir, bundled, "windows", "1.3.0");
+    await old.load();
+    await unlink(old.paths.custom);
+    if (text === null) await unlink(old.paths.builtin);
+    else await writeFile(old.paths.builtin, text);
+    const result = await createRuleFiles(dir, bundled).load();
+    assert.match(result.error, /custom.md/);
+    assert.match(await readFile(old.paths.builtin, "utf8"), /程序更新时会覆盖/);
+    await assert.rejects(readFile(old.paths.custom), { code: "ENOENT" });
+  }
 });

@@ -1,6 +1,7 @@
 // Static, common command forms. Unknown options fall back to the dictionary.
 function staticValue(token) {
   if (token?.raw && /^-[\w-]+:\$(?:true|false)$/i.test(token.raw)) return token.raw;
+  if (token?.raw && /^\$\w+[\\/][\w./\\-]+$/.test(token.raw)) return token.raw;
   if (token?.raw && (/^(?:\$[\p{L}\p{N}_:]+(?:\.[\p{L}\p{N}_]+)*|"\$[\w]+")$/u.test(token.raw) || token.variable && !/\$\(|`/.test(token.raw))) return token.raw.replace(/^"|"$/g, "");
   if (!token || token.dynamic || token.opaque || !token.value || !token.quoted && /[\r\n]/.test(token.value)) return null;
   if (!token.quoted && /[$@(){};|<>]/.test(token.value)) return null;
@@ -373,13 +374,12 @@ export function enhanceKnownCommand(base, shell) {
     return describe(`检查「${host}」${get("-port") ? `端口 ${get("-port")} 的 TCP` : "的网络"}连通性${has("-traceroute") ? "，跟踪网络路由" : ""}`, [`访问网络：${host}`]);
   }
   if (["rg", "bash-grep"].includes(id)) {
-    if (a.all("-e", "--regexp").length > 1) return base;
     const files = id === "rg" && has("--files");
-    const pattern = get("-e", "--regexp") ?? (!files ? p[0] : null);
+    const pattern = a.all("-e", "--regexp").join("、") || (!files ? p[0] : null);
     const paths = files || get("-e", "--regexp") ? p : p.slice(1);
     if (!files && !pattern) return base;
     const where = paths.length ? quoted(paths) : id === "rg" ? "当前目录" : "标准输入";
-    const summary = files ? `列出${where}及子目录中可搜索的文件` : `在${where}中搜索「${pattern}」${has("-l", "--files-with-matches") ? "，只显示匹配的文件名" : "，显示匹配的行"}`;
+    const summary = files ? `列出${where}及子目录中可搜索的文件` : `在${where}中搜索「${pattern}」${has("-q") ? "，静默判断是否匹配" : has("-l", "--files-with-matches") ? "，只显示匹配的文件名" : has("-c","--count") ? "，按文件统计匹配行数" : "，显示匹配的行"}`;
     return describe([summary, has("-n", "--line-number") && "显示行号", has("-i", "--ignore-case") && "忽略大小写",
       has("-F", "--fixed-strings") && "按字面文本匹配", a.all("-g", "--glob").length === 1 && !get("-g", "--glob").startsWith("!") && `路径符合「${get("-g", "--glob")}」`,
       has("-r", "-R", "--recursive") && "包含子目录", has("-v", "--invert-match") && "改为选择不匹配的行"].filter(Boolean).join("，"), []);

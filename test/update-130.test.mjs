@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -46,6 +47,7 @@ test("bounded downloads stop at bad redirects, rate limits, checksum errors and 
   await assert.rejects(requestBytes(async () => new Response("oversized"), url, 8), /大小/);
   await assert.rejects(requestBytes(async () => new Response(new ReadableStream({ start(c) { c.error(new Error("中断")); } })), url, 8));
   await assert.rejects(requestBytes(async (_, { signal }) => { await delay(100, null, { signal }); }, url, 8, 5), /超时/);
+  await assert.rejects(requestBytes(() => new Promise(() => {}), url, 8, 10), /超时/);
   const sum = createHash("sha256").update("test").digest("hex") + "  archive.zip\n";
   verifyChecksum(Buffer.from("test"), "archive.zip", sum);
   assert.throws(() => verifyChecksum(Buffer.from("bad"), "archive.zip", sum), /SHA-256/);
@@ -93,4 +95,128 @@ test("a stale click cannot install a different tag or choose an arbitrary target
   const jobs = await Promise.all([run("install", "1.4.0"), run("install", "1.4.0")]);
   assert.match((await finish(run, jobs[0])).message, /发布版本已变化/);
   assert.equal(calls, 2);
+});
+
+test("manual check during automatic check is coalesced", async t => {
+  const { updateController } = await import("../app/ui/assets/updates.mjs");
+  globalThis.document = { addEventListener() {}, removeEventListener() {} };
+  t.after(() => { delete globalThis.document; });
+  const calls = [], views = [];
+  let finish;
+  const controller = updateController(({ action }) => {
+    calls.push(action);
+    return action === "auto" ? new Promise(resolve => { finish = resolve; }) : { type: "latest", current: "1.4.0" };
+  }, view => views.push(view));
+  controller.run("check");
+  controller.run("check");
+  finish({});
+  await new Promise(resolve => setImmediate(resolve));
+  controller.stop();
+  assert.deepEqual(calls, ["auto", "check"]);
+  assert.equal(views[0].busy, true);
+  assert.equal(views.at(-1).type, "latest");
+});
+
+test("Hana only reports latest after a confirmed same or older stable release", async t => {
+  const dir = await fixture(t);
+  let remote = "1.4.0";
+  const run = createUpdater({ dir, current: "1.4.0", kind: "hana", fetcher: async () =>
+    remote ? Response.json(release(remote)) : new Response("", { status: 429 }) });
+  assert.deepEqual(await run("status"), {});
+  assert.deepEqual(await finish(run, await run("auto")), {});
+  for (remote of ["1.4.0", "1.3.0"]) {
+    assert.deepEqual(await finish(run, await run("check")), {
+      type: "latest", current: "1.4.0", message: "当前已是最新正式版 v1.4.0。",
+    });
+  }
+  remote = null;
+  assert.match((await finish(run, await run("check"))).message, /429/);
+  remote = "1.5.0";
+  assert.equal((await finish(run, await run("check"))).version, remote);
+});
+
+test("manual check retries an empty status from another window without treating installation as latest", async t => {
+  const { updateController } = await import("../app/ui/assets/updates.mjs");
+  globalThis.document = { addEventListener() {}, removeEventListener() {} };
+  t.after(() => { delete globalThis.document; });
+  const calls = [], views = [];
+  const responses = [{}, { busy: true }, {}, { type: "latest", current: "1.4.0" },
+    { busy: true }, { path: "package.zip", message: "待导入" }];
+  const controller = updateController(({ action }) => {
+    calls.push(action);
+    return responses.shift();
+  }, view => views.push(view));
+  await delay(0);
+  await controller.run("check");
+  assert.deepEqual(calls, ["auto", "check", "status", "check"]);
+  assert.equal(views.at(-1).type, "latest");
+  await controller.run("check");
+  controller.stop();
+  assert.deepEqual(views.at(-1), { path: "package.zip", message: "待导入" });
+});
+
+test("Hana check persists a final result under the AppHost Node permission model", async t => {
+  const dir = await fixture(t);
+  const code = `
+    import { createUpdater } from "./app/src/core/updates.mjs";
+    import { setTimeout as wait } from "node:timers/promises";
+    const run = createUpdater({ dir: process.argv[1], current: "1.4.0", kind: "hana",
+      fetcher: async () => Response.json({tag_name: "v1.4.0"}) });
+    let result = await run("check");
+    for (let n = 0; result.busy && n < 100; n++) { await wait(10); result = await run("status"); }
+    console.log(JSON.stringify(result));
+  `;
+  const output = execFileSync(process.execPath, ["--permission", "--allow-fs-read=*", "--allow-fs-write=" + dir,
+    "--input-type=module", "-e", code, dir], { encoding: "utf8" });
+  assert.equal(JSON.parse(output).type, "latest", output);
+});
+
+test("busy, hanging and empty check responses stop, expire and allow another manual check", async t => {
+  const { updateController } = await import("../app/ui/assets/updates.mjs");
+  globalThis.document = { addEventListener() {}, removeEventListener() {} };
+  t.after(() => { delete globalThis.document; });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const views = [], calls = [];
+  let mode = "empty";
+  const controller = updateController(({ action }) => {
+    calls.push(action);
+    if (action === "auto") return {};
+    if (mode === "hang") return new Promise(() => {});
+    if (mode === "package") return { path: "verified.zip", message: "待导入" };
+    if (mode === "empty" && action === "status") return {};
+    return { busy: true, message: "正在检查更新…" };
+  }, view => views.push(view));
+  const tick = async ms => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await tick(0);
+  const empty = controller.run("check");
+  await tick(0);
+  await tick(350);
+  await tick(350);
+  await empty;
+  assert.deepEqual(calls, ["auto", "check", "status", "check", "status"]);
+  assert.match(views.at(-1).message, /未收到/);
+  for (mode of ["busy", "hang"]) {
+    const pending = controller.run("check");
+    await tick(0);
+    await tick(350);
+    await tick(2649);
+    assert.ok(views.at(-1).busy);
+    await tick(1);
+    assert.deepEqual(views.at(-1), {});
+    await tick(12000);
+    await pending;
+    assert.match(views.at(-1).message, /超时/);
+    await tick(3000);
+    assert.deepEqual(views.at(-1), {});
+  }
+  mode = "package";
+  await controller.run("check");
+  await tick(2999);
+  assert.equal(views.at(-1).path, "verified.zip");
+  await tick(1);
+  assert.deepEqual(views.at(-1), {});
+  controller.stop();
 });

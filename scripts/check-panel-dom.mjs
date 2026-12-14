@@ -1,3 +1,4 @@
+import { Script } from "node:vm";
 import { explainCommand, parseRuleMarkdown } from "../app/src/core/explain.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -11,6 +12,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const work = await mkdtemp(path.join(root, ".local", "dom-100-"));
 const browser = process.env.COMMANDLENS_BROWSER || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const sources = await Promise.all(["command-box.mjs", "record-list.mjs", "rule-controls.mjs"].map((file) => readFile(path.join(root, "integrations/panel", file), "utf8")));
+sources.push(await readFile(path.join(root, "app/ui/assets/explanation.mjs"), "utf8"));
 sources.push(await readFile(path.join(root, "app/ui/assets/updates.mjs"), "utf8"));
 const code = sources.join("\n").replace(/^import .*;\r?\n|^export (?=function )/gm, "");
 const css = await readFile(path.join(root, "integrations/panel/panel.css"), "utf8");
@@ -18,6 +20,23 @@ const records = Array.from({ length: 30 }, (_, i) => ({ id: `record-${i}`, kind:
 const rules = parseRuleMarkdown(await readFile(path.join(root, "app/rules/builtin.md"), "utf8"), "built-in");
 const sample = "Get-Content -LiteralPath 'app/src/core/powershell.mjs' | Select-Object -First 95";
 Object.assign(records[1], { command: sample, ...explainCommand(sample, "pwsh", rules), status: "失败", exitCode: 1 });
+// Render the generated DSH client's actual controls with an empty session.
+const react = {
+  createElement: (tag, props, ...children) => ({ tag, style: props?.style, children }),
+  useMemo: fn => fn(), useLayoutEffect() {}, useEffect() {}, useRef: current => ({ current }),
+  useState: initial => [initial], useSyncExternalStore: (_, get) => get(),
+};
+let dsh;
+new Script(await readFile(path.join(root, "integrations/dsh/client.js"), "utf8")).runInNewContext({
+  window: { __ModuleLoader__: { load: ({ factory }) => { dsh = factory(() => react); } } },
+});
+let controls;
+dsh.apply({ sidebarRightTabs: { register() {} }, slots: {
+  inject: (_, fn) => fn(), register: (_, Panel) => { controls = Panel({}).children[0]; },
+} });
+const pattern = "PENDING_EVENT_TTL_MS\\s*=|nextTaskRefreshAt\\s*=|MAX_PENDING_EVENTS\\s*=";
+const file = "C:\\项目 目录\\" + "segment".repeat(15) + "\\index.js";
+const search = explainCommand("Get-Location; Select-String -Path '" + file + "' -Pattern '" + pattern + "' | Select-Object LineNumber,Line", "pwsh", rules);
 const verify = `
 (async () => {
 const records = ${JSON.stringify(records)};
@@ -28,7 +47,7 @@ try {
   let allowOpen = true;
   const sync = mountRuleControls(async action => {
     actions.push(action);
-    return allowOpen ? {ok:true,path:action+".md"} : {ok:false,error:"无法启动编辑器"};
+    return allowOpen ? {ok:true,path:action+".md"} : {ok:false,error:"无法启动编辑器",path:"resolved/"+action+".md"};
   }, () => {});
   sync({paths:{builtin:"builtin.md",custom:"custom.md"}});
   const banner = document.getElementById("program-update");
@@ -37,15 +56,49 @@ try {
     if (input.action === "install") { installs++; return {message:"请重新连接 MCP"}; }
     return { current:"1.3.0", version:"1.3.1", notes:"<b>更新</b>" };
   });
-  await Promise.resolve();
+  await new Promise(resolve => setTimeout(resolve, 0));
   requireCondition(banner.textContent.includes("立即更新") && !banner.querySelector("b"), "更新提示必须显示纯文本");
   const install = banner.querySelector("button");
-  install.click(); install.click(); await Promise.resolve();
+  install.click(); install.click(); await new Promise(resolve => setTimeout(resolve, 0));
   requireCondition(installs === 1 && banner.textContent.includes("请重新连接 MCP"), "锁定更新操作");
-  banner.querySelector("button").click();
+  await new Promise(resolve => setTimeout(resolve, 3100));
+  requireCondition(banner.hidden && !banner.childElementCount, "更新操作结果自动消失");
   updates.stop();
   const feedback = document.querySelector('#rule-controls [role="status"]');
+  sync({error:"格式错误"});
+  await new Promise(resolve => setTimeout(resolve, 1800));
+  sync({error:"格式错误"});
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  sync({error:"格式错误"});
+  requireCondition(!feedback.textContent, "重复的词典错误不能让提示常驻");
   const rulesMenu = document.querySelector("#rule-controls button");
+  const buttons = [...document.querySelectorAll(".rule-row button")];
+  requireCondition(buttons.map(b => b.textContent).join("|") === "打开规则文件|重新加载|检查更新", "常驻按钮顺序");
+  requireCondition(buttons.every(b => b.offsetTop === rulesMenu.offsetTop && b.scrollWidth <= b.clientWidth &&
+    getComputedStyle(b).whiteSpace === "nowrap"), "操作按钮必须单行完整显示");
+  const dshControls = ${JSON.stringify(controls)};
+  const mount = ({ tag, style, children }) => {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(style || {}))
+      node.style[key] = typeof value === "number" && /^(gap|height|fontSize)$/.test(key) ? value + "px" : value;
+    for (const item of children.filter(Boolean)) node.append(typeof item === "string" ? item : mount(item));
+    return node;
+  };
+  const sidebar = mount(dshControls);
+  sidebar.style.font = "14px system-ui";
+  sidebar.style.boxSizing = "border-box";
+  document.body.append(sidebar);
+  for (const width of [260, 320, 600]) {
+    sidebar.style.width = width + "px";
+    const row = sidebar.firstElementChild;
+    const items = [...row.children];
+    requireCondition(items.map(b => b.textContent).join("|") === "打开规则文件|重新加载|检查更新" &&
+      row.scrollWidth <= row.clientWidth && items.every(b => b.offsetTop === items[0].offsetTop &&
+      b.scrollWidth <= b.clientWidth && getComputedStyle(b).whiteSpace === "nowrap"), "DSH 按钮布局 " + width);
+  }
+  sidebar.remove();
+  rulesMenu.focus();
+  requireCondition(document.activeElement === rulesMenu, "菜单可通过键盘聚焦");
   rulesMenu.click();
   requireCondition(!document.querySelector(".rule-menu").hidden && document.documentElement.scrollWidth <= document.documentElement.clientWidth, '空记录时可展开规则菜单');
   document.querySelector('[data-action="builtin"]').click();
@@ -57,13 +110,13 @@ try {
   rulesMenu.click();
   document.querySelector('[data-action="custom"]').click();
   await Promise.resolve();
-  requireCondition(feedback.textContent.includes("custom.md"), "打开失败时保留可复制的路径");
+  requireCondition(feedback.textContent.includes("resolved/custom.md"), "打开失败时保留可复制的路径");
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   await wait(1500);
   rulesMenu.click();
   document.querySelector('[data-action="custom"]').click();
-  await wait(9900);
-  requireCondition(feedback.textContent.includes("custom.md"), "重复失败应重置倒计时");
+  await wait(2900);
+  requireCondition(feedback.textContent.includes("resolved/custom.md"), "重复失败应重置倒计时");
   await wait(200);
   requireCondition(!feedback.textContent && feedback.offsetHeight === 0, "失败提示应自动消失");
   rulesMenu.click();
@@ -116,6 +169,44 @@ try {
   list.querySelector('li > details').open = true;
   for (const section of list.querySelectorAll('[data-section]')) section.open=false;
   document.scrollingElement.scrollTop=0;
+  const search = ${JSON.stringify(search)};
+  replaceRecordList(list, [{...records[0],...search}]);
+  const box = list.querySelector('details');
+  box.open = true;
+  box.querySelector('summary').focus();
+  await wait(60);
+  const explanation = box.querySelector('[aria-label="命令翻译"]');
+  for (const [key, expected] of [["路径",search.display.path],["搜索条件",search.display.pattern]]) {
+    const value = explanation.querySelector('[aria-label="'+key+'"]');
+    getSelection().selectAllChildren(value);
+    requireCondition(getSelection().toString() === expected, "复制 " + key);
+    getSelection().removeAllRanges();
+  }
+  requireCondition(explanation.textContent.split(search.display.pattern).length === 2 && explanation.textContent.indexOf(search.display.pattern) < explanation.textContent.indexOf("当前所在目录"),"搜索条件应先于准备步骤出现且只出现一次");
+  requireCondition(explanation.querySelectorAll('[role="listitem"]').length === 2, "按逻辑步骤分项");
+  requireCondition(list.scrollWidth <= list.clientWidth, "长路径不溢出");
+  replaceRecordList(list, [{...records[0],...search}]);
+  requireCondition(document.activeElement === list.querySelector('summary'), "刷新保留键盘焦点");
+  const filename = '2026-12-13T135701-814a-84fa-81e74d.jsonl';
+  const suffix = '（同名时覆盖）';
+  const long = {...records[0],id:'long',label:'写入',title:filename+suffix,display:{name:filename,suffix}};
+  replaceRecordList(list,[long]);
+  const target = list.querySelector('summary span > span > span:nth-child(2)');
+  list.style.width = '230px';
+  await wait(100);
+  requireCondition(/^2.*….*\\.jsonl.*覆盖/.test(target.textContent) && target.scrollWidth<=target.clientWidth+1,'扩展名及覆盖限定 '+target.textContent);
+  list.style.width = '570px';
+  target.closest('details').open = true;
+  await wait(30);
+  target.closest('details').open = false;
+  await wait(30);
+  requireCondition(target.textContent === long.title,'加宽恢复完整标题');
+  list.style.width = '230px';
+  const multiple = ${JSON.stringify(explainCommand("rg -e veryLongCondition -e anotherLongCondition -e thirdCondition x","bash",rules))};
+  replaceRecordList(list,[{...long,...multiple,id:'many'}]);
+  await wait(100);
+  requireCondition(list.querySelector('summary').textContent.includes('3 个匹配条件'),'多条件数量');
+  list.style.width = '';
   document.body.dataset.qa = 'PASS';
 } catch (error) { document.body.dataset.qa = 'FAIL:' + error.message; }
 })();
@@ -125,10 +216,9 @@ const server = createServer((_request, response) => {
 });
 server.listen(0, "127.0.0.1"); await once(server, "listening");
 try {
-  for (const width of [320, 600]) {
+  for (const width of [260, 320, 600]) {
     const profile = path.join(work, String(width)); await mkdir(profile);
     const args = ["--headless=new", "--disable-gpu", "--in-process-gpu", "--use-angle=swiftshader", "--disable-extensions", "--disable-background-networking", "--no-first-run", "--no-default-browser-check", `--window-size=${width},700`, "--virtual-time-budget=13000", `--user-data-dir=${profile}`, "--dump-dom"];
-    if (process.argv.includes("--screenshot") && width === 600) { await mkdir(path.join(root, "docs/images"), { recursive: true }); args.push(`--screenshot=${path.join(root, "docs/images/codex-panel.png")}`); }
     args.push(`http://127.0.0.1:${server.address().port}/`);
     const child = spawn(browser, args, { windowsHide: true, timeout: 20_000 });
     let output = "", errors = ""; child.stdout.on("data", (c) => { output += c; }); child.stderr.on("data", (c) => { errors += c; });

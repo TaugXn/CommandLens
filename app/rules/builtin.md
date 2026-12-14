@@ -1,6 +1,6 @@
-# CommandLens 内置规则
+# CommandLens 默认规则
 
-按 PowerShell、Git、Bash 和跨 Shell 项目工具排列。规则为本地静态资料。
+程序更新时会覆盖这份默认词典。想修改某条解释，请将整条规则复制到自定义词典（`custom.md`）的 `rules` 数组中，保留相同的 `id`，修改后保存并点击「重新加载」。同 ID 的自定义规则会整条覆盖默认规则。
 
 ```json
 
@@ -558,6 +558,7 @@
       "command": "Select-Object",
       "summary": "选择输入对象或属性",
       "parameters": {
+        "-Index": "按从零开始的索引选取项目",
         "-First": "选取开头对象数量",
         "-Last": "选取末尾对象数量",
         "-Skip": "指定跳过数量",
@@ -2168,6 +2169,8 @@
         "--file": "从文件读取搜索模式"
       },
       "switches": [
+        "-q",
+        "-c",
         "-n",
         "--line-number",
         "-i",
@@ -2737,6 +2740,7 @@
         "--regexp": "指定搜索表达式"
       },
       "switches": [
+        "--count",
         "--max-columns-preview",
         "-n",
         "--line-number",

@@ -5,8 +5,9 @@ function bashEscapedLength(source, index) {
   return source.startsWith("\r\n", index + 1) ? 3 : 2;
 }
 
-function bashWord(source, start) {
-  const contexts = [];
+function bashWord(source, start, one = false) {
+  const contexts = [], substitutions = [];
+  let inner = -1, innerDepth;
   let value = "";
   let quoted = false;
   let dynamic = false;
@@ -18,7 +19,7 @@ function bashWord(source, start) {
     const char = source[cursor];
     const next = source[cursor + 1];
     const context = contexts.at(-1);
-    if (!context && /[\s;|&<>()`]/.test(char)) break;
+    if (!context && /[\s;|&<>()]/.test(char)) break;
     const literal = context === "'" || context === "$'";
     if (char === "\\" && context !== "'" && (context !== '"' || /[$`"\\\r\n]/.test(next ?? ""))) {
       if (!next) return null;
@@ -31,12 +32,18 @@ function bashWord(source, start) {
       continue;
     }
     if (char === context || char === "'" && context === "$'") {
+      if (inner >= 0 && contexts.length === innerDepth) {
+        substitutions.push(source.slice(inner, cursor));
+        inner = -1;
+        if (one) { contexts.pop(); cursor++; break; }
+      }
       contexts.pop();
     } else if (!literal && char === "$" && (next === "(" || next === "{" || next === "'" && context !== '"')) {
       if (next === "'") quoted = true;
       else dynamic = true;
       variable ||= next === "{";
       contexts.push(next === "(" ? ")" : next === "{" ? "}" : "$'");
+      if (next === "(" && inner < 0) { inner = cursor + 2; innerDepth = contexts.length; }
       cursor += 2;
       continue;
     } else if (!literal && context !== '"' && (char === "'" || char === '"')) {
@@ -54,6 +61,7 @@ function bashWord(source, start) {
     } else if (!literal && char === "`") {
       if (context === "`") contexts.pop();
       else contexts.push("`");
+      if (inner < 0) { inner = cursor + 1; innerDepth = contexts.length; }
       dynamic = true;
     } else {
       if (!literal && char === "$" && /[\w?@*#!$-]/.test(next ?? "")) dynamic = variable = true;
@@ -63,7 +71,7 @@ function bashWord(source, start) {
     cursor += 1;
   }
   if (contexts.length || cursor === start) return null;
-  return { token: { value, quoted, dynamic, variable, assignment, raw: source.slice(start, cursor), start, end: cursor }, end: cursor };
+  return { token: { substitutions, value, quoted, dynamic, variable, assignment, raw: source.slice(start, cursor), start, end: cursor }, end: cursor };
 }
 
 function bashLex(source, recover = false) {
@@ -92,6 +100,18 @@ function bashLex(source, recover = false) {
             lines.push(stripTabs ? line.replace(/^\t+/, "") : line);
           }
           if (token.quoted) token.body = lines.join("\n");
+          else {
+            const text = lines.join("\n");
+            for (let j = 0; j < text.length; j++) {
+              if (text[j] === "\\") { j++; continue; }
+              if (text.startsWith("$(", j) || text[j] === "\x60") {
+                const sub = bashWord(text, j, true);
+                if (!sub) break;
+                token.substitutions.push(...sub.token.substitutions);
+                j = sub.end - 1;
+              }
+            }
+          }
           if (!found) { tokens.pop(); return incomplete(); }
         }
       }

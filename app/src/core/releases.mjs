@@ -29,8 +29,10 @@ export function releaseInfo(data, current, kind) {
 }
 
 export async function requestBytes(fetcher, url, limit, timeout = 12000) {
-  const signal = AbortSignal.timeout(timeout);
-  try {
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer;
+  async function download() {
     const get = target => fetcher(target, { redirect: "manual", signal, headers: { "User-Agent": "CommandLens" } });
     let response = await get(url);
     if (response.status >= 300 && response.status < 400 && url.startsWith(downloads)) {
@@ -55,11 +57,21 @@ export async function requestBytes(fetcher, url, limit, timeout = 12000) {
       chunks.push(chunk);
     }
     return Buffer.concat(chunks);
+  }
+  try {
+    // Some host bridges do not settle the fetch promise on abort.
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error("访问 GitHub 超时。"));
+      }, timeout);
+    });
+    return await Promise.race([download(), deadline]);
   } catch (error) {
     if (signal.aborted || error.name === "TimeoutError") throw new Error("访问 GitHub 超时。");
     if (error instanceof TypeError) throw new Error("无法连接 GitHub 或下载中断。");
     throw error;
-  }
+  } finally { clearTimeout(timer); }
 }
 
 export function verifyChecksum(bytes, name, sums) {

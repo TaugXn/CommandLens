@@ -4,7 +4,7 @@ import { parseBash } from "./bash.mjs";
 import { enhanceKnownCommand } from "./command-specific.mjs";
 import { assignmentValue, incrementAction, scriptInvocation } from "./script-input.mjs";
 
-export const EXPLANATION_VERSION = 11;
+export const EXPLANATION_VERSION = 12;
 const ALLOWED_RULE_KEYS = new Set(["id", "shell", "command", "subcommand", "summary", "parameters", "switches", "effects", "examples"]);
 
 function lineAt(text, index) {
@@ -54,8 +54,7 @@ function readRuleBlock(markdown, sourceName) {
     const offset = Number(error.message.match(/position\s+(\d+)/i)?.[1] ?? 0);
     throw new Error(`${sourceName}:${baseLine + lineAt(block[1], offset)}: JSON 格式错误：${error.message}`);
   }
-  const start = block.index + block[0].indexOf("\n") + 1;
-  return { parsed, line: baseLine + 1, start, end: start + block[1].length };
+  return { parsed, line: baseLine + 1 };
 }
 
 export function parseRuleMarkdown(markdown, sourceName = "rules.md") {
@@ -65,19 +64,11 @@ export function parseRuleMarkdown(markdown, sourceName = "rules.md") {
   return parsed.rules.map((rule) => ({ ...rule, source: sourceName }));
 }
 
-export function parseCompleteRuleMarkdown(markdown, sourceName = "rules.md") {
-  const { parsed, line, start, end } = readRuleBlock(markdown, sourceName);
+export function parseLegacyCustomRules(markdown, sourceName = "rules.md") {
+  const { parsed, line } = readRuleBlock(markdown, sourceName);
   if (parsed?.version !== 2) throw new Error(`${sourceName}:${line}: 规则块必须使用 version: 2。`);
-  validateRules(parsed.builtinRules, sourceName, line, "builtinRules");
   validateRules(parsed.customRules, sourceName, line, "customRules");
-  const ids = parsed.processedBuiltinIds;
-  if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(id)) || new Set(ids).size !== ids.length) {
-    throw new Error(`${sourceName}:${line}: processedBuiltinIds 必须是无重复的规则 ID 数组。`);
-  }
-  if (typeof parsed.acceptedDefaults !== "string" || !/^[a-f0-9]{64}$/.test(parsed.acceptedDefaults)) {
-    throw new Error(`${sourceName}:${line}: acceptedDefaults 必须是随包规则的有效摘要。`);
-  }
-  return { document: parsed, start, end };
+  return parsed.customRules;
 }
 
 export function mergeRules(builtInRules, customRules) {
@@ -370,7 +361,7 @@ function explainStage(stage, rules, shell, variant, atGroupStart) {
   const extras = bash ? stage.redirections.map(bashRedirectionSummary) : [];
   const psRedirects = [];
   const outputs = bash ? stage.redirections.filter(r => /^(?:\d+)?(?:>|>>|>\||&>|&>>)$/.test(r.operator) && r.target.value !== "/dev/null")
-    .map(r => ({ path: r.target.value, append: r.operator.includes(">>") })) : [];
+    .map(r => ({ stream: r.operator.startsWith("2") ? "错误输出" : r.operator.startsWith("&") ? "标准输出和错误输出" : "标准输出", path: r.target.dynamic ? r.target.raw : r.target.value, append: r.operator.includes(">>") })) : [];
   if (!bash) {
     const kept = [];
     for (let i = 0; i < tokens.length; i++) {
@@ -391,7 +382,7 @@ function explainStage(stage, rules, shell, variant, atGroupStart) {
     tokens = kept;
   }
   const statement = bash ? (stage.node ? ({ if: "按条件分支", for: "遍历列表", while: "满足条件时循环" })[stage.node.type] : stage.summary) : powerShellStatement(stage, atGroupStart);
-  const redirects = bash ? stage.redirections.filter(({ operator }) => /^(?:\d+)?(?:>|>>|>\||&>|&>>|<>)$/.test(operator))
+  const redirects = bash ? stage.redirections.filter(({ operator, target }) => target.value !== "/dev/null" && /^(?:\d+)?(?:>|>>|>\||&>|&>>|<>)$/.test(operator))
     .map(({ operator, target }) => `${operator.includes(">>") ? "追加输出到" : "写入"}${literalValue(target) ? `「${literalValue(target)}」` : "指定文件"}${operator.includes(">>") ? "" : "，已有内容可能被覆盖"}`) : psRedirects;
   const result = (summary, effects = [], ruleId) => ({ summary: [summary, ...extras].filter(Boolean).join("，"), effects: [...effects, ...redirects], ruleId, redirects, outputs, description: summary });
   if (statement) return result(statement);

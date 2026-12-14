@@ -1,11 +1,12 @@
+import { access, constants, realpath, stat } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { once } from "node:events";
 
-export const ruleActions = ["builtin", "custom", "reload", "replace"];
+export const ruleActions = ["builtin", "custom", "reload"];
 
-export function ruleInfo({ ok, error, paths, updateAvailable, rules, backup, conflicts }) {
-  return { ok, error, paths, updateAvailable, count: rules.length, backup, conflicts };
+export function ruleInfo({ ok, error, paths, rules }) {
+  return { ok, error, paths, count: rules.length };
 }
 
 async function editFile(file) {
@@ -18,10 +19,16 @@ async function editFile(file) {
 
 export async function ruleAction(files, action, open = editFile) {
   if (!ruleActions.includes(action)) throw new Error("未知的词典操作。");
-  if (action === "reload" || action === "replace") return ruleInfo(await files.load(action === "replace"));
-  const path = files.paths[action];
+  if (action === "reload") return ruleInfo(await files.load());
+  let path = files.paths[action];
   try {
-    await open(await files.openPath(action));
+    path = await files.openPath(action);
+    if (process.platform === "win32") {
+      path = await realpath(path);
+      if (!(await stat(path)).isFile()) throw new Error("规则路径必须是普通文件。");
+      await access(path, constants.R_OK);
+    }
+    await open(path);
     return { ok: true, path };
   } catch (error) {
     return { ok: false, error: error.message, path };

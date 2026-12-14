@@ -32,7 +32,7 @@ test("Claude tool success keeps the exit code unknown and never crosses sessions
   assert.equal(first.output, "hello\nwarning");
   assert.equal(second.status, "failed");
   assert.equal(second.exitCode, 42);
-  assert.equal(first.explanation.summaryLines[0], "echo 词典未定义");
+  assert.equal(first.explanation.summaryLines[0], "有 1 个步骤未能识别");
 });
 
 test("Codex ignores exit codes printed by the command itself", () => {
@@ -203,7 +203,7 @@ test("terminal bodies show explanation and title-only command/output sections", 
   assert.equal(box.props.title, title);
   assert.equal(box.children[0].props.title, undefined);
   const [explanation, raw, emptyOutput] = box.children[1].children;
-  assert.equal(explanation.children[0], `说明：\n${summary}`);
+  assert.equal(explanation.children[0], summary);
   assert.equal(raw.tag, "details");
   assert.equal(emptyOutput.tag, "details");
   assert.equal(raw.props.open, undefined);
@@ -230,11 +230,11 @@ test("Windows expanded explanations show rule details only when present", async 
     return renderCommandBox(element, panelRecord(record)).children[1].children[0];
   };
   const [summary, notes] = detail("Copy-Item source.txt target.txt").children;
-  assert.match(summary, /^说明：\n将「source.txt」复制到「target.txt」/);
+  assert.match(summary, /^将「source.txt」复制到「target.txt」/);
   assert.equal(notes.props["aria-label"], "命令影响");
   assert.equal(notes.children[0], "可能导致：");
   assert.deepEqual(notes.children[1].children.map(({ children }) => children[0]), ["创建目标副本到「target.txt」，同名项可能被覆盖"]);
-  assert.deepEqual(detail("Get-Location").children, ["说明：\n查看当前所在目录"]);
+  assert.deepEqual(detail("Get-Location").children, ["查看当前所在目录"]);
 });
 
 test("PowerShell 0.6.0 B08: Windows panels recompute damaged historical summaries and keep saved partial records", async () => {
@@ -250,7 +250,7 @@ test("PowerShell 0.6.0 B08: Windows panels recompute damaged historical summarie
     assert.equal(record.explanation.summary, "追加 log.txt");
     assert.equal(record.explanation.ruleVersion, EXPLANATION_VERSION);
     assert.deepEqual(record.explanation.ruleIds, ["ps-where-object", "ps-out-file"]);
-    assert.match(record.explanation.summaryLines.join(" "), /Custom-Setup.*1 到 8.*筛选.*追加.*log.txt/);
+    assert.match(record.explanation.summaryLines.join(" "), /具体计算未知.*1 到 8.*筛选.*追加.*log.txt/);
     const [partial] = commandRecords("first", [{ ...event, rawCommand: command.slice(0, 40), commandTruncated: true, explanation: historical }], rules);
     assert.deepEqual(partial.explanation, historical);
     const element = (tag, props, ...children) => ({ tag, props, children });
@@ -258,7 +258,8 @@ test("PowerShell 0.6.0 B08: Windows panels recompute damaged historical summarie
     assert.match(JSON.stringify(box.children[0]), /追加.*log.txt/);
     assert.equal(box.props.title, record.explanation.summaryLines.join("\n"));
     const [translation, supplements] = box.children[1].children[0].children;
-    assert.equal(translation, `说明：\n${record.explanation.summaryLines.join("\n")}`);
+    assert.equal(translation.props.role, "list");
+    assert.deepEqual(translation.children.map(item => item.children[1].children[0]), record.explanation.summaryLines);
     assert.equal(supplements, undefined);
   }
 });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,13 +11,30 @@ import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
 
+// Intercept only the editor launch, leaving the server and filesystem paths intact.
+const editorProbe = "data:text/javascript," + encodeURIComponent(`
+  import child from "node:child_process";
+  import { EventEmitter } from "node:events";
+  import { syncBuiltinESMExports } from "node:module";
+  import { appendFileSync } from "node:fs";
+  import { join } from "node:path";
+  child.spawn = (program, args) => {
+    appendFileSync(join(process.env.COMMANDLENS_DATA_DIR, "editor.log"), JSON.stringify([program, args]) + "\\n");
+    const proc = new EventEmitter();
+    proc.unref = () => {};
+    queueMicrotask(() => proc.emit("spawn"));
+    return proc;
+  };
+  syncBuiltinESMExports();
+`);
+const probe = process.platform === "win32" ? ["--import", editorProbe] : [];
 const script = (name) => fileURLToPath(new URL(`../integrations/${name}`, import.meta.url));
 
 test("native MCP panel has a read-only thread entry and keeps selected records out of tool content", async (t) => {
   const dir = await mkdtemp(path.join(tmpdir(), "command-lens-mcp-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const env = { ...process.env, COMMANDLENS_DATA_DIR: dir, CODEX_HOME: path.join(dir, "codex-home") };
-  const run = (name, args, input) => execFileSync(process.execPath, [script(name), ...args], { env, input, encoding: "utf8" });
+  const run = (name, args, input) => execFileSync(process.execPath, [...probe, script(name), ...args], { env, input, encoding: "utf8" });
   const capture = (session, command, phase, response) => run("hooks/capture.mjs", ["codex"], JSON.stringify({
     session_id: session, cwd: "fixture project", tool_use_id: "same", hook_event_name: phase,
     tool_name: "exec_command", tool_input: { command, shell: "pwsh" }, tool_response: response,
@@ -62,10 +79,19 @@ test("native MCP panel has a read-only thread entry and keeps selected records o
   }]);
 
   const action = args => ["tools/call", { name: "panel_rules", arguments: args }];
+  assert.equal(startMcp(action({ action: "replace" }))[0], undefined);
   assert.equal(startMcp(action({ action: "custom", path: "other.md" }))[0], undefined);
   for (const [name, args] of [["check_update", { action: "install", version: "1.4.0" }],
     ["install_update", { action: "check" }], ["install_update", { action: "install", version: "1.4.0", url: "x" }]]) {
     assert.equal(startMcp(["tools/call", { name, arguments: args }])[0], undefined);
+  }
+  if (probe.length) {
+    for (const kind of ["builtin", "custom"]) {
+      const expected = await realpath(unselected._meta.rules.paths[kind]);
+      assert.deepEqual(startMcp(action({ action: kind }))[0]._meta, { ok: true, path: expected });
+      const last = (await readFile(path.join(dir, "editor.log"), "utf8")).trim().split("\n").at(-1);
+      assert.deepEqual(JSON.parse(last), [path.join(process.env.SystemRoot, "System32", "notepad.exe"), [expected]]);
+    }
   }
   const custom = unselected._meta.rules.paths.custom;
   assert.equal(custom, path.join(dir, "rules", "custom.md"));
@@ -123,7 +149,7 @@ test("the shared Codex link survives a restart and keeps chats separate", { time
     }
 
     for (let launch = 0; launch < 2; launch++) {
-      service = spawn(process.execPath, [script("panel.mjs"), "codex", "--serve", config], { windowsHide: true, env });
+      service = spawn(process.execPath, [...probe, script("panel.mjs"), "codex", "--serve", config], { windowsHide: true, env });
       let ready;
       for (let attempt = 0; attempt < 40 && !ready; attempt++) {
         ready = await fetch(`${address}health`, { signal: AbortSignal.timeout(300) }).catch(() => null);
@@ -153,6 +179,10 @@ test("the shared Codex link survives a restart and keeps chats separate", { time
       assert.equal((await fetch(reload, { method: "POST", headers: { ...headers, Origin: "https://example.org" } })).status, 404);
       assert.equal((await fetch(address + "rules/custom?path=other.md", { method: "POST", headers })).status, 404);
       const info = await (await fetch(address + "rules")).json();
+      if (probe.length) for (const kind of ["builtin", "custom"]) {
+        const response = await fetch(address + "rules/" + kind, { method: "POST", headers });
+        assert.deepEqual(await response.json(), { ok: true, path: await realpath(info.paths[kind]) });
+      }
       await writeFile(info.paths.custom, markdown([gitOverride]));
       assert.equal((await (await fetch(reload, { method: "POST", headers })).json()).count, 223);
       for (const [session, command] of [["test-first", "git status"], ["test-second", "git diff"]]) {
@@ -184,11 +214,7 @@ test("Claude browser and each new status process share Codex rules after migrati
   const env = { ...process.env, COMMANDLENS_DATA_DIR: dir, COLUMNS: "160", LINES: "40" };
   const run = (name, args, input) => execFileSync(process.execPath, [script(name), ...args], { env, input, encoding: "utf8" });
   const original = markdown([{ ...gitOverride, summary: "旧版自用说明" }]) + "安装目录笔记";
-  const source = path.join(dir, "old-builtin.md");
-  await writeFile(source, original);
-  run("install.mjs", ["migrate-rules", source]);
-  assert.equal(await readFile(path.join(dir, "rules", "legacy-builtin.bak"), "utf8"), original);
-  const service = spawn(process.execPath, [script("panel.mjs"), "claude", "fixture"], { env, windowsHide: true });
+  const service = spawn(process.execPath, [...probe, script("panel.mjs"), "claude", "fixture"], { env, windowsHide: true });
   t.after(async () => {
     if (service.exitCode === null) {
       const done = once(service, "close");
@@ -200,8 +226,10 @@ test("Claude browser and each new status process share Codex rules after migrati
   const request = async (endpoint, post = false) => (await fetch(url + endpoint, post
     ? { method: "POST", headers: { Origin: new URL(url).origin, "X-CommandLens": "panel" } } : {})).json();
   const { paths, count } = await request("rules");
-  assert.equal(count, 1);
-  assert.equal(await readFile(paths.builtin, "utf8"), original);
+  if (probe.length) for (const kind of ["builtin", "custom"])
+    assert.deepEqual(await request("rules/" + kind, true), { ok: true, path: await realpath(paths[kind]) });
+  assert.equal(count, 223);
+  await writeFile(paths.builtin, original);
   assert.deepEqual(await request("records"), []);
   const status = () => run("hooks/statusline.mjs", [], '{"session_id":"fixture"}');
   const record = code => run("hooks/capture.mjs", ["claude"], JSON.stringify({
@@ -226,14 +254,18 @@ test("Claude browser and each new status process share Codex rules after migrati
   await writeFile(paths.builtin, "");
   assert.equal((await request("rules/reload", true)).ok, false);
   assert.match(status(), /builtin.md[\s\S]*查看项目当前改动/);
+  const timestamps = path.join(dir, "claude-notices.json");
+  const seen = JSON.parse(await readFile(timestamps, "utf8"));
+  for (const key of Object.keys(seen)) seen[key] -= 3000;
+  await writeFile(timestamps, JSON.stringify(seen));
+  assert.doesNotMatch(status(), /词典错误/);
   await writeFile(paths.builtin, original);
   await writeFile(paths.custom, markdown([]));
   assert.equal((await request("rules/reload", true)).ok, true);
   assert.match(status(), /旧版自用说明/);
-  const update = await request("rules/replace", true);
-  assert.equal(update.count, 223);
-  assert.equal(await readFile(update.backup, "utf8"), original);
-  await writeFile(paths.builtin, await readFile(update.backup));
+  const rejected = await fetch(url + "rules/replace", { method: "POST", headers: { Origin: new URL(url).origin, "X-CommandLens": "panel" } });
+  assert.equal(rejected.status, 404);
+  assert.equal(await readFile(paths.builtin, "utf8"), original);
   assert.equal((await request("rules/reload", true)).count, 1);
   assert.match(status(), /旧版自用说明/);
 });

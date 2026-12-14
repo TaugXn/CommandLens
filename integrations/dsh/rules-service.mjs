@@ -10,7 +10,7 @@ export class DshRulesService extends TypertRemoteService {
     super(ctx, "commandLens");
     this.loadRules = createDshRuleLoader(ctx.profileContext.dir);
     // Register the public method using DSH's decorator API from plain JavaScript.
-    for (const name of ["rules", "openBuiltin", "openCustom", "replaceDefaults", "programUpdate"]) Remote(this[name], {
+    for (const name of ["rules", "openBuiltin", "openCustom", "programUpdate"]) Remote(this[name], {
       kind: "method", name, static: false, private: false,
       addInitializer: (initialize) => initialize.call(this),
     });
@@ -24,10 +24,6 @@ export class DshRulesService extends TypertRemoteService {
 
   rules() {
     return this.loadRules();
-  }
-
-  replaceDefaults() {
-    return this.loadRules(true);
   }
 
   openBuiltin() { return this.openFile("builtin"); }

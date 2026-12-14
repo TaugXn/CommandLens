@@ -8,7 +8,7 @@ import { windowsUpdater } from "./update.mjs";
 import { validAction } from "../app/src/core/updates.mjs";
 
 const updates = windowsUpdater("codex");
-const version = "1.3.0";
+const version = "1.5.0";
 const uri = "ui://command-lens/codex";
 const mimeType = "text/html;profile=mcp-app";
 const resource = { uri, name: "命令透镜", mimeType };
@@ -38,7 +38,7 @@ const tools = [
     _meta: { ui },
   })),
   {
-    name: "panel_rules", title: "操作命令透镜词典", description: "按面板选择打开本地规则文件、重新加载或确认更新默认规则。",
+    name: "panel_rules", title: "操作命令透镜词典", description: "按面板选择打开本地规则文件或重新加载。",
     inputSchema: { type: "object", properties: { action: { type: "string", enum: ruleActions } }, required: ["action"], additionalProperties: false },
     annotations: { readOnlyHint: false },
     _meta: { ui },
@@ -53,7 +53,8 @@ async function panelHtml() {
   // MCP Apps receive a single HTML document; reuse the local browser panel's renderer.
   const polling = await readFile(new URL("../app/ui/assets/polling.mjs", import.meta.url), "utf8");
   const updatesUi = await readFile(new URL("../app/ui/assets/updates.mjs", import.meta.url), "utf8");
-  const js = [box, list, polling, updatesUi, controls, app].join("\n").replace(/^import .*;\r?\n|^export (?=function )/gm, "");
+  const explanation = await readFile(new URL("../app/ui/assets/explanation.mjs", import.meta.url), "utf8");
+  const js = [explanation, box, list, polling, updatesUi, controls, app].join("\n").replace(/^import .*;\r?\n|^export (?=function )/gm, "");
   return html.replace("<!-- styles -->", () => `<style>${css}</style>`)
     .replace("<!-- script -->", () => `<script>${js}</script>`);
 }

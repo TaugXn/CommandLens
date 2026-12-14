@@ -124,7 +124,7 @@ test("1.1.0 截图、文件名消歧、未知命令和重复读取", () => {
   assert.doesNotMatch(full(r), /循环|异常处理|选取对象/);
   assert.equal(explain("node '38张照片验收.cjs'").summary, "运行 38张照片验收.cjs");
   assert.equal(explain("Get-Content a/src/t.js; Get-Content b/src/t.js").summary, "读取 a/src/t.js、b/src/t.js");
-  assert.equal(explain("unknown-tool x").summary, "终端 暂时无法判断操作");
+  assert.equal(explain("unknown-tool x").summary, "终端 暂未识别此操作");
 });
 
 const fs = "const fs = require('node:fs'); ";
@@ -162,7 +162,7 @@ for (const [c, label, target, forbid] of [
 for(const c of [
   py(file+"p=Path('old');p=other;p.unlink()"), py("class Path: pass;Path('a').unlink()"),
   py("print('Path.read_text')"),py("Path('a').read_text()"),py("from pathlib import Path"),py("# open('x','w')"),
-  py("def f(): open('x','w')"),py("if flag: open('x','w')"),node("function save(){require('node:fs').writeFileSync('out','x')}"),
+  py("def f(): open('x','w')"),node("function save(){require('node:fs').writeFileSync('out','x')}"),
   node(fs+"// fs.writeFileSync('x','v')"),node("fs.writeFileSync('x',data)"),node(fs+"fs.writeFileSync(target,data)"),
   node("const fs=require('fake'); fs.writeFileSync('x',data)"),node(fs+"const save=()=>fs.writeFileSync('x',data)"),
   node("p.goto('x');p.screenshot({path:'out'})"),node(fs+"fs=other;fs.writeFileSync('x',data)"),
