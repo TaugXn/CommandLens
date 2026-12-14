@@ -1,3 +1,4 @@
+import { notes, files, fields, checkNotes, checkBullets } from "./panel-fixtures.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -30,7 +31,7 @@ const server = createServer((request, response) => {
       window.createHanaAppUiSdk = () => ({
         chrome: {set:async value=>{chromeActions=value.actions},onAction:fn=>{chromeCallback=fn;return ()=>{}}},
         resources:{open:async value=>{opened.push(value.resource.path);return {opened:allowOpen}}},
-        ready(){}, theme:{subscribe:()=>()=>{}}, sessions:{getActive:async()=>fixtureSession,onActiveChanged:()=>()=>{}}, api:{fetch:async(path,init)=>Response.json(path==='/updates' ? (JSON.parse(init.body).action==='check'?latest?{type:'latest',current:'1.4.0',message:'当前已是最新正式版 v1.4.0。'}:{version:'1.3.1',current:'1.3.0',notes:'<b>提示</b>'}:{}) : path.startsWith('/snapshot')?{session:fixtureSession,records:fixtureRecords,revision:fixtureRevision,recordFloorSequence:1,retentionDays:7,trackingNotice:"宿主缺少子会话关联信息"}: {ok:true,path:path.slice(12)+".md"})} });
+        ready(){}, theme:{subscribe:()=>()=>{}}, sessions:{getActive:async()=>fixtureSession,onActiveChanged:()=>()=>{}}, api:{fetch:async(path,init)=>Response.json(path==='/updates' ? (JSON.parse(init.body).action==='check'?latest?{type:'latest',current:'1.4.0',message:'当前已是最新正式版 v1.4.0。'}:{version:'1.3.1',current:'1.3.0',notes:${JSON.stringify(notes("hana")+"\n<b>提示</b>")}}:{}) : path.startsWith('/snapshot')?{session:fixtureSession,records:fixtureRecords,revision:fixtureRevision,recordFloorSequence:1,retentionDays:7,trackingNotice:"宿主缺少子会话关联信息"}: {ok:true,path:path.slice(12)+".md"})} });
       ${ui}
       setTimeout(async () => {
         const requireCondition = (value,message) => {if(!value)throw new Error(message);};
@@ -47,8 +48,11 @@ const server = createServer((request, response) => {
           for(let i=0;i<30 && !byId("program-update").querySelector("button");i++) await toggled();
           const banner = byId("program-update");
           requireCondition(banner.textContent.includes("下载并校验") && banner.textContent.includes("<b>提示</b>") && !banner.querySelector("b"), "更新提示和纯文本");
-          await new Promise(resolve => setTimeout(resolve, 3000));
-          requireCondition(banner.hidden && !banner.childElementCount, "新版操作应自动收起");
+          banner.style.fontSize = "18px";
+          (${checkNotes})(banner);
+          await new Promise(resolve => setTimeout(resolve, 30000));
+          await loadSnapshot();
+          requireCondition(!banner.hidden && banner.querySelectorAll("button").length === 3, "新版操作应等用户选择");
           await program.run("check");
           await banner.querySelectorAll("button")[1].onclick();
           requireCondition(banner.hidden, "稍后提醒收起提示 " + banner.textContent);
@@ -91,7 +95,7 @@ const server = createServer((request, response) => {
             requireCondition(badge.textContent===(code===0?"✓":"×") && !/[0-9]|退出码/.test(badge.getAttribute("aria-label")), "状态隐藏数字");
           }
           const row = document.querySelector('.record-main');
-          requireCondition(row.querySelector('.type-badge').textContent === '显示' && row.querySelector('.command-text').textContent === '两行文本', '折叠行使用翻译');
+          requireCondition(row.querySelector('.command-text strong').textContent === '显示' && row.querySelector('.command-text').textContent === '显示两行文本', '折叠行使用翻译');
           requireCondition(!row.querySelector('.record-summary') && !row.textContent.includes('Write-Output'), '折叠行不得显示原文和第二行');
           requireCondition(row.closest('article').title === '显示第一行\\n显示第二行', '悬浮显示完整中文说明');
           row.click();
@@ -123,6 +127,12 @@ const server = createServer((request, response) => {
           await loadSnapshot(true); await toggled();
           requireCondition(!document.querySelector('[data-section="original"]').open && document.querySelector('[data-section="result"]').open, '刷新保留独立开合状态');
           shell.style.height = "540px";
+          const rowFile = renderRecord({...fixtureRecords[0],kind:"file",id:"file",fileView:${JSON.stringify(files)}});
+          requireCondition(rowFile.querySelector(".command-text").textContent === "修改 2 个文件" && !rowFile.querySelector(".record-summary"),"文件操作只显示一行");
+          expanded.add("fields");
+          const rowFields = renderRecord({...fixtureRecords[0],id:"fields",explanation:${JSON.stringify(fields)}});
+          list.replaceChildren(rowFile,rowFields);
+          (${checkBullets})(rowFields.querySelector(".record-summary"));
           document.body.dataset.qa='PASS';
         } catch(error) {document.body.dataset.qa='FAIL:'+error.message;}
       },100);
@@ -156,7 +166,7 @@ server.listen(0, "127.0.0.1"); await once(server, "listening");
 try {
   for (const [index, fixture] of cases.entries()) {
     const profile = path.join(work, String(index)); await mkdir(profile);
-    const child = spawn(browser, ["--headless=new", "--disable-gpu", "--in-process-gpu", "--use-angle=swiftshader", "--disable-extensions", "--disable-background-networking", "--no-first-run", "--no-default-browser-check", "--window-size=400,600", fixture.interaction ? "--virtual-time-budget=22000" : "--virtual-time-budget=1000", `--user-data-dir=${profile}`, `--screenshot=${path.join(work, `${index}.png`)}`, "--dump-dom", `http://127.0.0.1:${server.address().port}/${index}`], { windowsHide: true, timeout: 20_000 });
+    const child = spawn(browser, ["--headless=new", "--disable-gpu", "--in-process-gpu", "--use-angle=swiftshader", "--disable-extensions", "--disable-background-networking", "--no-first-run", "--no-default-browser-check", "--window-size=400,600", fixture.interaction ? "--virtual-time-budget=52000" : "--virtual-time-budget=1000", `--user-data-dir=${profile}`, `--screenshot=${path.join(work, `${index}.png`)}`, "--dump-dom", `http://127.0.0.1:${server.address().port}/${index}`], { windowsHide: true, timeout: 20_000 });
     let output = "", errors = ""; child.stdout.on("data", (c) => { output += c; }); child.stderr.on("data", (c) => { errors += c; });
     const [status] = await once(child, "close");
     assert.ok(/data-qa="PASS"/.test(output), `Hana ${fixture.height}px：${output.match(/data-qa="([^"]+)/)?.[1] ?? `浏览器退出 ${status} ${errors.slice(-300)}`}`);

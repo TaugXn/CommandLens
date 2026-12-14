@@ -46,5 +46,5 @@ const program = mountProgramUpdates(document.getElementById("program-update"), a
   });
   if (!response.ok) throw new Error("无法访问本地更新服务。");
   return response.json();
-});
+}, undefined, undefined, document.documentElement.dataset.host !== "claude");
 document.getElementById("check-update").onclick = () => program.run("check");

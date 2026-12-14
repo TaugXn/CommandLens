@@ -53,7 +53,7 @@ test("0.9.0 counts distinct files and only infers moves from explicit paired pat
   assert.equal(filePresentation([{ action: "modify", path: "/repo/a" }, { action: "modify", path: "a" }], false, "/repo").count, 1);
   const moved = filePresentation([{ action: "modify", path: "/a" }, { action: "modify", path: "/a", targetPath: "/b" }]);
   assert.equal(moved.count, 1);
-  assert.equal(moved.items[0].targetPath, "/b");
+  assert.equal(moved.items[1].targetPath, "/b");
 });
 
 test("0.9.0 incomplete source data labels its details independently from clipped tool original", () => {

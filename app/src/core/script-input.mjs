@@ -125,7 +125,9 @@ function scriptActions(body, python) {
   const statements = scriptStatements(body, python);
   let path = false, image = false, os = false, browser, chromium, folder, fs, page, partial = false;
   const actions = [];
-  const paths = new Map();
+  const paths = new Map(), splitLines = new Map(), texts = new Map(), offsets = new Map();
+  let pathAlias, pathModule;
+  const globScope = glob => /^\*\.[\w-]+$/.test(glob) ? "名称以 " + glob.slice(1) + " 结尾的路径" : "匹配「" + glob + "」的路径";
   const imports = new Map(), constants = new Map();
   let names, candidate, condition, handle, json = false, visited = 0;
   const literal = text => /^(['"])([^'"\\]*)\1$/.exec(text)?.[2];
@@ -134,6 +136,19 @@ function scriptActions(body, python) {
     const next = (s, guard = when) => visit(s, guard, depth+1);
     const add = action => actions.push({ ...action, when });
     if (python) {
+      const total = /^print\(\s*len\((\w+)\)\s*\)$/.exec(call);
+      const lines = total && splitLines.get(total[1]);
+      if (lines && !when) {
+        lines.count = "行数";
+        lines.scope = "按行拆分，统计并输出行数";
+        return true;
+      }
+      const collect = path && /^list\(Path\((['"])([^'"\\]+)\1\)\.glob\((['"])([^'"\\/]+)\3\)\)$/.exec(call);
+      const files = path && /^\[(\w+)\.name for \1 in Path\((['"])([^'"\\]+)\2\)\.iterdir\(\) if \1\.is_file\(\)\]$/.exec(call);
+      if (collect || files) {
+        add({label:"收集",target:collect?.[2] || files[3],suffix:" 当前层的" + (files ? "文件名" : globScope(collect[4])),scope:files ? "逐项遍历，只保留文件" : ""});
+        return true;
+      }
       const choice = expressionParts(call," if ");
       if (choice.length === 2) {
         const branches = expressionParts(choice[1]," else ");
@@ -143,6 +158,8 @@ function scriptActions(body, python) {
         return next(branches[1],"否则") && ok;
       }
     } else {
+      const invoked = /^\(\s*async\s*\(\s*\)\s*=>\s*\{\s*await\s+([^;{}]+?)\s*;?\s*\}\s*\)\s*\(\s*\)$/s.exec(call);
+      if (invoked) return next(invoked[1]);
       for (const op of ["||","&&","+"]) {
         const parts = expressionParts(call,op);
         if (parts.length < 2) continue;
@@ -177,13 +194,22 @@ function scriptActions(body, python) {
     let mode, target, scope, unit, data;
     if (python) {
       const receiver = chain.shift();
-      const direct = path && /^Path\(\s*([rR]?)(['"])([^'"]+)\2\s*\)$/.exec(receiver);
+      const direct = (path || pathModule || pathAlias) && /^Path\(\s*([rR]?)(['"])([^'"]+)\2\s*\)$/.exec(receiver);
       const opened = /^open\((.*)\)$/s.exec(receiver);
       if (opened || handle && receiver === handle.name) {
         const args = opened ? expressionParts(opened[1],",") : handle.args;
         target = literal(args[0]);
         const option = args[1]?.replace(/^mode\s*=\s*/,"");
         const flag = !option || /^encoding\s*=/.test(option) ? "r" : literal(option);
+        if (target && flag === "r+" && chain.length <= 1) {
+          const write = /^write\((.*)\)$/s.exec(chain[0]);
+          if (chain.length && !write) return false;
+          const value = write && literal(write[1]);
+          if (write && value == null && !next(write[1])) partial = true;
+          add({label:write ? "写入" : "打开", target, suffix:write ? "（可能覆盖开头）" : "（读写模式）",
+            scope:"以读写方式打开已有文件，打开时不清空文件" + (write ? "，从开头写入" + (value == null ? "内容" : "「" + value + "」") : "")});
+          return true;
+        }
         if (!target || !flag || !/^[warx]b?$/.test(flag)) return false;
         mode = flag[0];
         const method = /^(read|write)\((.*)\)$/s.exec(chain.shift() || "");
@@ -200,6 +226,10 @@ function scriptActions(body, python) {
       } else if (direct || paths.has(receiver)) {
         if (direct && !direct[1] && direct[3].includes("\\")) return false;
         target = direct ? direct[3] : paths.get(receiver);
+        if (chain.join(".") === "stat().st_size") {
+          add({label:"获取",target,suffix:" 的文件大小（字节）"});
+          return true;
+        }
         const method = /^(read_text|read_bytes|write_text|write_bytes|iterdir|glob|unlink|exists)\((.*)\)$/s.exec(chain.shift() || "");
         if (!method) return false;
         mode = ["glob","iterdir"].includes(method[1]) ? "dir" : method[1][0];
@@ -207,6 +237,13 @@ function scriptActions(body, python) {
         if (method[1] === "glob") scope = "按条件查找 " + method[2];
         unit = method[1] === "read_text" ? "字符数" : "字节数";
       } else if (os && receiver === "os") {
+        const rename = /^rename\((.*)\)$/.exec(chain[0]);
+        if (rename && chain.length === 1) {
+          const [from,to] = expressionParts(rename[1],",").map(literal);
+          if (!from || !to) return false;
+          add({label:"重命名",target:from,suffix:" 为 " + to});
+          return true;
+        }
         target = /^(?:listdir|scandir)\(\s*(['"])([^'"\\]+)\1\s*\)$/.exec(chain.shift() || "")?.[2];
         mode = "dir";
       }
@@ -219,6 +256,24 @@ function scriptActions(body, python) {
         const id = method.split("(")[0];
         if (!imports.has(id)) return false;
         method = imports.get(id) + method.slice(id.length);
+      }
+      const file = /^(existsSync|statSync|unlinkSync|renameSync|copyFileSync)\((.*)\)$/s.exec(method);
+      if (file) {
+        const args = expressionParts(file[2],",");
+        const [from,to] = args.map(s=>literal(s) || constants.get(s));
+        const kind = file[1];
+        if (!from || (kind === "statSync" ? chain.join(".") !== "size" : chain.length)) return false;
+        if (kind === "existsSync") add({label:"检查",target:from,suffix:" 是否存在"});
+        else if (kind === "statSync") add({label:"获取",target:from,suffix:" 的文件大小（字节）"});
+        else if (kind === "unlinkSync") add({label:"删除",target:from});
+        else if (!to) return false;
+        else if (kind === "renameSync") add({label:"重命名",target:from,suffix:" 为 " + to});
+        else {
+          const exclusive = args[2] && fs && args[2] === fs + ".constants.COPYFILE_EXCL";
+          const policy = exclusive ? "（同名时失败）" : !args[2] || args[2] === "0" ? "（同名时可能覆盖）" : "（覆盖方式取决于参数）";
+          add({label:"复制",target:from,suffix:" 到 " + to + policy});
+        }
+        return true;
       }
       const node = /^(readFile|writeFile|appendFile|readdir)(?:Sync)?\((.*)\)$/s.exec(method || "");
       if (!node) return false;
@@ -255,6 +310,10 @@ function scriptActions(body, python) {
       continue;
     }
     if (indented) {
+      if (folder && text === "print(" + folder.item + ".name)" && !/[\\/]/.test(folder.filter)) {
+        actions.push({label:"查找",target:folder.dir,suffix:" 当前层" + globScope(folder.filter) + "，逐个输出名称"});
+        continue;
+      }
       const child = names && /^(\w+)\s*=\s*(\w+)\s*\/\s*(['"])([^'"\\]+)\3\s*\/\s*(\w+)$/.exec(text);
       if (child && child[5] === names.item && paths.has(child[2])) {
         candidate = { name: child[1], folder: paths.get(child[2]) + "/" + child[4] };
@@ -301,6 +360,9 @@ function scriptActions(body, python) {
       continue;
     }
     if (python && /^(?:def|async def|class|if|elif|else|while|try|except|with)\b/.test(text)) { partial = true; break; }
+    const alias = python && /^from pathlib import Path as (\w+)$/.exec(text);
+    if (alias) { pathAlias = alias[1]; continue; }
+    if (python && text === "import pathlib") { pathModule = true; continue; }
     if (python && text === "from pathlib import Path") { path = true; continue; }
     if (python && text === "from PIL import Image") { image = true; continue; }
     if (python && text === "import os") { os = true; continue; }
@@ -328,8 +390,13 @@ function scriptActions(body, python) {
       constants.delete(dest);
       if (literal(call)) { constants.set(dest,literal(call)); continue; }
     }
+    if (python && dest && (dest === pathAlias || dest === "pathlib" && pathModule)) { partial = true; break; }
+    if (python && !path && (pathModule || pathAlias) && call.startsWith("Path(")) { partial = true; continue; }
+    if (python && (pathAlias && call.startsWith(pathAlias + "(") || pathModule && call.startsWith("pathlib.Path("))) {
+      call = "Path" + call.slice(call.indexOf("("));
+    }
     if (python && dest && ["Path","open","os","json","Image"].includes(dest)) { partial = true; break; }
-    if (python && path) {
+    if (python && (path || pathModule || pathAlias)) {
       const direct = /^Path\((['"])([^'"\\]+)\1\)$/.exec(call) || /^Path\([rR](['"])([^'"]+)\1\)$/.exec(call);
       const child = /^(\w+)\s*\/\s*(['"])([^'"\\/:][^'"\\:]*)\2$/.exec(call);
       if (dest && dest !== "Path" && child && paths.has(child[1])) {
@@ -351,7 +418,53 @@ function scriptActions(body, python) {
       if (web) { actions.push({ label: web[1] === "goto" ? "打开网页" : "点击", target: web[3] }); continue; }
       if (shot) { actions.push({ label: "截图", target: shot[2], suffix: "（同名时覆盖）" }); continue; }
     }
+    if (python && dest) {
+      splitLines.delete(dest);
+      texts.delete(dest);
+      offsets.delete(dest);
+      for (const [key,source] of offsets) if (source === dest) offsets.delete(key);
+      const env = os && path && /^Path\(os\.environ\[['"](\w+)['"]\]\s*\+\s*['"]([/][^'"]+)['"]\)\.read_text\((?:encoding=['"][\w-]+['"])?\)$/.exec(call);
+      if (env) {
+        const target = (env[1] === "TEMP" ? "临时目录" : "环境变量 " + env[1] + " 指向的目录") + env[2];
+        texts.set(dest,target);
+        actions.push({label:"读取",target,scope:/encoding=[\x27"]utf-?8/i.test(call) ? "使用 UTF-8 编码" : ""});
+        continue;
+      }
+      const index = /^(\w+)\.index\((['"])(.*?)\2(?:,\s*(\w+))?\)$/.exec(call);
+      if (index && texts.has(index[1]) && (!index[4] || offsets.get(index[4]) === index[1])) {
+        offsets.set(dest,index[1]);
+        continue;
+      }
+    }
+    if (python && texts.size && /^print\(\{.*\}\)$/.test(call)) {
+      const output = [];
+      for (const field of expressionParts(call.slice(7,-2),",")) {
+        const bytes = /^['"][\w]+['"]:\s*len\((.+)\.encode\(\)\)$/.exec(field)?.[1];
+        if (texts.has(bytes)) output.push(texts.get(bytes));
+        else {
+          const slices = /^\((.*)\)$/.exec(bytes)?.[1].split("+") || [];
+          const source = slices[0]?.split("[")[0];
+          if (!texts.has(source) || !slices.every(s => {
+            const part = /^(\w+)\[(\w+):(\w+)\]$/.exec(s);
+            return part && part[1] === source && offsets.get(part[2]) === source && offsets.get(part[3]) === source;
+          })) break;
+          output.push("从 " + texts.get(source) + " 截取的 " + slices.length + " 段代码合并后");
+        }
+      }
+      if (output.length && output.length === expressionParts(call.slice(7,-2),",").length) {
+        actions.push({label:"统计",target:output.join("、") + " 的字节数并输出",bytes:true});
+        continue;
+      }
+    }
+    const start = actions.length;
     if (!visit(call,condition) && !/^(?:print|console\.log)\((?:['"][^'"]*['"]|[\w.]+)\)$/.test(call)) partial = true;
+    if (python && dest && actions.length === start+1 && actions[start].label === "读取") {
+      if (call.endsWith(".splitlines()")) splitLines.set(dest,actions[start]);
+      else if (call.includes(".read_text(")) {
+        texts.set(dest,actions[start].target);
+        if (/encoding=[\x27"]utf-?8/i.test(call)) actions[start].scope = "使用 UTF-8 编码";
+      }
+    }
     if (dest && [fs,page,browser,"Path","os","Image","open","require"].includes(dest)) break;
   }
   return { actions, partial };
@@ -380,10 +493,12 @@ export function scriptOperation(step, input, make, shorten) {
   const body = inline ? (inline[1] || (!args[1]?.dynamic && args[1]?.value)) : (!first || first === "-") && input?.body;
   const { actions, partial } = scriptActions(body, python);
   if (!actions.length) return make("运行", `${kind} ${lang} 脚本`, `运行${kind} ${lang} 脚本（具体操作未知）`, [], 1);
-  const write = actions.find(a => a.label === "删除") || actions.find(a => ["写入","追加","新建","截图"].includes(a.label));
+  const write = actions.find(a => a.label === "删除") || actions.find(a => ["写入","追加","新建","截图","复制","重命名"].includes(a.label));
   const main = write || actions[0];
   const lines = actions.map(a => (a.when ? a.when + "，" : "") + `${lang} 脚本${a.label} ${a.target}${a.suffix || ""}${a.scope ? "，" + a.scope : ""}`);
-  if (main.count && !write && !partial && actions.length === 1)
+  if (!partial && actions.at(-1).bytes && !write)
+    return make("读取", actions.length-1 + " 个文件并统计代码字节数", lines, [], 2);
+  if (main.count && !main.when && !write && !partial && actions.length === 1)
     return make("统计", shorten(main.target) + " 的" + main.count, lines, [], 2);
   const opened = actions.find(a => a.label === "打开" && a.target === main.target);
   const title = (main.label === "删除" && main.scope ? "指定文件（仅存在时）" : shorten(main.target) + (main.suffix || opened?.suffix || "")) + (main.when ? "（" + main.when + "）" : "");

@@ -61,7 +61,6 @@ button { color: inherit; font: inherit; }
 .record-command-line { display: flex; align-items: center; gap: 4px; }
 .source-badge { flex: none; border: 1px solid var(--lens-line); border-radius: 4px; padding: 0 2px; color: var(--lens-accent); font-size: 10px; }
 .source-badge.child { color: var(--lens-warning); }
-.type-badge { flex: none; border: 1px solid var(--lens-line); border-radius: 3px; padding: 0 2px; color: var(--lens-muted); font-size: 10px; }
 .file-item { display: grid; gap: 3px; min-width: 0; }
 .file-path { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.5 var(--font-mono, Consolas, monospace); }
 .command-text, .record-summary { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -120,3 +119,8 @@ dialog {
 dialog p { margin: 0 0 8px; line-height: 1.5; }
 dialog form { display: flex; justify-content: flex-end; gap: 4px; }
 dialog::backdrop { background: var(--scrim-35, rgba(0, 0, 0, .35)); }
+
+.update-notes { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.update-item { padding-inline-start: 1em; text-indent: -1em; }
+#program-update { max-height: 80%; }
+#program-update .update-notes { max-height: 32vh; }

@@ -4,7 +4,7 @@ import { parseBash } from "./bash.mjs";
 import { enhanceKnownCommand } from "./command-specific.mjs";
 import { assignmentValue, incrementAction, scriptInvocation } from "./script-input.mjs";
 
-export const EXPLANATION_VERSION = 12;
+export const EXPLANATION_VERSION = 13;
 const ALLOWED_RULE_KEYS = new Set(["id", "shell", "command", "subcommand", "summary", "parameters", "switches", "effects", "examples"]);
 
 function lineAt(text, index) {
@@ -1108,6 +1108,17 @@ export function explainCommand(command, shell, rules, maxLength = 10000) {
   if (typeof command !== "string" || !command.trim() || !["powershell", "bash"].includes(family) || command.length > maxLength) return flat(command);
   const parse = (text) => family === "bash" ? parseBash(text) : splitPowerShell(text, variant !== "powershell-5.1");
   const groups = parse(command);
+  if (!groups?.length && /^\s*python(?:3)?\s+-c\s+/i.test(command))
+    return { label:"尝试", title:"运行内嵌 Python 代码", summary:"尝试运行内嵌 Python 代码",
+      summaryLines:["命令中的引号或语法可能有误，无法确认传给 Python 的完整代码"],
+      details:[], effects:[], ruleIds:[], ruleVersion:EXPLANATION_VERSION };
+  if (!groups?.length && family === "bash") {
+    const sub = /^\s*cat\s+<\((grep\s+[^()<>;&|\x60$]+)\)\s*$/.exec(command);
+    if (sub) {
+      const inner = explainCommand(sub[1],shell,rules,maxLength);
+      if (inner.label === "搜索") return { ...inner, summaryLines:[...inner.summaryLines,"把匹配行交给 cat 输出"] };
+    }
+  }
   if (!groups?.length || variant === "powershell-5.1" && groups.some(g => ["&&", "||"].includes(g.joiner))) return flat(command);
   const stage = (input, first = true) => explainStage(input, rules, family, variant, first);
   const result = describeOperations(groups, { family, variant, flat, parse, stage, rules });

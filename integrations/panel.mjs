@@ -54,6 +54,10 @@ async function servePanel(host, sessionId, { port, token }) {
   files.set("command-box.mjs", [type, box.toString().replace("../../app/ui/assets/explanation.mjs", "./explanation.mjs")]);
   files.set("explanation.mjs", ["text/javascript", await readFile(new URL("../app/ui/assets/explanation.mjs", import.meta.url))]);
   files.set("updates.mjs", ["text/javascript", await readFile(new URL("../app/ui/assets/updates.mjs", import.meta.url))]);
+  if (host === "claude") {
+    const [mime,html] = files.get("panel.html");
+    files.set("panel.html",[mime,html.toString().replace("<html ", '<html data-host="claude" ')]);
+  }
   const updates = windowsUpdater(host);
   const server = createServer(async (request, response) => {
     response.setHeader("Cache-Control", "no-store");

@@ -110,7 +110,8 @@ export function createUpdater({ dir, current, kind, fetcher = fetch, now = () =>
         const info = releaseInfo(json, current, kind);
         data.checked = current;
         if (kind !== "hana" || !info || info.version !== data.pending) delete data.result;
-        if (info) data.offer = { tag: info.tag, version: info.version, notes: info.notes };
+        if (!info) delete data.offer;
+        else data.offer = { tag: info.tag, version: info.version, notes: info.notes };
       } else {
         data.manual = true;
         const { tag, version } = data.offer;
@@ -185,7 +186,6 @@ export function createUpdater({ dir, current, kind, fetcher = fetch, now = () =>
       if (action !== "install") {
         fresh.manual = action === "check";
         fresh.day = day();
-        delete fresh.offer;
         delete fresh.checked;
         fresh.progress = "正在检查更新…";
         // Fail the initiating request if the progress file cannot be published.

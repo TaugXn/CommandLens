@@ -12,3 +12,6 @@ li { border-bottom: 1px solid color-mix(in srgb, CanvasText 18%, Canvas); }
 #rule-controls .rule-row button { flex: 1 1 auto; padding-inline: 2px; white-space: nowrap; }
 .rule-menu:not([hidden]) { display: grid; gap: 4px; margin-top: 4px; }
 #rule-controls [role="status"]:not(:empty) { margin-top: 6px; }
+
+.update-notes { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.update-item { padding-inline-start: 1em; text-indent: -1em; }

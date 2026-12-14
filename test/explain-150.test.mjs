@@ -126,14 +126,13 @@ test("保留条件、重定向及未知步骤边界", () => {
     assert.ok(!explain(cmd).ruleIds.includes("ps-set-content"));
 });
 
-test("搜索展示绑定具体步骤，独立条件与正则分开", () => {
+test("搜索条件在原位解释，保留各自的范围", () => {
   const r = explain("Get-Location; Select-String -Path a -Pattern 'x|y'; Select-String -Path b -Pattern 'z'");
-  assert.equal(r.display.count,null);
-  assert.equal(r.display.pattern,"x|y");
-  assert.match(r.display.lines.join(" "),/所在目录.*a.*上方条件.*b.*z/);
-  assert.equal(explain("rg -e x -e y -e z src","bash").display.count,3);
-  assert.equal(explain("Select-String -Path x -Pattern 'a','b','c'").display.count,3);
-  assert.equal(explain("Select-String -Path x -Pattern $m").display.count,null);
+  assert.equal(r.display.pattern,undefined);
+  assert.match(r.summaryLines.join(" "),/所在目录.*a.*“x”或“y”.*b.*z/);
+  assert.match(explain("rg -e x -e y -e z src","bash").summary,/“x”或“y”或“z”/);
+  assert.match(explain("Select-String -Path x -Pattern 'a','b','c'").summary,/“a”或“b”或“c”/);
+  assert.doesNotMatch(explain("Select-String -Path x -Pattern $m").summary,/\$m/);
   assert.match(full(explain("grep -q TODO src","bash")),/静默/);
   assert.match(full(explain("grep -c TODO src","bash")),/匹配行数/);
   assert.match(full(explain("rg --count TODO src","bash")),/匹配行数/);

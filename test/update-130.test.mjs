@@ -35,7 +35,7 @@ test("stable tags, bounded notes, precise asset URLs and closed actions", () => 
   const bad = release();
   bad.assets[0].browser_download_url += "?wrong";
   assert.throws(() => releaseInfo(bad, "1.3.0", "windows"));
-  assert.ok(releaseInfo(release(), "1.3.0", "windows").notes.length <= 180);
+  assert.ok(releaseInfo(release(), "1.3.0", "windows").notes.length <= 4096);
   for (const input of [{ action: "install" }, { action: "check", path: "x" }, { action: "install", version: "../" }, { action: "shell" }])
     assert.equal(validAction(input), false);
 });
@@ -219,4 +219,58 @@ test("busy, hanging and empty check responses stop, expire and allow another man
   await tick(1);
   assert.deepEqual(views.at(-1), {});
   controller.stop();
+});
+
+test("发布说明保留段落、列表和字面标签", () => {
+  for (const kind of ["windows","hana"]) for (const nl of ["\n","\r\n"]) {
+    const data = release();
+    data.body = ["提醒\u0001","","## 版本","- <b>第一条</b>","* 第二条\u202e"].join(nl);
+    assert.equal(releaseInfo(data,"1.3.0",kind).notes,"提醒\n\n版本\n• <b>第一条</b>\n• 第二条");
+  }
+});
+
+test("新版卡片跨天、重复检查、失败、超时及稍后重试", async t => {
+  const {updateController} = await import("../app/ui/assets/updates.mjs");
+  let visible;
+  globalThis.document = {addEventListener(_,fn){ visible = fn; },removeEventListener(){}};
+  t.mock.timers.enable({apis:["Date","setTimeout"]});
+  const flush = ()=>new Promise(resolve=>setImmediate(resolve));
+  const offer = {current:"1.5.0",version:"1.6.0"};
+  const responses = [{},offer,offer,{},new Error("失败"),new Promise(()=>{}),{}, {message:"保存失败"},{},offer,offer,{}];
+  const views = [], calls = [];
+  const controller = updateController(async input=>{
+    calls.push(input.action);
+    const next = responses.shift();
+    if (next instanceof Error) throw next;
+    return {...await next};
+  },v=>views.push(v),true);
+  t.after(()=>{controller.stop(); delete globalThis.document;});
+  await flush();
+  await controller.run("check");
+  assert.ok(views.at(-2).busy);
+  const card = views.at(-1);
+  assert.match(card.message,/。\n\n发布者未提供更新说明/);
+  t.mock.timers.tick(30000);
+  for (let i=0;i<3;i++) await controller.run("check");
+  assert.equal(views.at(-1),card);
+  const hang = controller.run("auto");
+  t.mock.timers.tick(15001);
+  await hang;
+  t.mock.timers.tick(86400000);
+  visible();
+  await flush();
+  assert.equal(calls.at(-1),"auto");
+  assert.equal(views.at(-1),card);
+  await controller.run("later",offer.version);
+  assert.equal(views.at(-1).error,"保存失败");
+  assert.equal(views.at(-1).version,offer.version);
+  await controller.run("later",offer.version);
+  assert.deepEqual(views.at(-1),{});
+  await controller.run("check");
+  assert.equal(views.at(-1).version,offer.version);
+  controller.dismiss();
+  assert.deepEqual(views.at(-1),{});
+  await controller.run("check");
+  await Promise.all([controller.run("install",offer.version),controller.run("install",offer.version)]);
+  assert.equal(calls.filter(c=>c==="install").length,1);
 });

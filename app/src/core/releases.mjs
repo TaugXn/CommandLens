@@ -24,7 +24,10 @@ export function releaseInfo(data, current, kind) {
       throw new Error("发布资源尚未就绪、重复或地址不符：" + file);
     return url;
   };
-  const notes = String(data.body ?? "").replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069#*]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+  const notes = String(data.body ?? "").replace(/\r\n?/g,"\n")
+    .replace(/[\x00-\x09\x0b-\x1f\u202a-\u202e\u2066-\u2069]+/g," ")
+    .split("\n").map(line=>line.trim().replace(/^[-*+]\s+/,"• ").replace(/[#*]+/g,"").trim())
+    .join("\n").trim().slice(0,4096);
   return { version, tag, name, notes, archive: asset(name), sums: asset("SHA256SUMS.txt") };
 }
 

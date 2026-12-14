@@ -1,4 +1,4 @@
-import { fitCommandTitle, explanationContent } from "./explanation.mjs";
+import { titleParts, readableExplanation, fitCommandTitle, explanationContent } from "./explanation.mjs";
 import { mountProgramUpdates } from "./updates.mjs";
 import { createPanelPoller } from "./polling.mjs";
 import { createHanaAppUiSdk } from "./sdk.js";
@@ -108,20 +108,21 @@ function renderRecord(record) {
   const line = document.createElement("span");
   line.className = "record-command-line";
   const badge = textElement("span", `source-badge${record.source === "child" ? " child" : ""}`, record.source === "child" ? "子" : "主");
-  const type = textElement("span", "type-badge", isFile ? record.fileView.label : record.explanation?.label || "终端");
-  const command = textElement("span", "command-text", isFile ? record.fileView.title : record.explanation?.title || record.explanation?.summary || "暂时无法判断操作");
+  const view = isFile ? record.fileView : readableExplanation(record.explanation || {});
+  const [verb,body] = titleParts(view);
+  const command = textElement("span", "command-text", "");
+  if (verb) command.append(textElement("strong","",verb));
+  command.append(body);
   const [icon, label] = statusLabel(record.status, isFile);
   const status = textElement("span", `status-badge ${record.status}`, icon);
   status.setAttribute("role", "img");
   status.setAttribute("aria-label", label);
-  line.append(badge, type, command, status);
-  const summaryText = isFile ? record.fileView.summary : record.explanation?.summary ?? "解释暂不可用。";
-  if (!isFile) fitCommandTitle(record.explanation || {}, expanded.has(record.id))(command);
-  const summary = textElement("span", "record-summary", isFile ? summaryText : "");
-  article.title = isFile ? record.fileView.items.map((item) => item.description).join("\n")
-    : [record.explanation?.summaryLines?.join("\n") || summaryText, ...(record.explanation?.effects ?? [])].join("\n");
+  line.append(badge, command, status);
+  fitCommandTitle(view, expanded.has(record.id))(command);
+  const summary = textElement("span", "record-summary", "");
+  article.title = isFile ? view.items.map(item=>item.description).join("\n")
+    : [view.summaryLines?.join("\n") || view.summary, ...(view.effects ?? [])].join("\n");
   button.append(line);
-  if (isFile && summaryText) button.append(summary);
   button.addEventListener("click", () => {
     if (expanded.has(record.id)) expanded.delete(record.id);
     else expanded.add(record.id);
@@ -171,7 +172,7 @@ function renderRecord(record) {
       }
       element.append(...children);
       return element;
-    }, record.explanation || {}));
+    }, view));
     detail.append(summary);
     const originalDetails = document.createElement("details");
     originalDetails.className = "output-details";

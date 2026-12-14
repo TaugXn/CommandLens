@@ -120,7 +120,7 @@ test("1.1.0 截图、文件名消歧、未知命令和重复读取", () => {
   const batch = ["rg -n 'foreach|if|try' app/src/core/powershell.mjs",readRange,...["explain.mjs","TODO.md","core.test.mjs"].map((p,i)=>`Get-Content ${p} | Select-Object -First ${[65,25,50][i]}`)].join("; ");
   const r = explain(batch);
   assert.equal(r.summary, "搜索 代码并读取 4 个文件的部分内容");
-  assert.match(full(r), /foreach\|if\|try.*powershell.mjs 前 95.*explain.mjs 前 65.*TODO.md 前 25.*core.test.mjs 前 50/);
+  assert.match(full(r), /foreach”或“if”或“try.*powershell.mjs 前 95.*explain.mjs 前 65.*TODO.md 前 25.*core.test.mjs 前 50/);
   assert.doesNotMatch(full(r), /循环|异常处理|选取对象/);
   assert.equal(explain("node '38张照片验收.cjs'").summary, "运行 38张照片验收.cjs");
   assert.equal(explain("Get-Content a/src/t.js; Get-Content b/src/t.js").summary, "读取 a/src/t.js、b/src/t.js");
@@ -356,7 +356,7 @@ for (const [command, headline, detail, forbid] of [
   ["Get-ChildItem -File | Where-Object Length -gt 10 | ForEach-Object { Remove-Item $_ -WhatIf }", /模拟删除 每一项/, /大于 10.*逐项.*不会实际删除/],
   ["python -m pytest tests --collect-only", /列出 tests.*不执行/, /只收集.*不运行测试用例/, /执行测试代码/],
   ["touch -c a", /更新 a 的时间$/, /不创建新文件/, /默认创建/],
-  ["rg --max-columns 240 foo src", /搜索 src.*foo/, /搜索.*foo.*240 个字符/],
+  ["rg --max-columns 240 foo src", /搜索 src.*foo/, /查找.*foo.*240 字节.*省略正文/],
   ["git add -n a", /模拟暂存 a/, /不会实际暂存/],
   ["git reset --soft HEAD", /保留已暂存/, /保留暂存区和工作区/, /丢弃/],
   ["git reset -- x", /暂存区中的 x/, /暂存区中的「x」/, /更改 Git 提交位置/],

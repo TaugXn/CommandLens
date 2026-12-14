@@ -1,3 +1,4 @@
+import { tarToOutput } from "./command-specific.mjs";
 import { scriptOperation } from "./script-input.mjs";
 import { findBalancedExpression, powerShellSubstitutions, powerShellStructure, powerShellAssignment, tokenizePowerShell } from "./powershell.mjs";
 
@@ -13,13 +14,30 @@ function readOperation(step, select) {
   const head = a.get("-totalcount", "-head", "-first") ?? select?.get("-first");
   const tail = a.get("-tail") ?? select?.get("-last");
   const skip = select?.get("-skip");
-  const range = (skip ? ` 跳过前 ${skip} 行后` : "") + (head ? ` 前 ${head} 行` : tail ? ` 末尾 ${tail} 行` : "");
+  const range = /^\d+$/.test(skip) && /^[1-9]\d*$/.test(head) && Number.isSafeInteger(+skip + +head) && !a.has("-readcount","-asbytestream","-tail","-totalcount") && !select.has("-last")
+    ? ' 第 ' + (+skip+1) + ' 至 ' + (+skip + +head) + ' 行' : (skip ? ` 跳过前 ${skip} 行后` : "") + (head ? ` 前 ${head} 行` : tail ? ` 末尾 ${tail} 行` : "");
   const extra = [a.has("-wait") && "等待新增内容", a.has("-raw") && "整体读取", a.get("-encoding") && `使用 ${a.get("-encoding")} 编码`].filter(Boolean);
   const target = !a.has("-literalpath") && /[*?[]/.test(path) ? `匹配 ${path} 的文件` : path;
   return { ...line("读取", leafName(path) + range, [`读取 ${target}${range}`, ...extra].join("，")), path, range, step };
 }
 
 // Keep the short action independent of the detailed sentence, including for aliases.
+function searchWords(patterns, fixed) {
+  if (patterns.some(p=>!p)) return "";
+  const parts = fixed ? patterns : patterns.flatMap(p=>p.split("|"));
+  if (parts.length > 3) return "";
+  const words = parts.map(p=>{
+    if (fixed) return "“" + p + "”";
+    if (p === "^## ") return "二级标题";
+    if (p === "^\\d\\. ") return "以一位数字、英文句点和空格开头的行";
+    const heading = /^\^## ([\p{L}\d -]+)$/u.exec(p);
+    if (heading) return "以“" + heading[1] + "”开头的二级标题";
+    if (/^\^[\p{L}\d _-]+$/u.test(p)) return "以“" + p.slice(1) + "”开头的行";
+    if (/^[\p{L}\d_； /:-]+(?:\\\.[\w-]+)*$/u.test(p)) return "“" + p.replaceAll("\\.",".") + "”";
+  });
+  return words.every(Boolean) ? words.join("或") : "";
+}
+
 function single(step, result, source, ctx) {
   const { options: a, ruleId: id } = step;
   if (!a) return { ...result, label: "终端", title: result.summary, priority: result.effects.length ? 3 : 0 };
@@ -201,26 +219,41 @@ function single(step, result, source, ctx) {
       const paths = get("-path", "-literalpath") || (id === "ps-select-string" && patterns.length > 1 ? null : targets.join("、")) || source;
       const scope = paths || (["ps-select-string","bash-grep"].includes(id) ? "输入内容" : "项目");
       const globs = a.all("-g", "--glob");
-      const filters = globs.filter(g => !g.startsWith("!")).join("、");
-      const detail = [...result.summaryLines];
-      if (id === "git-grep" && has("--cached")) detail.push("仅搜索准备提交的内容");
-      if (id === "ps-select-string" && get("-context")) detail.push("同时显示匹配位置附近的行，范围 " + get("-context"));
-      if (id === "ps-select-string" && has("-list")) detail.push("每个文件只取第一次匹配");
-      if (globs.length > 1 || globs[0]?.startsWith("!")) detail.push("文件筛选范围（! 表示排除）：" + globs.join("、"));
-      for (const [flag, meaning] of [["-C","前后"],["--context","前后"],["-B","前"],["-A","后"]]) {
-        if (get(flag)) detail.push(`同时显示匹配行${meaning} ${get(flag)} 行`);
-      }
-      if (get("--max-columns","-M")) detail.push(`限制每行显示长度为 ${get("--max-columns","-M")} 个字符`);
-      if (id === "ps-select-string" && has("-notmatch")) detail.push("仅保留不匹配的行");
-      const shortScope = !get("-path","-literalpath") && targets.length > 1 ? `${targets.length} 个路径` : leafName(scope);
-      if (list) return show("列出", `${shortScope} 中的${filters || "可搜索文件"}`, 2, detail);
-      if (!pattern) break;
-      if (patterns.length > 1 && id === "ps-select-string") detail[0] = "在 " + scope + " 中查找“" + pattern + "”" + (has("-simplematch") ? "，按字面文本匹配" : "") + (has("-casesensitive") ? "，区分大小写" : "");
-      const count = patterns.length > 1 && patterns.every(p => !p.includes("$")) ? patterns.length : null;
-      const mode = has("-q") ? "检查" : has("-c","--count") && id !== "git-grep" && !has("-l","--files-with-matches") ? "统计" : "搜索";
+      const shortScope = !get("-path","-literalpath") && targets.length > 1 ? targets.length + " 个路径" : leafName(scope);
+      const fixed = has("-simplematch","-F","--fixed-strings");
+      const words = searchWords(patterns.length ? patterns : [pattern],fixed);
+      const invert = has("-v","--invert-match","-notmatch");
+      const mode = has("-q","-quiet") ? "检查" : has("-c","--count") && id !== "git-grep" && !has("-l","--files-with-matches") ? "统计" : "搜索";
       const suffix = mode === "统计" ? "的匹配行数" : mode === "检查" ? "（静默）" : "";
-      const op = show(mode, `${shortScope} 中${has("-v","--invert-match","-notmatch") ? "不含" : "的"}“${pattern}”` + suffix, 2, detail);
-      const focus = { name: shortScope, path: paths, pattern, count, index: 0, suffix };
+      const detail = [list ? "列出 " + scope + " 中可搜索的文件" : "在 " + scope + " 中" + (words ? "查找" + words : "搜索")];
+      for (const exclude of [true,false]) {
+        const rules = globs.filter(g=>g.startsWith("!") === exclude).map(g=>{
+          const file = g.replace(/^!?(?:\*\*\/)?/,"");
+          return /^\*\.[\w-]+$/.test(file) ? "以 " + file.slice(1) + " 结尾的文件" : /[*?[\]/]/.test(file) ? "匹配「" + file + "」的路径" : "名为 " + file + " 的文件";
+        });
+        if (rules.length) detail.push((exclude ? "排除" : "只搜索") + rules.join("和"));
+      }
+      if (id === "git-grep" && has("--cached")) detail.push("仅搜索准备提交的内容");
+      if (get("-context")) detail.push("同时显示匹配位置附近的行，范围 " + get("-context"));
+      if (has("-list")) detail.push("每个文件只取第一次匹配");
+      if (fixed) detail.push("按字面文本匹配");
+      if (invert) detail.push("仅保留不匹配的行");
+      if (has("-i","--ignore-case") || !fixed && pattern?.startsWith("(?i)")) detail.push("忽略大小写");
+      if (has("-casesensitive")) detail.push("区分大小写");
+      if (mode === "检查") detail.push("静默判断是否匹配");
+      else if (has("-l","--files-with-matches")) detail.push("只显示匹配的文件名");
+      else if (mode === "统计") detail.push("按文件统计匹配行数");
+      else if (!list && !invert && ["rg","bash-grep"].includes(id)) detail.push("显示匹配的行");
+      if (has("-n","--line-number")) detail.push("显示行号");
+      if (recursive) detail.push("包含子目录");
+      for (const [flag, meaning] of [["-C","前后"],["--context","前后"],["-B","前"],["-A","后"]]) {
+        if (get(flag)) detail.push("同时显示匹配行" + meaning + " " + get(flag) + " 行");
+      }
+      if (get("--max-columns","-M")) detail.push("超过 " + get("--max-columns","-M") + " 字节的行省略正文");
+      if (list) return show("列出", shortScope + " 中的可搜索文件" + (globs.length ? "，" + detail[1] : ""), 2, [detail.join("，")]);
+      if (!pattern) break;
+      const op = show(mode, shortScope + (invert ? words ? " 中不含" + words : " 中未匹配的行" : words ? " 中的" + words : "") + suffix, 2, [detail.join("，")]);
+      const focus = { name:shortScope, path:paths, words, suffix };
       return { ...op, search: true, focus };
     }
     case "ps-set-location": case "ps-push-location": case "bash-cd": return show("进入", where);
@@ -432,6 +465,7 @@ function single(step, result, source, ctx) {
       const list = id === "tar" ? has("-t","--list") : has("-l","-Z");
       const create = id === "tar" && has("-c","--create");
       const archive = get("-f","--file") || x || "压缩包";
+      if (id === "tar" && tarToOutput(a)) return show("读取", leafName(archive) + " 中的内容", 1, result.summaryLines, []);
       const dest = get("-d","-C","--directory");
       const title = (create ? `${names} 到 ` : "") + leafName(archive) + (dest ? ` 到 ${dest}` : "");
       if (id === "bash-unzip" && has("-t")) return show("检查", leafName(archive) + " 的完整性", 1, `检查 ${archive} 的完整性，不解压到文件`, []);
@@ -466,6 +500,181 @@ function single(step, result, source, ctx) {
   return { ...result, label: "终端", title: result.summary, priority: 0 };
 }
 
+function documentChecks(groups,ctx,raw,assignments,nodes) {
+  const [doc,matches] = assignments;
+  if (!doc || !matches || !/^\[regex\]::Matches\(/i.test(matches.value)) return;
+  if ([doc,matches].some(a=>a.operator !== "=" || a.member || !/^\$\w+$/.test(a.variable))) return;
+  const source = ctx.stage(doc.value);
+  const read = source?.ruleId === "ps-get-content" && source.options?.has("-raw") && readOperation(source);
+  const extract = /^\[regex\]::Matches\((\$\w+),\s*'([^']+)'\)$/i.exec(matches.value);
+  const loop = nodes[2];
+  const each = loop?.type === "foreach" && /^(\$\w+)\s+in\s+(\$\w+)$/i.exec(loop.condition.trim());
+  const test = each && powerShellStructure(loop.body);
+  const branch = test?.type === "if" && test.branches.length === 1 && test.branches[0];
+  const missing = branch && /^-not\s+\(Test-Path\s+-(?:Literal)?Path\s+(\$\w+)\.Groups\[1\]\.Value\s+-PathType\s+Leaf\)$/i.exec(branch.condition.trim());
+  if (!read || source.outputs.length || !extract || extract[1] !== doc.variable || !missing || missing[1] !== each[1] || each[2] !== matches.variable ||
+      branch.body.trim() !== "throw " + each[1] + ".Value" || !/^"[^"$]*\$\((\$\w+)\.Count\)"$/i.test(raw[3]) ||
+      !raw[3].includes(matches.variable + ".Count") || new Set([doc.variable,matches.variable,each[1]].map(v=>v.toLowerCase())).size !== 3) return;
+  const links = extract[2].startsWith("\\]\\((") && extract[2].endsWith("\\)");
+  const noun = links ? "链接" : "路径";
+  const lines = ["读取 " + read.path + " 的全部内容，提取文档中的" + noun,
+    "逐个检查" + (links ? "链接指向的文件" : "提取出的路径") + "，找不到对应文件时报错并停止","输出检查的" + noun + "数量"];
+  let i = 4;
+  const slice = assignments[i];
+  let section;
+  if (slice) {
+    const part = /^\((\$\w+) -split '([^']+)'\)\[1\]\.Split\('([^']+)',\s*\[System\.StringSplitOptions\]::None\)\[0\]$/i.exec(slice.value);
+    if (!part || part[1] !== doc.variable || slice.variable === doc.variable || slice.member || slice.operator !== "=" || !/^\$\w+$/.test(slice.variable)) return;
+    section = /示例|阅读效果/.test(part[2]) ? "示例" : "截取的内容";
+    lines.push("从「" + part[2] + "」一节截取" + (section === "示例" ? "示例" : "内容") + "，到「" + part[3].replace(/^\*\*/,"") + "」之前");
+    i++;
+  }
+  const guard = nodes[i];
+  const stop = guard?.type === "if" && guard.branches.length === 1 && guard.branches[0];
+  const message = stop && /^throw\s+'([^']+)'$/i.exec(stop.body.trim())?.[1];
+  if (!message) return;
+  const checks = stop.condition.split(/\s+-or\s+/i).map(s=>/^(\$\w+)\s+-match\s+'([^']+)'$/i.exec(s.trim()));
+  if (!checks.every(m=>m && (m[1] === doc.variable || m[1] === slice?.variable))) return;
+  const old = message.includes("旧方案");
+  const targets = checks.map(m=>m[1] === doc.variable ? "全文" : section);
+  lines.push("检查" + targets.join("和") + "中是否有" + (old ? "旧方案的" : "") + "指定文字，发现任意一处就报错「" + message + "」并停止");
+  const tail = groups.slice(i+1);
+  const follow = tail.length && sequence(tail,ctx,new Map(),1);
+  if (follow) lines.push("检查通过后，" + follow.summaryLines[0],...follow.summaryLines.slice(1));
+  if (follow && (follow.priority > 2 || follow.effects.length)) return line(follow.label,follow.title + "（检查通过后）",lines,follow.effects.map(e=>"检查通过后，" + e),follow.priority);
+  return line("检查",leafName(read.path) + " 中的" + noun + "和" + (!slice && old ? "旧方案残留" : "文档内容"), lines);
+}
+
+function jsonOutputs(raw,assignments) {
+  const [file,json,entry] = assignments;
+  if (!entry || !file || !json || raw.length < 4 || !json.value.includes("ConvertFrom-Json")) return;
+  if ([file,json,entry].some(a=>a.operator !== "=" || a.member || !/^\$\w+$/.test(a.variable))) return;
+  const path = scriptText(file.value);
+  const read = /^Get-Content (\$\w+) -Raw \| ConvertFrom-Json(?: -AsHashtable)?$/i.exec(json.value);
+  const select = /^(\$\w+)\.entries\['([^']+)'\]$/.exec(entry.value);
+  if (!path || read?.[1] !== file.variable || select?.[1] !== json.variable) return;
+  const lens = select[2].startsWith("commandlens.");
+  const names = lens ? {"records.source":"记录来源","bindings.Count":"已绑定的会话数量","records.Count":"命令记录数量",trackingNotice:"会话关联提示",activeRootId:"当前主会话 ID",blockedSessionIds:"因读取权限受限而暂停记录的会话 ID"} : {};
+  const outputs = [];
+  for (const text of raw.slice(3)) {
+    const field = /^"([^"$]+):\s*\$\((.*)\)"\\?$/.exec(text);
+    if (!field) return;
+    if (field[2] === "(Get-Item " + file.variable + ").LastWriteTime") { outputs.push("文件修改时间"); continue; }
+    const count = /^@\((\$\w+)\.records\.source( \| Sort-Object -Unique)?\)\.Count$/.exec(field[2]);
+    if (lens && count && count[1] === entry.variable) {
+      outputs.push(count[2] ? "不同记录来源的数量" : "记录来源条目的数量");
+      continue;
+    }
+    const member = /^(?:\(@\()?(\$\w+)\.([\w.]+)(\) \| Sort-Object -Unique\))?(?: -join '[^']*')?$/.exec(field[2]);
+    if (!member || member[1] !== entry.variable) return;
+    const key = member[2];
+    outputs.push((member[3] ? "排序去重后的" : "") + (Object.hasOwn(names,key) ? names[key] : key));
+  }
+  const lines = ["读取 " + path + "，解析 JSON" + (outputs[0] === "文件修改时间" ? "，查看" + outputs.shift() : "")];
+  for (let i=0;i<outputs.length;i+=2) lines.push("显示" + outputs.slice(i,i+2).join("和"));
+  return line("查看",lens && outputs.some(s=>s.includes("记录来源")) && outputs.some(s=>s.includes("会话")) ? "命令透镜的记录来源和会话状态" : leafName(path) + " 中的字段",lines);
+}
+
+function archiveSearch(groups,ctx,raw,assignments) {
+  const i = raw.findIndex(s=>/^tar\s/.test(s));
+  if (i < 1) return;
+  const [tar,search,trim,take,...rest] = groups[i].stages;
+  const step = ctx.stage(tar);
+  if (rest.length || step?.ruleId !== "tar" || !step.options || !tarToOutput(step.options) || step.outputs.length) return;
+  const root = assignments[0];
+  const process = root && /^Split-Path \(Get-Process ([\w.-]+)(?: \| Select-Object -First 1)?\)\.Path$/i.exec(root.value);
+  if (!process || root.member || root.operator !== "=" || !/^\$\w+$/.test(root.variable)) return;
+  const paths = new Map();
+  for (const a of assignments.slice(1,i)) {
+    if (!a || a.operator !== "=" || a.member || !/^\$\w+$/.test(a.variable)) return;
+    const join = a && /^Join-Path (\$\w+) '([^']+)'$/.exec(a.value);
+    if (!join || join[1] !== root.variable || a.variable === root.variable) return;
+    paths.set(a.variable,join[2]);
+  }
+  const path = paths.get(step.options.get("-f","--file"));
+  const pattern = /^Select-String -Pattern '([^']+)'$/i.exec(search)?.[1];
+  const width = /^ForEach-Object \{ \$_\.Line\.Substring\(0,\[Math\]::Min\((\d+),\$_\.Line\.Length\)\) \}$/i.exec(trim)?.[1];
+  const count = /^Select-Object -First (\d+)$/i.exec(take)?.[1];
+  if (!path || !pattern || !width || !count) return;
+  const files = step.options.positions.map(p=>p.startsWith("*.") ? "以 " + p.slice(1) + " 结尾的文件" : p).join("、");
+  const lines = ["根据 " + process[1] + " 进程位置找到 " + path + "，在压缩包内的" + files + "中搜索" + searchWords([pattern],false) +
+    "，忽略大小写，每行最多显示前 " + width + " 个字符，只取前 " + count + " 条匹配行"];
+  const tail = groups.slice(i+1);
+  const follow = tail.length && sequence(tail,ctx,new Map(),1);
+  if (follow && (follow.priority > 2 || follow.effects.length)) return;
+  if (follow) lines.push(...follow.summaryLines);
+  return line("搜索",leafName(path) + " 压缩包内的" + files + (follow ? "并查阅其他文件" : ""),lines);
+}
+
+function copyValidation(raw,assignments) {
+  if (!raw.some(s=>s.includes("::WriteAllText(")) || !raw.some(s=>s.includes("validate-app.mjs"))) return;
+  const lines = [], env = [], paths = new Map(), edits = new Map();
+  let temp, copy, source, report, validated, changed = false, malformed = false;
+  for (const [i,text] of raw.entries()) {
+    const a = assignments[i];
+    if (text === "\\") { malformed = true; continue; }
+    if (a && (a.operator !== "=" || a.member)) return;
+    if (a && /^\$env:/i.test(a.variable) && /^(?:Split-Path \(Get-Process [\w.-]+\)\[0\]\.Path|\(Resolve-Path [\w./-]+\)\.Path|"\$\(Split-Path \$env:\w+\);\$env:PATH"|"--import=[^"$]+")$/.test(a.value)) {
+      env.push(a.variable.slice(5));
+      continue;
+    }
+    if (env.length) lines.push("设置当前进程和子进程的环境变量 " + env.splice(0).join("、"));
+    if (text === "node -v") { lines.push("查看 Node.js 版本"); continue; }
+    const guid = a && /^Join-Path \(Resolve-Path ([\w./-]+)\) \("[\w-]+"\+\[guid\]\\?::NewGuid\(\)\.ToString\(\)\)$/.exec(a.value);
+    if (guid) { temp = {name:a.variable,root:guid[1]}; continue; }
+    if (temp && text === "New-Item -ItemType Directory " + temp.name + " | Out-Null") {
+      lines.push("在 " + temp.root + " 下新建名称带随机标识的临时目录");
+      paths.set(temp.name,"");
+      continue;
+    }
+    const join = a && /^Join-Path (\$\w+) (['"])([\w./-]+)\2$/.exec(a.value);
+    if (join && paths.has(join[1]) && !join[3].split("/").includes("..")) {
+      paths.set(a.variable,[paths.get(join[1]),join[3]].filter(Boolean).join("/"));
+      continue;
+    }
+    const cp = /^Copy-Item ([\w./-]+) (\$\w+) -Recurse$/.exec(text);
+    if (cp && paths.get(cp[2])) {
+      copy = paths.get(cp[2]);
+      source = cp[1];
+      lines.push("将 " + source + " 连同子目录复制到临时目录中的 " + copy);
+      continue;
+    }
+    const read = a && /^\[IO\.File\]\\?::ReadAllText\((\$\w+)\)((?:\.Replace\('(?:[^']|'')*',\s*'(?:[^']|'')*'\))+)$/i.exec(a.value);
+    if (read && paths.get(read[1])?.startsWith(copy + "/")) {
+      edits.set(a.variable,{path:paths.get(read[1]),changes:read[2]});
+      continue;
+    }
+    const write = /^\[IO\.File\]\\?::WriteAllText\((\$\w+),\s*(\$\w+)\)$/i.exec(text);
+    const edit = write && edits.get(write[2]);
+    if (edit && edit.path === paths.get(write[1])) {
+      const version = /Response\.json\(\{ tag_name: "(v[\d.]+)"/.exec(edit.changes)?.[1];
+      const purpose = version ? "尝试用模拟的 " + version + " 发布信息替换请求" + (edit.changes.includes('"auto"') && edit.changes.includes('"check"') ? "，加入自动和手动更新检查逻辑" : "")
+        : /catch\s*\(err\).*err\.message/.test(edit.changes) ? "加入保存失败时记录错误的逻辑" : "替换指定文本";
+      lines.push("读取并改写副本中的 " + edit.path.slice(copy.length+1) + "，" + purpose);
+      changed = true;
+      edits.delete(write[2]);
+      continue;
+    }
+    const run = /^node "\$env:(\w+)\/scripts\/validate-app\.mjs" --dir "(\$\w+)" --smoke --json(?: > "(\$\w+)(\.\w+)")?$/.exec(text);
+    if (run && copy && paths.get(run[2]) === copy) {
+      validated = run[1].startsWith("HANA_") ? "Hana 启动验证" : "启动验证";
+      report = run[3] && paths.get(run[3]) && paths.get(run[3]) + run[4];
+      if (run[3] && !report) return;
+      lines.push("对副本运行 " + validated + (report ? "，将输出写入 " + report + "，同名时覆盖" : ""));
+      continue;
+    }
+    const output = /^\(Get-Content "(\$\w+)(\.\w+)" -Raw \| ConvertFrom-Json\)\.smoke \| ConvertTo-Json -Depth (\d+)$/.exec(text);
+    if (!output || !paths.has(output[1])) return;
+    lines.push("读取 " + paths.get(output[1]) + output[2] + "，提取启动验证结果并以 JSON 格式输出，展开深度为 " + output[3]);
+  }
+  if (!validated || edits.size || env.length || !changed) return;
+  if (malformed) lines.unshift("原文含异常转义，以下按可辨认的副本验证意图说明");
+  const op = line("修改",(leafName(source) === "command-lens" ? "命令透镜" : leafName(source)) + "副本并运行 " + validated + (report ? "，写入报告（同名覆盖）" : ""),lines,
+    ["更改当前进程的环境变量，创建临时副本并改写副本文件" + (report ? "，写入报告（同名覆盖）" : "")],5);
+  op.compact = "副本并验证" + (report ? "，写报告（覆盖）" : "");
+  return op;
+}
+
 // These reductions require both producers and consumers. A name alone proves no operation.
 function relatedGroups(groups, ctx) {
   if (ctx.family !== "powershell") return;
@@ -477,6 +686,15 @@ function relatedGroups(groups, ctx) {
   const accept = (op, ...ids) => { ids.forEach(id => ctx.ids.add(id)); return op; };
   const plain = groups.every(g => !["&&","||"].includes(g.joiner));
   if (!plain) return;
+  const flow = documentChecks(groups,ctx,raw,assignments,nodes) || jsonOutputs(raw,assignments)
+    || copyValidation(raw,assignments) || archiveSearch(groups,ctx,raw,assignments);
+  if (flow) {
+    for (const group of groups) for (const stage of group.stages) {
+      const step = ctx.stage(powerShellAssignment(stage)?.value ?? stage);
+      if (step?.ruleId) ctx.ids.add(step.ruleId);
+    }
+    return flow;
+  }
   const request = assignments.at(-2);
   if (request && (groups.length === 2 || groups.length === 3 && /^\$erroractionpreference$/i.test(assignments[0]?.variable)) && groups.at(-1).stages.length === 3) {
     const fetch = ctx.stage(request.value);
@@ -580,13 +798,11 @@ function relatedGroups(groups, ctx) {
 
 function mergeSteps(headline, ops) {
   const summaryLines = [], effects = new Set();
-  let focus;
   for (const op of ops) {
-    if (op === headline && op.focus) focus = { ...op.focus, index: summaryLines.length + op.focus.index };
     summaryLines.push(...op.summaryLines);
     for (const effect of op.effects) effects.add(effect);
   }
-  return { ...headline, focus, summaryLines, effects: [...effects] };
+  return { ...headline, summaryLines, effects: [...effects] };
 }
 
 function combine(ops) {
@@ -608,6 +824,9 @@ function combine(ops) {
   if (ops.some(o => o.condition || o.unknown || o.variable) || main.focus && (!reads.length || reads.length + ops.filter(o=>o.search).length !== ops.length)) {
     if (ops.every(o => o.unknown)) headline = line("终端", "暂未识别此操作");
     else if (main.unknown || main.priority < 0 && ops.some(o=>o.unknown)) headline = line("终端", "部分操作尚未识别");
+  } else if (count === 1 && reads.length > 1 && reads.every(r=>r.range) && ops.every(o=>o.path || o.focus?.path === paths[0])) {
+    const n = ({2:"两",3:"三"})[reads.length] || reads.length;
+    headline = reads.length === ops.length ? line("读取",leafName(paths[0]) + " 的" + n + "段内容") : line("搜索",leafName(paths[0]) + " 并读取其中" + n + "段内容");
   } else if (reads.length && reads.length + ops.filter(o => o.search).length === ops.length && ops.every(o => !o.condition)) {
     const range = reads.some(o => o.range) ? "的部分内容" : "";
     const subject = count === 2 && reads.length === 2 && leafName(paths[0]) === leafName(paths[1]) ? reads.map(r=>r.title).join("、") : count > 1 ? `${count} 个文件${range}` : reads[0].title;
@@ -650,13 +869,15 @@ function structureOperation(node, ctx, vars, depth) {
   if (node.type === "function") return line("定义", "函数 " + node.name, "定义函数 " + node.name + "，调用时才执行");
   if (node.type === "if") {
     const branches = node.branches.map(({condition, body}, i) => {
-      const check = condition && ctx.family === "powershell" && resolvedStep(condition, ctx, vars, true);
+      const negative = condition && /^-not\s*\((Test-Path\b.*)\)$/i.exec(condition.trim());
+      const check = condition && ctx.family === "powershell" && resolvedStep(negative?.[1] || condition, ctx, vars, true);
       if (check?.ruleId) ctx.ids.add(check.ruleId);
       const test = check?.ruleId === "ps-test-path" && check.options;
       const path = test && (test.get("-path","-literalpath") || test.positions[0]);
       let clause = condition ? `仅当 ${condition} 成立` : "否则";
       const op = recurse(body);
-      if (path && !test.has("-isvalid","-pathtype")) clause = op.path === path ? "文件存在时" : `${path} 存在时`;
+      if (negative && path && !test.unknown) clause = (path.startsWith("$") ? "目标路径" : path) + " 不存在时";
+      else if (path && !test.has("-isvalid","-pathtype")) clause = op.path === path ? "文件存在时" : `${path} 存在时`;
       if (i && condition) clause = "否则，" + clause;
       if (path) ctx.ids.add("ps-test-path");
       if (condition && ctx.family === "bash") clause = `仅当 ${condition.replace(/;$/, "")} 成功时`;
@@ -702,6 +923,39 @@ function resolvedStep(raw, ctx, vars, first) {
   return { ...resolved, resolvedText: tokens.join(" ") };
 }
 
+function psValueOperation(text, vars) {
+  const date = /^\(Get-Date\)\.AddDays\(\s*([+-]?\d+)\s*\)$/i.exec(text);
+  if (date) return line("计算", Math.abs(+date[1]) + " 天" + (+date[1]<0 ? "前" : "后") + "的日期和时间（以当前时间为准）");
+  if (/^\[int\]\s*\$\w+$/i.test(text)) return line("尝试","将给定的值转换为整数");
+  if (/^\$\w+\.Trim\(\)\.ToLower\(\)$/i.test(text)) return line("去掉","文本首尾的空白，再把字母转为小写");
+  const method = /^(\$\w+)(?:\.Split\((['"])([^'"]+)\2\)|\.Replace\((['"])([^'"]*)\4\s*,\s*(['"])([^'"]*)\6\)|\s+-match\s+(['"])([^'"]+)\8)$/i.exec(text);
+  if (method && !/[$\x60]/.test(text.slice(method[1].length))) {
+    const source = vars.get(method[1].toLowerCase());
+    if (method[3] && source?.body) return line("拆分","文本「" + source.body + "」，按" + (method[3] === "," ? "逗号" : "「" + method[3] + "」") + "分隔");
+    if (source?.path && source.step?.options.has("-raw") && !source.range && !method[3]) {
+      source.prep = true;
+      const action = method[9] ? "检查其中是否有匹配" + searchWords([method[9]],false) + "的内容"
+        : "在内存中把「" + method[5] + "」替换为「" + method[7] + "」，原文件保持不变";
+      return line("读取",leafName(source.path) + " 全文并" + (method[9] ? "检查匹配内容" : "在内存中替换文本"),"读取 " + source.path + " 全文，" + action);
+    }
+  }
+  const unwrap = (value, pattern) => {
+    const start = pattern.exec(value)?.[0].length;
+    if (start && findBalancedExpression(value,start-1) === value.length) return value.slice(start,-1).trim();
+  };
+  const output = unwrap(text,/^\[(?:System\.)?Console\]::Write(?:Line)?\(/i);
+  const read = unwrap(output ?? text,/^\[(?:System\.)?IO\.File\]::ReadAllText\(/i);
+  const target = read ?? output ?? text;
+  const resolve = target.endsWith(".Path") && unwrap(target.slice(0,-5),/^\(/);
+  const arg = resolve && /^Resolve-Path\s+(?:(?:-LiteralPath|-Path)\s+)?(.+)$/i.exec(resolve)?.[1];
+  const value = arg || target;
+  const path = scriptText(value) ?? vars.get(value.toLowerCase())?.body ?? (arg && /^[\w./\\:-]+$/.test(arg) ? arg : null);
+  if (read && (path || /^\$\w+$/.test(value))) return line("读取",path ? leafName(path) : "文件（目标文件未确定）",
+    "读取" + (path ? " " + path : "文件（目标文件未确定）") + " 的全部内容" + (output ? "并输出到终端" : ""));
+  if (arg && path) return line("获取",path + " 的完整路径" + (output ? "并输出到终端" : ""));
+  if (output && path) return line("输出","文字「" + path + "」到终端");
+}
+
 function memberOperation(text, ctx, vars) {
   if (!text.startsWith("(")) return;
   const end = findBalancedExpression(text,0);
@@ -739,7 +993,8 @@ function memberOperation(text, ctx, vars) {
     }
   }
   if (step.ruleId === "ps-select-string" && /^\.Count$/i.test(member) && a.has("-pattern") && !a.has("-quiet","-list","-notmatch","-raw")) {
-    const what = (a.has("-simplematch") ? "按普通文本" : "按正则表达式") + "查找「" + a.get("-pattern") + "」并统计匹配行数";
+    const words = searchWords([a.get("-pattern")],a.has("-simplematch"));
+    const what = (a.has("-simplematch") ? "按普通文本" : "按正则表达式") + "查找" + words + "并统计匹配行数";
     op = { ...line("统计", name + " 的匹配行数", "在 " + path + " 中" + what), diagnostic: true };
   }
   if (!op) return;
@@ -798,13 +1053,28 @@ function pipeline(stages, ctx, vars, depth) {
   const [first, second] = steps;
   const last = steps.at(-1);
   for (const step of steps) if (step?.ruleId) ctx.ids.add(step.ruleId);
+  if (!ps && !stages.some(s=>s.redirections.length) && first?.options) {
+    const expand = /^(?:echo|printf\s+['"]?%s['"]?)\s+"\$\{(\w+)(##\*\/|:-([^$"\x60\\{}]*))\}"$/.exec(text);
+    if (expand && ["bash-echo","bash-printf"].includes(first.ruleId)) {
+      const value = vars.get(expand[1])?.body;
+      if (expand[3] != null && value !== undefined) return line("输出","「" + (value || expand[3]) + "」",value ? "输出已设置的非空值「" + value + "」，保留原值" : "给定的值为空，输出「" + expand[3] + "」，保留原值");
+      const subject = value != null ? "「" + value + "」" : "给定的值";
+      return line("输出",expand[3] == null ? subject + "中最后一个斜杠后的部分，没有斜杠时输出原文"
+        : subject + "，未设置或为空时输出「" + expand[3] + "」，保留原值");
+    }
+    const find = /^find\s+([\w./-]+)\s+-name\s+(['"])\*([\w.-]+)\2\s+(-exec\s+wc\s+-l\s+\{\}\s+\\;|\|\s+xargs\s+wc\s+-l)$/.exec(text);
+    if (find && first.ruleId === "bash-find") {
+      const how = find[4].startsWith("-exec") ? "逐个" : "作为参数分批";
+      return line("查找",find[3] + " 路径并" + how + "统计行数","在" + (find[1] === "." ? "当前目录" : " " + find[1]) + "及子目录中查找名称以 " + find[3] + " 结尾的路径，" + how + "交给 wc 统计行数");
+    }
+  }
   const flat = () => {
     const result = ctx.flat(text);
     result.ruleIds.forEach(id => ctx.ids.add(id));
     return result;
   };
   if (ps && stages.length === 1) {
-    const member = memberOperation(rhs, ctx, vars);
+    const member = !assign && psValueOperation(rhs,vars) || memberOperation(rhs, ctx, vars);
     if (member) return member;
     if (assign && /^\$env:/i.test(assign.variable) && body != null) {
       const name = assign.variable.slice(5);
@@ -913,6 +1183,8 @@ function pipeline(stages, ctx, vars, depth) {
   const printf = first?.ruleId === "bash-printf" && first.args.length === 2 && first.args[0].value === "%s" && first.args.every(t => !t.dynamic);
   for (const [index, step] of steps.entries()) {
     if (!step?.options) {
+      const expression = ps && !index && !assign && stages.length > 1 && psValueOperation(rhs,vars);
+      if (expression) { ops.push(expression); continue; }
       const range = ps && /^(\d+)\.\.(\d+)$/.exec(stages[index]);
       if (range) ops.push(line("生成", range[1] + " 到 " + range[2] + " 的整数序列"));
       else if (step?.match) ops.push(single(step, ctx.flat(stages[index].raw ?? stages[index]), null, ctx));
@@ -938,7 +1210,10 @@ function pipeline(stages, ctx, vars, depth) {
       }
     } else {
       const result = (step.outputs.length || !ps && stages[index].redirections.length) ? { ...step, summaryLines: [step.description], effects: step.effects.filter(e=>!step.redirects.includes(e)) } : step.resolvedText ? ctx.flat(step.resolvedText) : steps.length === 1 ? flat() : ctx.flat(stages[index].raw ?? stages[index]);
-      op = single(step, result, index === 1 && ref ? rhs : null, ctx);
+      const archive = index === 1 && first?.ruleId === "tar" && first.options && tarToOutput(first.options) && !first.outputs.length
+        && first.options.get("-f","--file");
+      const source = archive ? archive + " 压缩包内" : index === 1 && ref ? rhs : null;
+      op = single(step, result, source, ctx);
       if (step.nestedRuleIds?.length) {
         step.nestedRuleIds.forEach(id => ctx.ids.add(id));
         op = { ...result, label: "终端", title: result.summary, priority: 3 };
@@ -980,7 +1255,7 @@ function pipeline(stages, ctx, vars, depth) {
       }
       search.summary = search.label + " " + search.title;
       if (last.ruleId === "bash-wc" && last.options?.has("-l") && !last.options.positions.length && search === ops.at(-2) && search.label === "搜索" && !steps.at(-2).options.has("-v","-l","--files-with-matches","--invert-match")) {
-        return mergeSteps(line("统计", f.name + " 中匹配「" + f.pattern + "」的行数", null, [], 2), ops);
+        return mergeSteps(line("统计", f.name + " 中匹配" + f.words + "的行数", null, [], 2), ops);
       }
     }
     const main = ops.reduce((a,b)=>b.priority > a.priority ? b : a);
@@ -991,7 +1266,6 @@ function pipeline(stages, ctx, vars, depth) {
     }
     const merged = mergeSteps(main, ops);
     if (steps.length > 1 && ops.every(o=>!o.unknown && o.priority <= 2) && ops.filter(o=>o.search).length <= 1) {
-      if (merged.focus) merged.focus.index = 0;
       merged.summaryLines = [ops.map(o=>o.summaryLines.join("，")).join(" → ")];
     }
     return merged;
@@ -1031,7 +1305,11 @@ function sequence(groups, ctx, vars, depth) {
       op = scoped(op, (search ? "查找操作" : "前面的操作") + condition + "时");
       if (search && joiner === "&&") op.summaryLines.push("只要求操作执行成功，不要求找到匹配内容");
     }
-    if (stopped) op = scoped(op, "仅在前面未中止时");
+    if (stopped) {
+      const guarded = scoped(op, "前面的检查通过后");
+      if (ops.at(-1)?.condition === guarded.condition) guarded.summaryLines = op.summaryLines;
+      op = guarded;
+    }
     if (typeof stages[0] === "string" && /^(throw|exit|return)\b/i.test(stages[0])) {
       ops.push(line("停止", "执行", /^throw/i.test(stages[0]) ? "报告错误并停止" : "停止执行"));
       break;
@@ -1050,22 +1328,13 @@ function sequence(groups, ctx, vars, depth) {
 
 export function describeOperations(groups, context) {
   const ctx = { ...context, ids: new Set(), visited: 0 };
-  const { label, title, summary, summaryLines, effects, focus } = (groups.length > 1 && relatedGroups(groups, ctx)) || sequence(groups, ctx, new Map(), 0);
+  const { label, title, summary, summaryLines, effects, focus, compact } = (groups.length > 1 && relatedGroups(groups, ctx)) || sequence(groups, ctx, new Map(), 0);
   let display;
   if (!focus && label !== "终端") {
     const parts = /^([^（]+)((?:（[^）]*）)+)$/.exec(title);
     if (parts || /\.[\w-]+(?: |$)/.test(title)) display = { name: parts?.[1] || title, suffix: parts?.[2] || "" };
   }
-  if (focus) {
-    const { index, pattern, path, name, suffix, count } = focus;
-    const lines = [...summaryLines];
-    const item = lines[index];
-    if (item) {
-      lines[index] = item.replace("“"+pattern+"”", "上方条件").replace("「"+pattern+"」", "上方条件");
-      if (path && path.length > 24) lines[index] = lines[index].replace(path, name);
-      if (lines.length === 1 && !suffix && !item.includes("→") && item === "在 " + path + " 中查找“" + pattern + "”" && (name === path || path?.length > 24)) lines.length = 0;
-      display = { name, suffix, pattern, count, lines, path: path && path.length > 24 ? path : undefined };
-    }
-  }
+  if (compact) display = { compact };
+  if (focus) display = { search:true, name:title.slice(0,title.length-focus.suffix.length), suffix:focus.suffix };
   return { ...(display && {display}), label, title: title.trim().replace(/[\r\n]+/g, " "), summary: summary.trim().replace(/[\r\n]+/g, " "), summaryLines, effects, ruleIds: [...ctx.ids] };
 }

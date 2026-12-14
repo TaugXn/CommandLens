@@ -1,3 +1,4 @@
+import { notes, files, fields, checkNotes, checkBullets } from "./panel-fixtures.mjs";
 import { Script } from "node:vm";
 import { explainCommand, parseRuleMarkdown } from "../app/src/core/explain.mjs";
 import assert from "node:assert/strict";
@@ -54,10 +55,14 @@ try {
   let installs = 0;
   const updates = mountProgramUpdates(banner, async input => {
     if (input.action === "install") { installs++; return {message:"请重新连接 MCP"}; }
-    return { current:"1.3.0", version:"1.3.1", notes:"<b>更新</b>" };
+    return { current:"1.3.0", version:"1.3.1", notes:${JSON.stringify(notes("windows")+"\n<b>更新</b>")} };
   });
   await new Promise(resolve => setTimeout(resolve, 0));
   requireCondition(banner.textContent.includes("立即更新") && !banner.querySelector("b"), "更新提示必须显示纯文本");
+  banner.style.fontSize = "18px";
+  (${checkNotes})(banner);
+  await new Promise(resolve => setTimeout(resolve, 30001));
+  if (banner.hidden) throw Error("新版选择提前关闭");
   const install = banner.querySelector("button");
   install.click(); install.click(); await new Promise(resolve => setTimeout(resolve, 0));
   requireCondition(installs === 1 && banner.textContent.includes("请重新连接 MCP"), "锁定更新操作");
@@ -133,9 +138,9 @@ try {
   requireCondition(list.children[2].querySelector("summary span > span > span:last-child").textContent === "成功", "无退出码保持状态");
   const row = list.children[1].querySelector("summary");
   const spans = row.querySelectorAll("span > span > span");
-  requireCondition(spans.length === 3 && spans[0].textContent === "读取" && spans[1].textContent === "powershell.mjs 前 95 行" && spans[2].textContent === "失败", "动作、对象、状态");
+  requireCondition(spans.length === 2 && spans[0].querySelector("strong").textContent === "读取" && spans[0].textContent === "读取 powershell.mjs 前 95 行" && spans[1].textContent === "失败", "动作、对象、状态");
   requireCondition(row.parentElement.title.includes("app/src/core/powershell.mjs 前 95 行") && !row.parentElement.title.includes("Get-Content"), "悬浮完整翻译");
-  requireCondition(row.offsetHeight < 50 && spans[2].getBoundingClientRect().right <= document.documentElement.clientWidth, "折叠记录单行且状态可见");
+  requireCondition(row.offsetHeight < 50 && spans[1].getBoundingClientRect().right <= document.documentElement.clientWidth, "折叠记录单行且状态可见");
   const outer = list.querySelector('li > details'); outer.open = true;
   requireCondition(outer.querySelector("summary span > span > span:last-child").textContent === "成功", "成功状态无数字");
   const body = outer.children[1];
@@ -176,13 +181,10 @@ try {
   box.querySelector('summary').focus();
   await wait(60);
   const explanation = box.querySelector('[aria-label="命令翻译"]');
-  for (const [key, expected] of [["路径",search.display.path],["搜索条件",search.display.pattern]]) {
-    const value = explanation.querySelector('[aria-label="'+key+'"]');
-    getSelection().selectAllChildren(value);
-    requireCondition(getSelection().toString() === expected, "复制 " + key);
-    getSelection().removeAllRanges();
-  }
-  requireCondition(explanation.textContent.split(search.display.pattern).length === 2 && explanation.textContent.indexOf(search.display.pattern) < explanation.textContent.indexOf("当前所在目录"),"搜索条件应先于准备步骤出现且只出现一次");
+  getSelection().selectAllChildren(explanation);
+  requireCondition(getSelection().toString().includes(${JSON.stringify(file)}), "路径完整可复制");
+  getSelection().removeAllRanges();
+  requireCondition(!/上方条件|步骤|PENDING_EVENT/.test(explanation.textContent) && !explanation.querySelector('[aria-label="搜索条件"]'), "按顺序列出操作");
   requireCondition(explanation.querySelectorAll('[role="listitem"]').length === 2, "按逻辑步骤分项");
   requireCondition(list.scrollWidth <= list.clientWidth, "长路径不溢出");
   replaceRecordList(list, [{...records[0],...search}]);
@@ -191,26 +193,33 @@ try {
   const suffix = '（同名时覆盖）';
   const long = {...records[0],id:'long',label:'写入',title:filename+suffix,display:{name:filename,suffix}};
   replaceRecordList(list,[long]);
-  const target = list.querySelector('summary span > span > span:nth-child(2)');
+  const target = list.querySelector('summary span > span > span:first-child');
   list.style.width = '230px';
   await wait(100);
-  requireCondition(/^2.*….*\\.jsonl.*覆盖/.test(target.textContent) && target.scrollWidth<=target.clientWidth+1,'扩展名及覆盖限定 '+target.textContent);
+  requireCondition(/^写入 2.*….*\\.jsonl.*覆盖/.test(target.textContent) && target.scrollWidth<=target.clientWidth+1,'扩展名及覆盖限定 '+target.textContent);
   list.style.width = '570px';
   target.closest('details').open = true;
   await wait(30);
   target.closest('details').open = false;
   await wait(30);
-  requireCondition(target.textContent === long.title,'加宽恢复完整标题');
+  requireCondition(target.textContent === "写入 " + long.title,'加宽恢复完整标题');
   list.style.width = '230px';
   const multiple = ${JSON.stringify(explainCommand("rg -e veryLongCondition -e anotherLongCondition -e thirdCondition x","bash",rules))};
   replaceRecordList(list,[{...long,...multiple,id:'many'}]);
   await wait(100);
-  requireCondition(list.querySelector('summary').textContent.includes('3 个匹配条件'),'多条件数量');
+  requireCondition(!list.querySelector('summary').textContent.includes('匹配条件'),'缩略不拼接条件数量');
   list.style.width = '';
+  replaceRecordList(list,[{...records[0],id:"file",kind:"file",status:"成功",fileView:${JSON.stringify(files)}}]);
+  const fileSummary = list.querySelector("summary");
+  requireCondition(fileSummary.querySelector("strong")?.textContent === "修改" && fileSummary.textContent === "修改 2 个文件成功","文件行统计");
+  replaceRecordList(list,[{...records[0],id:"fields",...${JSON.stringify(fields)}}]);
+  list.querySelector("details").open = true;
+  (${checkBullets})(list.querySelector('[aria-label="命令翻译"]'));
   document.body.dataset.qa = 'PASS';
 } catch (error) { document.body.dataset.qa = 'FAIL:' + error.message; }
 })();
 `;
+new Script(code + "\n" + verify);
 const server = createServer((_request, response) => {
   response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>命令透镜</title><style>${css}</style><main><div id="rule-controls"></div><ol id="records"></ol></main><script>${code}\n${verify}</script></html>`);
 });
@@ -218,7 +227,7 @@ server.listen(0, "127.0.0.1"); await once(server, "listening");
 try {
   for (const width of [260, 320, 600]) {
     const profile = path.join(work, String(width)); await mkdir(profile);
-    const args = ["--headless=new", "--disable-gpu", "--in-process-gpu", "--use-angle=swiftshader", "--disable-extensions", "--disable-background-networking", "--no-first-run", "--no-default-browser-check", `--window-size=${width},700`, "--virtual-time-budget=13000", `--user-data-dir=${profile}`, "--dump-dom"];
+    const args = ["--headless=new", "--disable-gpu", "--in-process-gpu", "--use-angle=swiftshader", "--disable-extensions", "--disable-background-networking", "--no-first-run", "--no-default-browser-check", `--window-size=${width},700`, "--virtual-time-budget=45000", `--user-data-dir=${profile}`, "--dump-dom"];
     args.push(`http://127.0.0.1:${server.address().port}/`);
     const child = spawn(browser, args, { windowsHide: true, timeout: 20_000 });
     let output = "", errors = ""; child.stdout.on("data", (c) => { output += c; }); child.stderr.on("data", (c) => { errors += c; });

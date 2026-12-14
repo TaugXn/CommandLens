@@ -136,7 +136,7 @@ test("Claude/Codex browser panel already polls and updates appended records", as
   const list = { rows: [], get childElementCount() { return this.rows.length; } }, status = { textContent: "" };
   let rows = [], next, renders = 0;
   new Script(browserSource).runInNewContext({ mountRuleControls: () => () => {},
-    window: { location: { search: "?session=fixture" }, addEventListener() {} }, document: { addEventListener() {}, removeEventListener() {}, getElementById: (id) => id === "records" ? list : status },
+    window: { location: { search: "?session=fixture" }, addEventListener() {} }, document: { documentElement:{dataset:{}}, addEventListener() {}, removeEventListener() {}, getElementById: (id) => id === "records" ? list : status },
     fetch: async () => ({ ok: true, text: async () => JSON.stringify(rows) }),
     setTimeout: (callback, delay) => { assert.ok(delay >= 1000 && delay <= 10000); next = async () => { callback(); await settle(); }; }, clearTimeout() {},
     replaceRecordList: (target, value) => { target.rows = value; renders++; },
@@ -190,7 +190,7 @@ test("browser panels reduce idle reads and preserve rows while hidden, then catc
   let now = 0, nextId = 0, reads = 0, rows = [], renders = 0;
   const timers = new Map(), handlers = new Map();
   const list = { rows: [], get childElementCount() { return this.rows.length; } }, status = {};
-  const document = { hidden: false, getElementById: id => id === "records" ? list : status,
+  const document = { documentElement:{dataset:{}}, hidden: false, getElementById: id => id === "records" ? list : status,
     addEventListener: (name, handler) => handlers.set(name, handler), removeEventListener: name => handlers.delete(name) };
   new Script(browserSource).runInNewContext({ mountRuleControls: () => () => {}, document,
     window: { location: { search: "?session=fixture" }, addEventListener: (name, handler) => handlers.set(name, handler) },

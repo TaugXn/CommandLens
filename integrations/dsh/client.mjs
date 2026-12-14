@@ -77,7 +77,7 @@ function sidebarPlugin(React) {
           } }, "重新加载"),
           el("button", { style: buttonStyle, disabled: program.busy, onClick: () => updates.current.run("check") }, "检查更新")),
         program.message && el("div", { role: "status", style: { overflowWrap: "anywhere" } },
-          el("div", null, program.message),
+          el("div", {style:{whiteSpace:"pre-wrap",maxHeight:"40vh",overflowY:"auto"}}, program.message),
           program.version && el("button", { style: buttonStyle, onClick: () => updates.current.run("install", program.version) }, "立即更新"),
           program.version && el("button", { style: buttonStyle, onClick: () => updates.current.run("later", program.version) }, "稍后提醒"),
           !program.busy && el("button", { style: buttonStyle, onClick: () => setProgram({}) }, "收起")),

@@ -53,20 +53,20 @@ export function filePresentation(actions, incomplete = false, workdir = "") {
     if (!group.actions.some((saved) => saved.action === item.action && keyOf(saved.path) === keyOf(item.path)
       && (!saved.targetPath && !item.targetPath || saved.targetPath && item.targetPath && keyOf(saved.targetPath) === keyOf(item.targetPath)) && saved.note === item.note)) group.actions.push(item);
   }
-  const items = groups.map(({ actions: entries }) => {
-    const item = entries.findLast((entry) => entry.targetPath) ?? entries[0];
-    return { ...item, description: fileActionSummary(item) };
-  });
-  const count = items.length;
+  const count = groups.length;
+  const items = groups.flatMap(group => group.actions.map(item => ({ ...item, description:fileActionSummary(item) })));
   const counts = new Map();
-  items.forEach(({ label }) => counts.set(label, (counts.get(label) ?? 0) + 1));
-  return {
-    count, incomplete, items,
-    label: count === 1 ? items[0].label : "文件变更",
-    title: !count ? "文件明细待确认" : count === 1 ? fileName(items[0].targetPath ?? items[0].path, windows) : `${incomplete ? "至少 " : ""}${count} 个文件`,
-    summary: count === 1 ? [items[0].note, incomplete && "文件明细不完整"].filter(Boolean).join("；")
-      : [...counts].map(([label, number]) => `${label} ${number}`).join(" · ") + (incomplete ? "（明细不完整）" : ""),
-  };
+  for (const group of groups) {
+    const sequence = group.actions.map(item=>item.label).filter((label,i,all)=>label !== all[i-1]).join("后");
+    counts.set(sequence, (counts.get(sequence) ?? 0) + 1);
+  }
+  const label = items[0]?.label || "文件变更";
+  const single = count === 1 && items.length === 1;
+  const description = single ? label + " " + fileName(items[0].targetPath ?? items[0].path, windows)
+    : count ? [...counts].map(([action,n])=>action + " " + n + " 个").join("、") + "文件" : "文件明细待确认";
+  const suffix = incomplete ? "（明细不完整）" : "";
+  const name = description.slice(count ? label.length : 0).trimStart();
+  return { count, incomplete, items, label, title:name + suffix, summary:description + suffix, display:{name,suffix} };
 }
 
 export function fileToolInput(host, tool, args, response) {

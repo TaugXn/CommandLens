@@ -4,7 +4,7 @@
 
 命令透镜可以捕获 Agent 执行的终端命令和原生文件工具调用，把命令含义、文件操作和执行状态放在一起显示。支持 Codex、Claude Code、DSH 和 HanaAgent。
 
-命令解释在本机完成，无需调用模型。[下载 1.5.0](#用户安装) · [更新日志](CHANGELOG.md)
+命令解释在本机完成，无需调用模型。[下载 1.6.0](#用户安装) · [更新日志](CHANGELOG.md)
 
 **升级前请注意**　新版首次加载时会用随包文件覆盖默认词典。需要保留的解释请提前把整条规则放进 `custom.md` 的 `rules` 数组，保留相同的 `id`。已有自定义文件保持原样。
 
@@ -31,13 +31,13 @@
 
 ## 用户安装
 
-1.0.0 和 1.3.0 已废弃，建议升级至 1.5.0。旧版用户请先看[更新和卸载](#更新和卸载)。源码构建步骤见 [开发文档](docs/DEVELOPMENT.md)。
+1.0.0、1.3.0 和 1.5.0 已废弃，建议升级至 1.6.0。旧版用户请先看[更新和卸载](#更新和卸载)。源码构建步骤见 [开发文档](docs/DEVELOPMENT.md)。
 
 | 安装包 | 用途 | 运行环境 |
 | --- | --- | --- |
-| [command-lens-windows-1.5.0.zip](https://github.com/TaugXn/CommandLens/releases/download/v1.5.0/command-lens-windows-1.5.0.zip) | Codex、Claude Code、DSH 本地安装 | Windows；Codex／Claude 的脚本使用 Node.js 24 或更新版本 |
-| [app-command-lens-1.5.0.zip](https://github.com/TaugXn/CommandLens/releases/download/v1.5.0/app-command-lens-1.5.0.zip) | Hana App Manager | 使用 Hana 1.6.5-beta 工具构建，已通过官方隔离加载测试 |
-| [SHA256SUMS.txt](https://github.com/TaugXn/CommandLens/releases/download/v1.5.0/SHA256SUMS.txt) | 校验下载的 ZIP | PowerShell Get-FileHash |
+| [command-lens-windows-1.6.0.zip](https://github.com/TaugXn/CommandLens/releases/download/v1.6.0/command-lens-windows-1.6.0.zip) | Codex、Claude Code、DSH 本地安装 | Windows；Codex／Claude 的脚本使用 Node.js 24 或更新版本 |
+| [app-command-lens-1.6.0.zip](https://github.com/TaugXn/CommandLens/releases/download/v1.6.0/app-command-lens-1.6.0.zip) | Hana App Manager | 使用 Hana 1.6.5-beta 工具构建，已通过官方隔离加载测试 |
+| [SHA256SUMS.txt](https://github.com/TaugXn/CommandLens/releases/download/v1.6.0/SHA256SUMS.txt) | 校验下载的 ZIP | PowerShell Get-FileHash |
 
 首次初始化且没有 `custom.md` 时，程序会导入同目录旧 `rules.md` 的个人规则或双区文件的自定义区，保留笔记和原文件。Codex、Claude 和 Hana 也支持单独的 `user-rules.md`。两个来源同时存在时，按提示路径手动合并。旧默认区由新版随包规则接替。
 
@@ -68,7 +68,7 @@ node integrations/install.mjs install claude
 https://github.com/TaugXn/CommandLens
 ```
 
-根包附带可运行客户端。如需固定使用 1.5.0，请从 Windows 安装包中安装本地插件。重启宿主，在会话右侧标签选择“命令透镜”。旧版沿用相同包名和插件 ID，升级后应只显示一个命令透镜。
+根包附带可运行客户端。如需固定使用 1.6.0，请从 Windows 安装包中安装本地插件。重启宿主，在会话右侧标签选择“命令透镜”。旧版沿用相同包名和插件 ID，升级后应只显示一个命令透镜。
 
 本地 ZIP 方式：完全退出 DSH，在 Windows 包目录运行后重启：
 
@@ -84,7 +84,7 @@ dsh plugin --profile desktop add --prefer-offline "file:$((Resolve-Path 'integra
 
 ## Agent安装
 
-首次安装时，在 PowerShell 将 `$hostName` 设为 `codex` 或 `claude`。`$version` 留空取最新正式版，指定版本可填 `1.5.0`。脚本会下载并校验 Windows 包，解压到当前用户的固定目录。
+首次安装时，在 PowerShell 将 `$hostName` 设为 `codex` 或 `claude`。`$version` 留空取最新正式版，指定版本可填 `1.6.0`。脚本会下载并校验 Windows 包，解压到当前用户的固定目录。
 
 ```powershell
 $hostName = 'codex'
@@ -241,7 +241,7 @@ PowerShell 命令匹配忽略大小写，Bash 保留大小写语义。新增命�
 
 ## 更新和卸载
 
-**从 1.3.0 升级**　打开面板点「检查更新」。四端面板的提示均在 3 秒后收起，包括检查进度、错误、新版和打开安装包的操作。提示收起后，检查或下载会继续，结果出现时重新计时。错过操作可再次点击「检查更新」。自动检查无新版时保持安静。
+**检查更新**　Codex 原生面板、备用浏览器面板和 Hana 会分段显示版本与更新说明，直到你选择更新、稍后提醒或收起。收起只关闭本次提示。Claude Code 和 DSH 的新版提示仍显示 3 秒。进度和结果等短提示收起后，后台操作会继续。
 
 **从 1.2.0 及更早版本升级**　从[下载表](#用户安装)取得当前包并核对 SHA-256。Windows 用户退出旧面板和后台服务，移开旧安装目录，在原路径放入完整解压的新程序，重新运行对应安装命令。DSH 和 Hana 按上方各自的安装步骤直接使用新版。
 

@@ -1,4 +1,8 @@
 // Static, common command forms. Unknown options fall back to the dictionary.
+export function tarToOutput({has}) {
+  return has("-x","--extract") && has("-O","--to-stdout") && !has("-c","--create","-t","--list");
+}
+
 function staticValue(token) {
   if (token?.raw && /^-[\w-]+:\$(?:true|false)$/i.test(token.raw)) return token.raw;
   if (token?.raw && /^\$\w+[\\/][\w./\\-]+$/.test(token.raw)) return token.raw;
@@ -189,6 +193,7 @@ export function enhanceKnownCommand(base, shell) {
   if (id === "bash-mktemp") return describe(`新建临时${has("-d", "--directory") ? "文件夹" : "文件"}${p[0] ? `，名称模板 ${p[0]}` : ""}${get("-p", "--tmpdir") ? `，位于 ${get("-p", "--tmpdir")}` : ""}`);
   if (["bash-gzip", "bash-gunzip"].includes(id)) return describe(`${id === "bash-gunzip" || has("-d", "--decompress") ? "解压" : "压缩"} ${p.join("、") || "标准输入"}${has("-c", "--stdout") ? "，输出到标准输出" : has("-k", "--keep") ? "，保留源文件" : "，成功后替换源文件"}${has("-r", "--recursive") ? "，包含子目录" : ""}`);
   if (id === "bash-unzip") return describe(`${has("-l", "-t") ? has("-t") ? "检查 ZIP 压缩包完整性" : "查看 ZIP 压缩包目录" : "解压 ZIP 压缩包"}：${p[0] ?? "指定压缩包"}${get("-d") ? `，保存到 ${get("-d")}` : ""}${has("-o") ? "，覆盖已有文件" : has("-n") ? "，保留已有文件" : ""}`, has("-l", "-t") ? [] : base.effects);
+  if (id === "tar" && tarToOutput(a)) return describe("读取压缩包 " + (get("-f","--file") || "中的内容") + (p.length ? " 中的 " + p.join("、") : "") + "，输出到标准输出", []);
   if (id === "tar") return describe(`${has("-c", "--create") ? "压缩" : has("-t", "--list") ? "查看归档目录" : has("-x", "--extract") ? "解压" : "处理 tar 归档"}${p.length ? ` ${p.join("、")}` : ""}${get("-f", "--file") ? `，${has("-c", "--create") ? "保存为" : "归档"} ${get("-f", "--file")}` : ""}${get("-C", "--directory") ? `，在 ${get("-C", "--directory")} 中操作` : ""}`, has("-t", "--list") ? [] : base.effects);
   if (id === "npm-ci") return describe(`按锁文件重新安装当前项目依赖，先移除已有 node_modules${has("--ignore-scripts") ? "，跳过生命周期脚本" : ""}`, base.effects);
   if (id === "npm-list") return describe(`查看${has("-g", "--global") ? "全局" : "当前项目"}已安装的依赖${p.length ? ` ${p.join("、")}` : ""}${get("--depth") ? `，显示 ${get("--depth")} 层` : ""}`, []);
