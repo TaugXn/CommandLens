@@ -167,16 +167,20 @@ test("PowerShell hand edits and deletions survive same-version reload", async t 
 test("only two backend paths can be opened and failures expose the exact editor path", async t => {
   const files = createRuleFiles(await fixture(t), bundled, "windows");
   await files.load();
+  const expected = {
+    builtin: await fs.realpath(files.paths.builtin),
+    custom: await fs.realpath(files.paths.custom),
+  };
   const calls = [];
   for (const kind of ["builtin", "custom"]) {
     const result = await ruleAction(files, kind, path => calls.push(path));
-    assert.equal(result.path, files.paths[kind]);
+    assert.equal(result.path, expected[kind]);
   }
-  assert.deepEqual(calls, [files.paths.builtin, files.paths.custom]);
+  assert.deepEqual(calls, [expected.builtin, expected.custom]);
   await assert.rejects(ruleAction(files, "other.md"), /未知/);
   const denied = await ruleAction(files, "custom", () => { throw new Error("宿主拒绝"); });
   assert.equal(denied.ok, false);
-  assert.equal(denied.path, files.paths.custom);
+  assert.equal(denied.path, expected.custom);
   assert.match(denied.error, /宿主拒绝/);
 });
 
