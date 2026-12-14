@@ -11,7 +11,8 @@ import { pathToFileURL } from "node:url";
 import { unpack, validateFiles } from "../app/src/core/archive.mjs";
 
 const dir = await mkdtemp(path.join(tmpdir(), "lens upgrade "));
-const version = "1.5.0", name = "command-lens-windows-" + version;
+const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+const name = "command-lens-windows-" + version;
 const base = path.join(dir, "command-lens-windows-1.2.0");
 const tar = (...args) => execFileSync("tar", args, { windowsHide: true });
 const read = file => readFile(file, "utf8");
@@ -92,9 +93,9 @@ try {
   assert.equal((await settle(codex, "auto")).version, version);
   assert.equal((await settle(claude, "auto")).version, version);
   assert.equal(calls.length, 1);
-  assert.match(run("hooks/statusline", [], '{"session_id":"test"}'), /1\.4\.0/);
+  assert.match(run("hooks/statusline", [], '{"session_id":"test"}'), new RegExp(RegExp.escape(version)));
   await codex("later", version);
-  assert.doesNotMatch(run("hooks/statusline", [], '{"session_id":"test"}'), /1\.4\.0/);
+  assert.doesNotMatch(run("hooks/statusline", [], '{"session_id":"test"}'), new RegExp(RegExp.escape(version)));
   assert.equal((await settle(claude, "check")).version, version);
 
   const pointer = path.join(state, "active.json");
@@ -125,7 +126,7 @@ try {
   assert.deepEqual(await snapshot(), before);
   assert.match((await codex("auto")).message, /重新连接 MCP/);
   assert.equal(active(), version);
-  assert.match(mcp("tools/call", { name: "check_update", arguments: {action:"auto"} })._meta.message, /已更新至 v1\.4\.0/);
+  assert.match(mcp("tools/call", { name: "check_update", arguments: {action:"auto"} })._meta.message, new RegExp("已更新至 v" + RegExp.escape(version)));
   capture("second");
   assert.equal(records().length, 2);
   assert.ok(records().every(record => record.summary === "个人说明"));
@@ -138,7 +139,7 @@ try {
   assert.equal(after[7], before[7]);
   assert.equal(await read(path.join(rules, "builtin.version")), version);
   assert.deepEqual((await readdir(rules)).filter(file => file.endsWith(".bak")), ["builtin-saved.bak"]);
-  console.log("通过 1.3.0 → 1.5.0，共享安装、重连、采集、词典与配置保留");
+  console.log("通过 1.3.0 → " + version + "，共享安装、重连、采集、词典与配置保留");
   const selected = await json(pointer);
   await rename(path.join(state, selected.slot), path.join(state, "unavailable"));
   assert.equal(active(), "1.3.0");
