@@ -58,7 +58,7 @@ for (const file of ["releases.mjs", "updates.mjs", "archive.mjs"]) {
 }
 await writeFile(path.join(stage, "release.json"), JSON.stringify({ version, files: managed }, null, 2) + "\n");
 const entries = managed.map((file) => `${name}/${file}`);
-const packed = spawnSync("tar", ["-a", "-cf", archive, "--options", "zip:compression-level=9", "-C", path.dirname(stage), ...entries], { stdio: "inherit" });
+const packed = spawnSync("tar", ["-a", "-cf", archive, "-C", path.dirname(stage), ...entries], { stdio: "inherit" });
 if (packed.error) throw packed.error;
 if (packed.status !== 0) throw new Error(`打包失败（退出码 ${packed.status}）。`);
 console.log(archive);
