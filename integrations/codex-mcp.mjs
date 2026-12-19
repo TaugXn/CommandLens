@@ -8,7 +8,7 @@ import { windowsUpdater } from "./update.mjs";
 import { validAction } from "../app/src/core/updates.mjs";
 
 const updates = windowsUpdater("codex");
-const version = "1.6.0";
+const version = "2.0.0";
 const uri = "ui://command-lens/codex";
 const mimeType = "text/html;profile=mcp-app";
 const resource = { uri, name: "命令透镜", mimeType };

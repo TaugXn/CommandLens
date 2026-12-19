@@ -1,0 +1,4 @@
+/integrations/boot.mjs text eol=lf
+/integrations/dsh/client.js text eol=lf
+/integrations/dsh/dictionary.mjs text eol=lf
+*.webp binary

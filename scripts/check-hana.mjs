@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import manifest from "../dist/command-lens/manifest.json" with { type: "json" };
 import app from "../dist/command-lens/index.js";
 
 await mkdir(path.resolve(".local"), {recursive:true});
@@ -230,7 +231,7 @@ const result = await completedUpdate();
 assert.deepEqual(result, {});
 assert.deepEqual((await route("POST /updates", { action: "auto" })).result, {});
 assert.equal(networkCalls, 1);
-remoteVersion = "1.6.0";
+remoteVersion = manifest.version;
 assert.equal((await route("POST /updates", { action: "check" })).result.busy, true);
-assert.deepEqual(await completedUpdate(), { type: "latest", current: remoteVersion, message: "当前已是最新正式版 v1.6.0。" });
+assert.deepEqual(await completedUpdate(), { type: "latest", current: remoteVersion, message: `当前已是最新正式版 v${remoteVersion}。` });
 assert.equal(networkCalls, 2);

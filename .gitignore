@@ -7,6 +7,10 @@
 /RULE-REVIEW-*.md
 /NEWREADME.md
 /RELEASE-0.*.md
+/RELEASE-1.*.md
+/TODO.md
+/docs/VALIDATION-1.*.md
+/output/
 
 # Local dependencies, test environments, and packaged output
 node_modules/
@@ -24,3 +28,29 @@ node_modules/
 .env.*
 *.log
 /data/
+
+# Local agent settings and credential stores
+/.agents/
+/.codex/
+/.claude/
+/.aws/
+/.ssh/
+/.npmrc
+/.pypirc
+/.netrc
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Editor, OS, and temporary files
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.tmp
+*.temp
+*.bak
+*.swp
+*~

@@ -68,7 +68,7 @@ const result = spawnSync(process.env.PYTHON || "python", [
   "命令透镜",
   "--kind", "ui",
   "--app-id", "command-lens",
-  "--icon", path.join(root, "app", "assets", "icon.svg"),
+  "--icon", path.join(root, "app", "assets", "icon.webp"),
   "--cover", path.join(root, "app", "ui", "assets", "cover.svg"),
   "--path", scaffoldRoot,
   "--force",
@@ -81,8 +81,12 @@ if (result.status !== 0) throw new Error(`Hana App Creator 失败（退出码 ${
 const runtimeSdk = new Set([
   "sdk/app-contract/server-client.js", "sdk/app-contract/bus-requests.js",
   "sdk/app-contract/model-stream.js", "sdk/app-contract/sdk-error.js", "sdk/app-contract/rpc-error.js",
-  "sdk/THIRD_PARTY_NOTICES.txt",
 ]);
+// Creator supplies the same notices for both SDKs. Keep the UI copy in full.
+const notices = await readFile(path.join(scaffoldApp, "ui/assets/THIRD_PARTY_NOTICES.txt"));
+if (!notices.length || !notices.equals(await readFile(path.join(scaffoldApp, "sdk/THIRD_PARTY_NOTICES.txt")))) {
+  throw new Error("Hana 两份 SDK 的第三方声明不再相同，请复核后再打包。");
+}
 await cp(scaffoldApp, output, { recursive: true, force: true, filter(source) {
   const relative = path.relative(scaffoldApp, source).split(path.sep).join("/");
   if (relative === "ui/assets/app-ui.js") return false;
@@ -95,9 +99,7 @@ await cp(path.join(root, "licenses", "HANA-SDK-APACHE-2.0.txt"), path.join(outpu
 await rm(scaffoldRoot, { recursive: true, force: true });
 const entries = await readdir(output);
 const { version } = JSON.parse(await readFile(path.join(output, "manifest.json"), "utf8"));
-const readme = await readFile(path.join(root, "README.md"), "utf8");
-await writeFile(path.join(output, "README.md"), readme.replace(/\]\((CHANGELOG\.md|docs\/DEVELOPMENT\.md|integrations\/dsh\/README\.md)\)/g,
-  "](https://github.com/TaugXn/CommandLens/blob/v" + version + "/$1)"));
+await cp(path.join(root, "README.md"), path.join(output, "README.md"));
 const files = (await readdir(output, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile())
   .map(entry => path.relative(output, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"));
 await writeFile(path.join(output, "release.json"), JSON.stringify({ version, files: [...files.sort(), "release.json"] }));

@@ -120,8 +120,8 @@ function renderRecord(record) {
   line.append(badge, command, status);
   fitCommandTitle(view, expanded.has(record.id))(command);
   const summary = textElement("span", "record-summary", "");
-  article.title = isFile ? view.items.map(item=>item.description).join("\n")
-    : [view.summaryLines?.join("\n") || view.summary, ...(view.effects ?? [])].join("\n");
+  if (isFile) article.title = view.items.map(item=>item.description).join("\n");
+  else if (!expanded.has(record.id)) button.title = [view.summaryLines?.join("\n") || view.summary, ...(view.effects ?? [])].join("\n");
   button.append(line);
   button.addEventListener("click", () => {
     if (expanded.has(record.id)) expanded.delete(record.id);

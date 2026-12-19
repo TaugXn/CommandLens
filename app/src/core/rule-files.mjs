@@ -98,7 +98,8 @@ export function createRuleFiles(rulesDir, bundledRules, host, version) {
     const legacy = join(rulesDir, "rules.md");
     const older = join(rulesDir, "user-rules.md");
     const original = await readOptional(legacy);
-    const old = host === "dsh" ? null : await readOptional(older);
+    // Hana 1.0 kept user-rules.md after importing it into rules.md.
+    const old = host === "dsh" || (host === "hana" && original !== null) ? null : await readOptional(older);
     let personal = [], notes = "";
     if (original !== null && old !== null) throw new Error(legacy + " 与 " + older + " 同时存在，请手动合并后重新加载。");
     if (original !== null && /"version"\s*:\s*2\b/.test(original.match(block)?.[0])) {

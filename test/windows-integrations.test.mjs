@@ -200,8 +200,8 @@ test("terminal bodies show explanation and title-only command/output sections", 
   const box = renderCommandBox(element, { command: record.fullCommand, summary, status: "成功", exitCode: 0, output: "" });
   assert.equal(box.tag, "details");
   assert.equal(box.children[0].tag, "summary");
-  assert.equal(box.props.title, title);
-  assert.equal(box.children[0].props.title, undefined);
+  assert.equal(box.props.title, undefined);
+  assert.equal(box.children[0].props.title, title);
   const [explanation, raw, emptyOutput] = box.children[1].children;
   assert.equal(explanation.children[0], summary);
   assert.equal(raw.tag, "details");
@@ -256,7 +256,7 @@ test("PowerShell 0.6.0 B08: Windows panels recompute damaged historical summarie
     const element = (tag, props, ...children) => ({ tag, props, children });
     const box = renderCommandBox(element, panelRecord(record));
     assert.match(JSON.stringify(box.children[0]), /追加.*log.txt/);
-    assert.equal(box.props.title, record.explanation.summaryLines.join("\n"));
+    assert.equal(box.children[0].props.title, record.explanation.summaryLines.join("\n"));
     const [translation, supplements] = box.children[1].children[0].children;
     assert.equal(translation.props.role, "list");
     assert.deepEqual(translation.children.map(item => item.children[1].children[0]), record.explanation.summaryLines);

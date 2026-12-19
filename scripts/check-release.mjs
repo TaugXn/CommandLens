@@ -25,21 +25,25 @@ async function json(file) { return JSON.parse(await readFile(file, "utf8")); }
 const notesFile = `RELEASE-${CURRENT_VERSION}.md`;
 const downloads = `https://github.com/TaugXn/CommandLens/releases/download/v${CURRENT_VERSION}/`;
 const assets = [`command-lens-windows-${CURRENT_VERSION}.zip`, `app-command-lens-${CURRENT_VERSION}.zip`, "SHA256SUMS.txt"];
+const entryName = `app-command-lens-${CURRENT_VERSION}.entry.json`;
+const blob = `https://github.com/TaugXn/CommandLens/blob/v${CURRENT_VERSION}/`;
 async function checkDocs(base, hana = false) {
-  const files = ["README.md", ...(hana ? [] : ["CHANGELOG.md", notesFile, "docs/DEVELOPMENT.md", "integrations/dsh/README.md"])];
+  const files = ["README.md"];
+  if (!hana) files.push("integrations/dsh/README.md");
+  if (base === root) files.push("CHANGELOG.md", notesFile, "docs/DEVELOPMENT.md", "docs/DICTIONARY.md", "SECURITY.md");
   for (const file of files) {
     const source = path.join(base, file);
     const markdown = await readFile(source, "utf8");
     assert.doesNotMatch(markdown, /migrate-rules|旧词典迁移|更新默认词典|保留自增规则|builtin-.*\.bak|备份词典|另存词典|词典.*请先备份/);
     if (file === "README.md") {
       for (const name of assets) assert.ok(markdown.includes("(" + downloads + name + ")"), name);
-      if (hana) for (const target of ["CHANGELOG.md", "docs/DEVELOPMENT.md", "integrations/dsh/README.md"])
-        assert.ok(markdown.includes(`/blob/v${CURRENT_VERSION}/${target})`), target);
+      assert.ok(markdown.replaceAll("\r\n", "\n").length <= 2440, "README 超过精简目标");
+      assert.ok(markdown.includes("(" + blob + "docs/DICTIONARY.md)"));
     }
     for (const [, href] of markdown.matchAll(/\]\(([^)\s]+)\)/g)) {
-      if (/^https?:/.test(href)) continue;
-      const [relative, anchor] = decodeURIComponent(href).split("#");
-      const target = relative ? path.resolve(path.dirname(source), relative) : source;
+      if (/^https?:/.test(href) && !href.startsWith(blob)) continue;
+      const [relative, anchor] = decodeURIComponent(href.replace(blob, "")).split("#");
+      const target = relative ? path.resolve(href.startsWith(blob) ? root : path.dirname(source), relative) : source;
       const text = await readFile(target, "utf8");
       if (anchor) {
         const headings = [...text.matchAll(/^#+\s+(.+)$/gm)].map(m => m[1].trim().toLowerCase().replace(/[^\p{L}\p{N} _-]/gu, "").replaceAll(" ", "-"));
@@ -61,7 +65,7 @@ try {
     assert.equal((await readFile(path.join(root, "integrations/dsh/client.js"), "utf8")).replaceAll("\r\n", "\n"), await dshClient());
     assert.equal((await readFile(path.join(root, "integrations/dsh/dictionary.mjs"), "utf8")).replaceAll("\r\n", "\n"), await dshDictionary());
   });
-  const names = [`command-lens-windows-${CURRENT_VERSION}.zip`, ...windowsOnly ? [] : [`app-command-lens-${CURRENT_VERSION}.zip`]];
+  const names = assets.slice(0, windowsOnly ? 1 : 2);
   await check("安装包完整性与 SHA-256", async () => {
     const sumsFile = path.join(root, "artifacts/SHA256SUMS.txt");
     const digests = [];
@@ -71,15 +75,46 @@ try {
     if (!windowsOnly) assert.equal(sums.trim().split(/\r?\n/).length, names.length, "校验文件含旧包或漏项");
     for (const name of names) {
       const zip = path.join(root, "artifacts", name);
-      const digest = createHash("sha256").update(await readFile(zip)).digest("hex");
+      const bytes = await readFile(zip);
+      const digest = createHash("sha256").update(bytes).digest("hex");
       assert.deepEqual(sums.trim().split(/\r?\n/).filter((line) => line.endsWith(`  ${name}`)), [`${digest}  ${name}`], `SHA-256 校验失败：${name}`);
       const hana = name.startsWith("app-");
-      validateFiles(unpack(await readFile(zip), hana ? "" : name.slice(0, -4) + "/"), hana ? "hana" : "windows", CURRENT_VERSION);
+      const kind = hana ? "hana" : "windows";
+      const files = unpack(bytes, hana ? "" : name.slice(0, -4) + "/");
+      validateFiles(files, kind, CURRENT_VERSION);
+      const expected = await readFile(new URL(`./${kind}-files.txt`, import.meta.url), "utf8");
+      assert.deepEqual([...files.keys()].sort(), expected.trim().split(/\r?\n/), name + " 文件清单发生变化");
+      assert.deepEqual(files.get("LICENSE"), await readFile(path.join(root, "LICENSE")));
+      assert.deepEqual(files.get("README.md"), await readFile(path.join(root, "README.md")));
+      const baseline = hana ? 230456 : 320156;
+      const unpacked = [...files.values()].reduce((total, file) => total + file.length, 0);
+      console.log(`${name}：${files.size} 个文件，${bytes.length} 字节，解压后 ${unpacked} 字节`);
+      if (bytes.length > baseline) console.warn(`请复核 ${name} 较 1.6.0 增长的 ${bytes.length - baseline} 字节`);
+      if (hana) {
+        const entry = await json(path.join(root, "artifacts", entryName));
+        assert.equal(entry.kind, "app");
+        assert.equal(entry.id, "command-lens");
+        assert.equal(entry.publisher, "TaugXn");
+        assert.equal(entry.version, CURRENT_VERSION);
+        const manifest = JSON.parse(files.get("manifest.json"));
+        assert.equal(entry.name, manifest.name);
+        assert.equal(entry.compatibility.minAppVersion, manifest.minAppVersion);
+        assert.deepEqual(entry.permissions.map(p => p.capability).sort(), [...manifest.capabilities].sort());
+        assert.equal(entry.archive.url, "{{BASE_URL}}/" + name);
+        assert.equal(entry.archive.format, "zip");
+        assert.equal(entry.archive.size, bytes.length);
+        assert.equal(entry.archive.sha256, digest);
+        assert.match(entry.icon, /^data:image\/png;base64,/);
+        assert.deepEqual(files.get("assets/icon.webp"), await readFile(path.join(root, "app/assets/icon.webp")));
+        assert.deepEqual(files.get("sdk/LICENSE-APACHE-2.0.txt"), await readFile(path.join(root, "licenses/HANA-SDK-APACHE-2.0.txt")));
+        for (const file of ["ui/assets/THIRD_PARTY_NOTICES.txt", "ui/assets/app-ui.js.LEGAL.txt"]) assert.ok(files.get(file).length, file);
+      } else {
+        assert.deepEqual(files.get("integrations/dsh/LICENSE"), files.get("LICENSE"));
+      }
       const entries = run("tar", ["-tf", zip]).trim().split(/\r?\n/);
       assert.ok(entries.every((entry) => !entry.includes("\\") && !entry.split("/").includes("..") && !entry.startsWith("/") && !entry.includes(":")));
       const destination = path.join(dir, name, ...name.startsWith("app-") ? ["command-lens"] : []); await mkdir(destination, { recursive: true });
       run("tar", ["-xf", zip, "-C", destination]);
-      assert.ok(!entries.some(entry => entry.endsWith("docs/images/codex-panel.png") || entry.endsWith("ui/assets/app-ui.js")));
       await checkDocs(hana ? destination : path.join(destination, name.slice(0, -4)), hana);
     }
   });
@@ -121,9 +156,6 @@ try {
       assert.deepEqual(await readFile(path.join(hanaDir, "src/core", file)), await readFile(path.join(root, "app/src/core", file)));
       assert.deepEqual(await readFile(path.join(hanaDir, "src/core", file)), await readFile(path.join(dir, names[0], `command-lens-windows-${CURRENT_VERSION}`, "app/src/core", file)));
     }
-    const listing = run("tar", ["-tf", archive]);
-    assert.doesNotMatch(listing, /(?:\.map|\.d\.ts|sdk\/(?:components|app-ui)\.js)\r?$/m);
-    for (const entry of ["manifest.json", "index.js", "src/core/explain.mjs", "rules/builtin.md", "ui/panel.html", "LICENSE", "sdk/LICENSE-APACHE-2.0.txt"]) assert.ok(listing.includes(entry), entry);
   });
   if (!windowsOnly) await check("Hana 后端隔离规则／事件回归", async () => {
     run(process.env.NODE_EXE || process.execPath, ["--permission", "--allow-fs-read=*", "--allow-fs-write=" + path.join(root, ".local"),
@@ -135,10 +167,11 @@ try {
     const releases = (await readdir(root)).filter(file => file === notesFile || tracked.has(file));
     assert.deepEqual(releases, [notesFile]);
     const body = await readFile(path.join(root, notesFile), "utf8");
-    for (const name of assets) assert.ok(body.includes(name), name);
+    for (const name of [...assets, entryName]) assert.ok(body.includes(name), name);
     const preview = releaseInfo({ tag_name: "v" + CURRENT_VERSION, body,
       assets: assets.map(name => ({ name, browser_download_url: downloads + name })) }, "1.3.0", "hana");
-    assert.match(preview.notes, /^从 1\.4\.0 起，程序升级会覆盖默认词典，已有自定义词典保持原样。.*保留相同的 ID。/);
+    assert.match(preview.notes, /升级会替换默认词典，已有自定义词典保持原样。.*保留相同的 ID。/);
+    assert.ok(preview.notes.includes("CommandLens " + CURRENT_VERSION));
   });
   report.ok = true;
 } catch (error) { report.ok = false; report.error = error.message; process.exitCode = 1; console.error(error.message); }

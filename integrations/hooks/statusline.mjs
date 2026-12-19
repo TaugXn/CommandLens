@@ -23,16 +23,15 @@ export function fit(text, columns) {
 }
 
 // Claude starts a new process per redraw. Persist only fingerprints and display times.
-async function visibleNotices(messages) {
-  const file = join(dataRoot, "claude-notices.json");
-  const previous = await readJson(file, {}).catch(() => ({}));
+const noticeFile = join(dataRoot, "claude-notices.json");
+async function visibleNotices(messages, previous) {
   const now = Date.now(), next = {};
   const visible = messages.filter(Boolean).filter(message => {
     const key = createHash("sha256").update(message).digest("hex");
     next[key] = previous?.[key] ?? now;
     return now - next[key] < 3000;
   });
-  if (JSON.stringify(previous) !== JSON.stringify(next)) await saveJson(file, next).catch(() => {});
+  if (JSON.stringify(previous) !== JSON.stringify(next)) await saveJson(noticeFile, next).catch(() => {});
   return visible;
 }
 
@@ -56,9 +55,12 @@ async function main() {
     }
   }
   const columns = Math.max(1, (Number(process.env.COLUMNS) || 80) - 2);
-  const notice = await import("../update.mjs").then(module => module.terminalNotice()).catch(() => "");
-  const result = await (await ruleFiles()).load();
-  const notices = await visibleNotices([notice, !result.ok && "词典错误 " + result.error]);
+  const [result, notice, previous] = await Promise.all([
+    ruleFiles().then(files => files.load()),
+    import("../update.mjs").then(module => module.terminalNotice()).catch(() => ""),
+    readJson(noticeFile, {}).catch(() => ({})),
+  ]);
+  const notices = await visibleNotices([notice, !result.ok && "词典错误 " + result.error], previous);
   for (const message of notices) process.stdout.write(fit(message, columns) + "\n");
   const rows = Math.max(1, Math.min(10, Math.floor((Number(process.env.LINES) || 24) / 5)) - originalLines - notices.length);
   const records = await recentCommands("claude", sessionId, result.rules);

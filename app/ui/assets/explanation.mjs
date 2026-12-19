@@ -28,7 +28,7 @@ export function titleParts(record) {
   return [verb,space + body];
 }
 
-export function fitCommandTitle(record, expanded) {
+export function fitCommandTitle(record, expanded, tooltip) {
   let observer, details, update;
   return node => {
     observer?.disconnect();
@@ -40,6 +40,11 @@ export function fitCommandTitle(record, expanded) {
     const name = suffix && full.endsWith(suffix) ? full.slice(0,-suffix.length) : full;
     update = () => {
       const open = expanded ?? details?.open;
+      if (tooltip && details) {
+        const summary = details.firstElementChild;
+        if (open) summary.removeAttribute("title");
+        else summary.title = tooltip;
+      }
       node.style.whiteSpace = open ? "pre-wrap" : "nowrap";
       node.style.overflowWrap = "anywhere";
       let text = full;

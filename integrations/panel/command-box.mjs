@@ -4,9 +4,9 @@ const clipped = { display: "block", overflow: "hidden", textOverflow: "ellipsis"
 const wrapped = { margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" };
 const divider = "1px solid var(--dsw-alias-border-l3, #8885)";
 const separated = { ...wrapped, lineHeight: "1.5", paddingTop: "8px", borderTop: divider };
-function titleElement(el, record) {
+function titleElement(el, record, tooltip) {
   const [verb,body] = titleParts(record);
-  return el("span", {ref:fitCommandTitle(record),style:{ ...clipped, flex:"1", minWidth:0 }},
+  return el("span", {ref:fitCommandTitle(record, undefined, tooltip),style:{ ...clipped, flex:"1", minWidth:0 }},
     verb ? el("strong",{},verb) : "",body);
 }
 
@@ -49,11 +49,12 @@ export function renderCommandBox(el, record) {
   const section = (key, label, text, truncated) => el("details", { "data-section": key, style: { minWidth: 0 } },
     el("summary", { style: { cursor: "pointer" } }, `${label}${truncated ? "（不完整）" : ""}`),
     el("pre", { "aria-label": label, style: { ...wrapped, marginTop: "6px" } }, `${truncated ? "[内容已截断]\n" : ""}${text}`));
-  return el("details", { title: commandTooltip(record) },
-    el("summary", { style: { cursor: "pointer", padding: "8px 0" } },
+  const tooltip = commandTooltip(record);
+  return el("details", {},
+    el("summary", { title: tooltip, style: { cursor: "pointer", padding: "8px 0" } },
       el("span", { style: { display: "inline-block", verticalAlign: "top", width: "calc(100% - 1.4em)" } },
         el("span", { style: { display: "flex", gap: "6px", alignItems: "flex-start" } },
-          titleElement(el,record),
+          titleElement(el,record,tooltip),
           el("span", { style: { flexShrink: 0 } }, status)))),
     el("div", { style: { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "8px", padding: "8px 10px", marginBottom: "8px", borderTop: divider } },
       explanation,

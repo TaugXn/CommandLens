@@ -4,14 +4,15 @@ import { lstat, mkdir, mkdtemp, readFile, rm, statfs, writeFile } from "node:fs/
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import pkg from "../package.json" with { type: "json" };
 import { launchers } from "../app/src/core/archive.mjs";
-import { createUpdater, localDay, readJson, running, safeDir, saveJson } from "../app/src/core/updates.mjs";
+import { autoCheckDue, createUpdater, localDay, readJson, running, safeDir, saveJson } from "../app/src/core/updates.mjs";
 import { compareVersions } from "../app/src/core/releases.mjs";
 
 const program = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
 const root = path.basename(path.dirname(program)) === ".commandlens" ? path.resolve(program, "../..") : program;
 const { selection, slots, pointer } = await import(pathToFileURL(path.join(root, "integrations/boot.mjs")));
-const current = (await readJson(path.join(program, "package.json"))).version;
+const current = pkg.version;
 const packaged = existsSync(path.join(root, "release.json")) && !existsSync(path.join(root, ".git"));
 const dir = packaged ? slots : path.join(root, ".local", "update-preview");
 const settings = {
@@ -99,21 +100,22 @@ export function windowsUpdater(host) {
     restart: version => restart(version, [host]), install: data => activate(host, data) });
 }
 
-// A status-line refresh only reads local state. Use a short-lived child once
-// per day so a slow network cannot delay terminal output.
+// Leave network work to a detached process only when the shared check is due.
 export async function terminalNotice() {
   if (!packaged) return "";
-  const day = localDay(new Date());
   const data = await readJson(path.join(dir, "state.json"), {});
-  if (data.day !== day && !await running(dir)) {
+  const now = new Date();
+  if (autoCheckDue(data.day, now)) {
+    if (await running(dir)) return "";
     const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "claude-check"], {
       detached: true, windowsHide: true, stdio: "ignore",
     });
     child.on("error", () => {});
     child.unref();
+    return "";
   }
   const version = data.offer?.version;
-  return data.day === day && !data.error && version && compareVersions(version, current) > 0 && data.later !== day + "/" + version
+  return !data.error && version && compareVersions(version, current) > 0 && data.later !== localDay(now) + "/" + version
     ? "命令透镜 v" + version + " 可用，打开浏览器面板更新" : "";
 }
 

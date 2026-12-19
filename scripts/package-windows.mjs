@@ -11,7 +11,7 @@ const name = `command-lens-windows-${version}`;
 const stage = path.join(root, "dist", name);
 const artifacts = path.join(root, "artifacts");
 const files = [
-  "LICENSE", "README.md", "CHANGELOG.md", `RELEASE-${version}.md`, "docs/DEVELOPMENT.md", "package.json", "app/ui/assets/polling.mjs", "app/src/core/script-input.mjs", "app/src/core/operations.mjs", "app/src/core/explain.mjs", "app/src/core/rule-files.mjs",
+  "LICENSE", "README.md", "package.json", "app/ui/assets/polling.mjs", "app/src/core/script-input.mjs", "app/src/core/operations.mjs", "app/src/core/explain.mjs", "app/src/core/rule-files.mjs",
   "app/ui/assets/explanation.mjs", "app/ui/assets/updates.mjs", "app/src/core/updates.mjs", "app/src/core/archive.mjs", "app/src/core/releases.mjs",
   "integrations/boot.mjs", "integrations/update.mjs", "integrations/dsh/update.mjs",
   "app/src/core/powershell.mjs", "app/src/core/bash.mjs", "app/src/core/command-specific.mjs", "app/src/core/file-ops.mjs", "app/src/core/lifecycle.mjs", "app/rules/builtin.md",
@@ -58,7 +58,7 @@ for (const file of ["releases.mjs", "updates.mjs", "archive.mjs"]) {
 }
 await writeFile(path.join(stage, "release.json"), JSON.stringify({ version, files: managed }, null, 2) + "\n");
 const entries = managed.map((file) => `${name}/${file}`);
-const packed = spawnSync("tar", ["-a", "-cf", archive, "-C", path.dirname(stage), ...entries], { stdio: "inherit" });
+const packed = spawnSync("tar", ["-a", "-cf", archive, "--options", "zip:compression-level=9", "-C", path.dirname(stage), ...entries], { stdio: "inherit" });
 if (packed.error) throw packed.error;
 if (packed.status !== 0) throw new Error(`打包失败（退出码 ${packed.status}）。`);
 console.log(archive);

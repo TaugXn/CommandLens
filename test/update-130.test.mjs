@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { compareVersions, releaseInfo, requestBytes, verifyChecksum } from "../app/src/core/releases.mjs";
-import { createUpdater, validAction } from "../app/src/core/updates.mjs";
+import { autoCheckDue, createUpdater, validAction } from "../app/src/core/updates.mjs";
 
 const release = (version = "1.4.0") => ({
   tag_name: "v" + version, draft: false, prerelease: false, body: "改进面板".repeat(100),
@@ -54,7 +54,15 @@ test("bounded downloads stop at bad redirects, rate limits, checksum errors and 
   assert.throws(() => verifyChecksum(Buffer.from("test"), "archive.zip", sum + sum));
 });
 
-test("independent panels share an automatic check, local snooze and manual retry, never install on check", async t => {
+test("automatic checks reuse local dates across months and recover from an invalid or future date", () => {
+  const now = new Date(2028, 2, 1);
+  for (const last of [undefined, "invalid", "2028-2-30", "2028-3-2", "2028-2-23"])
+    assert.equal(autoCheckDue(last, now), true, last);
+  for (const last of ["2028-2-24", "2028-2-29", "2028-3-1"])
+    assert.equal(autoCheckDue(last, now), false, last);
+});
+
+test("independent panels share a weekly check, local snooze and manual retry, never install on check", async t => {
   const dir = await fixture(t);
   let date = new Date(2026, 11, 12, 23), calls = 0, offline = false;
   const panel = () => createUpdater({ dir, current: "1.3.0", kind: "windows", now: () => date, fetcher: async url => {
@@ -74,12 +82,25 @@ test("independent panels share an automatic check, local snooze and manual retry
   assert.ok(!(await panel()("auto")).version);
   date = new Date(2026, 11, 13);
   assert.equal((await finish(a, await a("auto"))).version, "1.4.0");
+  assert.equal(calls, 2, "snooze ends the next day without another download");
+  date = new Date(2026, 11, 18, 23, 59);
+  assert.equal((await panel()("auto")).version, "1.4.0");
+  assert.equal(calls, 2);
   offline = true;
-  date = new Date(2026, 11, 14);
+  date = new Date(2026, 11, 19);
   assert.equal((await finish(b, await b("auto"))).message, undefined);
-  await panel()("auto");
-  assert.equal(calls, 4);
+  assert.equal(calls, 3);
+  date = new Date(2026, 11, 25);
+  assert.deepEqual(await panel()("auto"), {});
+  assert.equal(calls, 3);
   assert.match((await finish(b, await b("check"))).message, /重试/);
+  assert.equal(calls, 4);
+  offline = false;
+  date = new Date(2026, 11, 26);
+  assert.deepEqual(await panel()("auto"), {});
+  date = new Date(2027, 0, 1);
+  const renewed = await Promise.all([a("auto"), b("auto")]);
+  for (const first of renewed) assert.equal((await finish(a, first)).version, "1.4.0");
   assert.equal(calls, 5);
 });
 

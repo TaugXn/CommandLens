@@ -38,6 +38,16 @@ export async function safeDir(dir) {
 
 export const localDay = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()].join("-");
 
+// Keep existing local date keys. Compare calendar days even across DST changes.
+export function autoCheckDue(lastDay, now) {
+  if (typeof lastDay !== "string") return true;
+  const [year, month, day] = lastDay.split("-").map(Number);
+  const last = new Date(year, month - 1, day);
+  if (localDay(last) !== lastDay || last > now) return true;
+  last.setDate(last.getDate() + 7);
+  return now >= last;
+}
+
 // Publish the owner before any work. A dead owner never commits a partial tree.
 async function acquire(dir) {
   const lock = path.join(dir, "busy");
@@ -165,13 +175,13 @@ export function createUpdater({ dir, current, kind, fetcher = fetch, now = () =>
     }
     if (action === "auto" && data.progress && data.manual && data.day === day())
       return failure(new Error("上次操作中断，请核对宿主版本。"));
-    if (action === "auto" && data.day === day()) return view(data, false);
+    if (action === "auto" && !autoCheckDue(data.day, now())) return view(data, false);
     if (version && data.offer?.version !== version) return { message: "版本提示已过期，请重新检查更新。" };
     if (!await acquire(dir)) return { busy: true };
     let started = false;
     try {
       const fresh = await state();
-      if (action === "auto" && fresh.day === day()) return view(fresh, false);
+      if (action === "auto" && !autoCheckDue(fresh.day, now())) return view(fresh, false);
       if (version && fresh.offer?.version !== version) return { message: "请重新检查更新。" };
       if (action === "later") {
         fresh.later = day() + "/" + version;

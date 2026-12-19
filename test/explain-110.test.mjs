@@ -81,7 +81,7 @@ const scenarios = [
   [/检查 临时 JavaScript 脚本语法/, /只检查.*不执行/, /写入|运行脚本/],
   [/检查 Pandoc 和 Python 是否可用/, /Pandoc.*位置.*版本.*未找到.*Python.*位置.*内嵌 Python/, /docx|通过/],
   [/显示 一张 1 行 20 列/, /列1.*列20.*值1.*值20/, /写入|保存/],
-  [/写入 加法密码说明.txt.*覆盖/, /C:\\Users\\TR\\Desktop.*加法密码说明.txt.*覆盖.*路径.*大小.*字节/, /加密推导|计算举例/],
+  [/写入 项目说明.txt.*覆盖/, /C:\\Users\\Demo\\Desktop.*项目说明.txt.*覆盖.*路径.*大小.*字节/, /修改记录|操作示例/],
   [/校验.*0.7.0.*备份/, /校验不符.*已存在时停止.*\.local.*逐个.*hooks.json.*hooks.json.commandlens.json.*config.toml.*已存在/],
   [/出错时可能覆盖或删除配置/, /安装或后续检查出错.*各自有备份.*覆盖恢复.*仅当 hooks.json.commandlens.json 没有备份且仍存在时才删除.*报告原错误并终止/],
   [/安装 command-lens/, /校验.*备份.*解压.*uninstall codex.*install codex.*注册 MCP.*核对已有 MCP.*PreToolUse.*PostToolUse.*数量.*显示安装信息.*覆盖恢复/, /全部回滚|通过验收/],

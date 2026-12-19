@@ -12,10 +12,16 @@ jobs:
           node-version: 26
       - run: npm test
       - run: node scripts/build-dsh.mjs --check
+      - run: npm run test:dom
+      - run: npm run test:hana-ui
       - run: npm run package:windows
       - run: npm run check:release -- --windows-only --write-checksums
       - uses: actions/upload-artifact@v4
         with:
           name: windows-package-and-checks
-          path: artifacts/
+          if-no-files-found: error
+          path: |
+            artifacts/command-lens-windows-*.zip
+            artifacts/SHA256SUMS.txt
+            artifacts/release-check.json
       - run: Write-Output 'Hana build and official archive validation require the matching local Creator/SDK; run the full release check on that machine.'

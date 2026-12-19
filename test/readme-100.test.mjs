@@ -3,8 +3,8 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { explainCommand, mergeRules, parseRuleMarkdown } from "../app/src/core/explain.mjs";
 
-test("README custom dictionary examples validate and produce the documented translations", async () => {
-  const text = await readFile(new URL("../README.md", import.meta.url), "utf8");
+test("custom dictionary examples validate and produce the documented translations", async () => {
+  const text = await readFile(new URL("../docs/DICTIONARY.md", import.meta.url), "utf8");
   const example = JSON.parse(text.match(/```json\s*([\s\S]*?)```/)[1]);
   const custom = parseRuleMarkdown('```json\n' + JSON.stringify({ version: 1, rules: example }) + '\n```', "readme");
   const defaults = parseRuleMarkdown(await readFile(new URL("../app/rules/builtin.md", import.meta.url), "utf8"), "built-in");

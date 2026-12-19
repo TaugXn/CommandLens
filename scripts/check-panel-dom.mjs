@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
+await mkdir(path.join(root, ".local"), { recursive: true });
 const work = await mkdtemp(path.join(root, ".local", "dom-100-"));
 const browser = process.env.COMMANDLENS_BROWSER || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const sources = await Promise.all(["command-box.mjs", "record-list.mjs", "rule-controls.mjs"].map((file) => readFile(path.join(root, "integrations/panel", file), "utf8")));
@@ -139,9 +140,18 @@ try {
   const row = list.children[1].querySelector("summary");
   const spans = row.querySelectorAll("span > span > span");
   requireCondition(spans.length === 2 && spans[0].querySelector("strong").textContent === "读取" && spans[0].textContent === "读取 powershell.mjs 前 95 行" && spans[1].textContent === "失败", "动作、对象、状态");
-  requireCondition(row.parentElement.title.includes("app/src/core/powershell.mjs 前 95 行") && !row.parentElement.title.includes("Get-Content"), "悬浮完整翻译");
+  requireCondition(!row.parentElement.title && row.title.includes("app/src/core/powershell.mjs 前 95 行") && !row.title.includes("Get-Content"), "仅折叠标题悬浮完整翻译");
   requireCondition(row.offsetHeight < 50 && spans[1].getBoundingClientRect().right <= document.documentElement.clientWidth, "折叠记录单行且状态可见");
-  const outer = list.querySelector('li > details'); outer.open = true;
+  const outer = list.querySelector('li > details');
+  const tooltip = outer.querySelector('summary').title;
+  const toggle = async box => {
+    const changed = new Promise(resolve => box.addEventListener("toggle", resolve, {once:true}));
+    box.querySelector("summary").click();
+    await changed;
+  };
+  const noTooltip = box => !box.closest("[title]") && !box.querySelector("[title]");
+  await toggle(outer);
+  requireCondition(tooltip && noTooltip(outer) && row.title, "展开整条命令不显示提示，相邻折叠行保留提示");
   requireCondition(outer.querySelector("summary span > span > span:last-child").textContent === "成功", "成功状态无数字");
   const body = outer.children[1];
   requireCondition(body.children[0].getAttribute('aria-label') === '命令翻译', '说明必须在最前');
@@ -167,6 +177,11 @@ try {
   requireCondition(refreshed.querySelector("summary span > span > span:last-child").textContent === "失败", "非零退出状态无数字");
   requireCondition(refreshed.open && refreshed.querySelector('[data-section="original"]').open && refreshed.querySelector('[data-section="result"]').open, '刷新保留折叠状态');
   requireCondition(Math.abs(document.scrollingElement.scrollTop - previousTop) < 2, '刷新保留阅读位置');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  requireCondition(noTooltip(refreshed), "刷新展开记录时原文、输出和标题均无提示");
+  await toggle(refreshed);
+  requireCondition(refreshed.querySelector('summary').title === tooltip, "再次折叠恢复原提示");
+  await toggle(refreshed);
   refreshed.querySelector('[data-section="original"] > summary').click();
   requireCondition(!refreshed.querySelector('[data-section="original"]').open && refreshed.querySelector('[data-section="result"]').open, '独立收起');
   requireCondition(document.documentElement.scrollWidth <= document.documentElement.clientWidth, '窄侧栏不能水平溢出');
@@ -210,6 +225,7 @@ try {
   requireCondition(!list.querySelector('summary').textContent.includes('匹配条件'),'缩略不拼接条件数量');
   list.style.width = '';
   replaceRecordList(list,[{...records[0],id:"file",kind:"file",status:"成功",fileView:${JSON.stringify(files)}}]);
+  requireCondition(list.querySelector("details").title === ${JSON.stringify(files.items.map(item=>item.description).join("\n"))}, "保留文件操作原有提示");
   const fileSummary = list.querySelector("summary");
   requireCondition(fileSummary.querySelector("strong")?.textContent === "修改" && fileSummary.textContent === "修改 2 个文件成功","文件行统计");
   replaceRecordList(list,[{...records[0],id:"fields",...${JSON.stringify(fields)}}]);

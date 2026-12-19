@@ -28,6 +28,33 @@ const bundled = parseRuleMarkdown(await readFile(new URL("../app/rules/builtin.m
 const override = { id: "git-status", shell: "any", command: "git", subcommand: "status", summary: "我的改动" };
 const git = (result) => explainCommand("git status", "bash", result.rules).summary;
 
+for (const [customSub, defaultSub, expected] of [
+  ["", "", "personal"],
+  ["inspect", "inspect", "personal"],
+  ["inspect", "", "personal"],
+  ["", "inspect", "default"],
+]) {
+  test(`upgrade matches mytool: custom=${customSub || "*"}, default=${defaultSub || "*"}`, async t => {
+    const dir = await fixture(t);
+    const makeRule = (id, subcommand, summary) => ({
+      id, shell: "any", command: "mytool", ...(subcommand && { subcommand }), summary,
+    });
+    const personal = makeRule("personal", customSub, "个人解释");
+    const added = makeRule("default", defaultSub, "默认解释");
+    const before = createRuleFiles(dir, bundled, "hana", "1.6.0");
+    await before.load();
+    await writeFile(before.paths.custom, legacy([personal]));
+    const command = customSub || defaultSub ? "mytool inspect" : "mytool";
+    assert.deepEqual(explainCommand(command, "bash", (await before.load()).rules).ruleIds, [personal.id]);
+    const after = createRuleFiles(dir, [...bundled, added]);
+    const { rules } = await after.load();
+    assert.deepEqual(rules.filter(r => r.command === "mytool").map(r => r.id).sort(), ["default", "personal"]);
+    const result = explainCommand(command, "bash", rules);
+    assert.deepEqual(result.ruleIds, [expected]);
+    assert.equal(result.summary, expected === personal.id ? personal.summary : added.summary);
+  });
+}
+
 test("two editable files, inactive example, whole overrides, deletion, empty files and restart", async t => {
   const dir = await fixture(t);
   const files = createRuleFiles(dir, bundled);
@@ -122,6 +149,25 @@ test("Hana v2 concurrent migration, notes, deletion, only personal rules", async
   }
   assert.match(await readFile(open().paths.custom, "utf8"), /我的笔记/);
   assert.equal(await readFile(path, "utf8"), previous);
+});
+
+test("Hana keeps rules.md authoritative after the old app imported user-rules.md", async t => {
+  const dir = await fixture(t);
+  const current = complete({ version: 2, builtinRules: [], customRules: [rule("mine", "当前解释")],
+    processedBuiltinIds: [], acceptedDefaults: "0".repeat(64) }, "当前笔记");
+  const older = legacy([rule("mine", "旧解释"), rule("removed")]);
+  await writeFile(join(dir, "rules.md"), current);
+  await writeFile(join(dir, "user-rules.md"), older);
+  for (let startup = 0; startup < 2; startup++) {
+    const files = createRuleFiles(dir, []);
+    const loaded = await files.load();
+    assert.equal(loaded.ok, true, loaded.error);
+    assert.deepEqual(loaded.rules, [{ ...rule("mine", "当前解释"), source: "custom.md" }]);
+    assert.match(await readFile(await files.openPath("custom"), "utf8"), /当前笔记/);
+    assert.equal((await files.load()).ok, true);
+  }
+  assert.equal(await readFile(join(dir, "rules.md"), "utf8"), current);
+  assert.equal(await readFile(join(dir, "user-rules.md"), "utf8"), older);
 });
 
 test("legacy user-rules waits for repair, retains source and ignores later legacy changes", async t => {

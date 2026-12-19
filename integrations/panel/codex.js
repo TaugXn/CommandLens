@@ -107,7 +107,7 @@ async function connect() {
   try {
     await call("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "CommandLens", version: "1.6.0" },
+      appInfo: { name: "CommandLens", version: "2.0.0" },
       appCapabilities: {},
     });
     post({ method: "ui/notifications/initialized" });
