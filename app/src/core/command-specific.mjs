@@ -6,7 +6,7 @@ export function tarToOutput({has}) {
 function staticValue(token) {
   if (token?.raw && /^-[\w-]+:\$(?:true|false)$/i.test(token.raw)) return token.raw;
   if (token?.raw && /^\$\w+[\\/][\w./\\-]+$/.test(token.raw)) return token.raw;
-  if (token?.raw && (/^(?:\$[\p{L}\p{N}_:]+(?:\.[\p{L}\p{N}_]+)*|"\$[\w]+")$/u.test(token.raw) || token.variable && !/\$\(|`/.test(token.raw))) return token.raw.replace(/^"|"$/g, "");
+  if (token?.raw && (/^(?:\$[\p{L}\p{N}_:]+(?:\.[\p{L}\p{N}_]+|\[\d+\])*|"\$[\w]+")$/u.test(token.raw) || token.variable && !/\$\(|`/.test(token.raw))) return token.raw.replace(/^"|"$/g, "");
   if (!token || token.dynamic || token.opaque || !token.value || !token.quoted && /[\r\n]/.test(token.value)) return null;
   if (!token.quoted && /[$@(){};|<>]/.test(token.value)) return null;
   return token.value;
@@ -19,17 +19,24 @@ function readArguments(base, shell) {
   const parameters = new Set(Object.keys(match.rule.parameters ?? {}).map(normalize));
   const switches = new Set((match.rule.switches ?? []).map(normalize));
   const values = new Map();
+  const dynamic = new Set();
   const positions = [];
   const paths = [];
-  const forwards = ["npm-run", "pnpm-run", "npm-exec", "pnpm-exec", "uv-run", "bash-xargs"].includes(base.ruleId);
-  let ended = false, globalDirectory;
+  const forwards = ["npm-run", "pnpm-run", "npm-exec", "pnpm-exec", "uv-run", "bash-xargs", "npx"].includes(base.ruleId);
+  const overrides = [];
+  let ended = false, globalDirectory, ambiguous = false;
   let unknown = false;
   let subcommand = (match.rule.subcommand ?? "").split(" ").filter(Boolean);
   const store = (name, value = true) => values.set(name, [...(values.get(name) ?? []), value]);
   for (let index = 0; index < args.length; index += 1) {
     const token = args[index];
+    const conditional = !ended && !native && !token.quoted && /^-(whatif|confirm):\$(?!true$|false$)[\w:.]+$/i.exec(token.raw);
+    if (conditional && switches.has("-" + conditional[1].toLowerCase())) {
+      dynamic.add("-" + conditional[1].toLowerCase());
+      continue;
+    }
     const value = staticValue(token);
-    if (value === null) { unknown = true; continue; }
+    if (value === null) { unknown = true; ambiguous = true; continue; }
     if (subcommand[0]?.startsWith("-") && value === subcommand[0]) { subcommand = subcommand.slice(1); continue; }
     if (forwards && !subcommand.length && positions.length) { positions.push(value); continue; }
     if (!ended && value === "--" && (native && shell === "bash" || !token.quoted)) { ended = true; continue; }
@@ -45,6 +52,7 @@ function readArguments(base, shell) {
         if (argument === null || argument === undefined) unknown = true;
         else if (match.command === "git" && subcommand.length && ["-C", "-c"].includes(name)) {
           if (name === "-C") globalDirectory = argument;
+          else overrides.push(argument);
         } else store(name, argument);
       } else if (switches.has(name)) {
         if (!attached.length || !native && attached.join(":").toLowerCase() === "$true") store(name);
@@ -60,15 +68,15 @@ function readArguments(base, shell) {
             break;
           }
           if (switches.has(flag)) store(flag);
-          else unknown = true;
+          else { unknown = true; ambiguous = true; break; }
         }
-      } else unknown = true;
+      } else { unknown = true; if (!attached.length) ambiguous = true; }
     } else if (subcommand.length && value === subcommand[0]) subcommand = subcommand.slice(1);
-    else { positions.push(value); if (ended) paths.push(value); }
+    else if (!ambiguous || ended) { positions.push(value); if (ended) paths.push(value); }
   }
   if (subcommand.length) unknown = true;
   return {
-    positions, paths, unknown, globalDirectory,
+    positions, paths, unknown, globalDirectory, dynamic, overrides,
     has: (...names) => names.some((name) => values.has(name)),
     get: (...names) => names.flatMap((name) => values.get(name) ?? []).at(-1),
     all: (...names) => names.flatMap((name) => values.get(name) ?? []),
@@ -100,7 +108,8 @@ export function enhanceKnownCommand(base, shell) {
     const file = get("-o", "--output");
     base = { ...base, effects: ["访问网络", ...(file && file !== "-" ? [`将响应写入「${file}」，同名文件可能被覆盖`] : [])] };
   }
-  if (a.unknown) return base;
+  const hasTarget = p.length || get("-path","-literalpath","-filepath");
+  if (a.unknown && id !== "git-commit" && !(hasTarget && ["ps-get-content","ps-out-file","ps-add-content","ps-set-content","ps-remove-item"].includes(id))) return base;
 
   const target = get("-literalpath", "-path", "-filepath") ?? (p.length ? p.join("、") : null);
   const pre = has("-whatif", "--dry-run") ? "仅预演：" : "";
@@ -179,6 +188,11 @@ export function enhanceKnownCommand(base, shell) {
   if (id === "bash-touch") return describe(`更新 ${p.join("、") || "指定文件"} 的时间戳${has("-c", "--no-create") ? "，不创建新文件" : "，文件不存在时新建"}`);
   if (id === "bash-uniq") return describe(`${has("-d", "--repeated") ? "列出相邻重复行" : has("-u", "--unique") ? "列出不相邻重复的行" : "合并相邻重复行"}：${p[0] ?? "标准输入"}${has("-c", "--count") ? "，显示次数" : ""}`);
   if (["bash-du", "bash-df"].includes(id)) return describe(`${id === "bash-du" ? "统计磁盘占用" : "查看文件系统可用空间"}：${p.join("、") || (id === "bash-du" ? "当前目录" : "已挂载文件系统")}${has("-h", "--human-readable") ? "，使用易读单位" : ""}`);
+  if (id === "bash-chmod" && /^0?[0-7]{3}$/.test(p[0])) {
+    const rights = [...p[0].slice(-3)].map(n=>[n&4 && "读",n&2 && "写",n&1 && "执行"].filter(Boolean).join("、") || "无权限");
+    const group = rights[1] === rights[2] ? "组和其他用户：" + rights[1] : "组：" + rights[1] + "，其他用户：" + rights[2];
+    return describe("将 " + p.slice(1).join("、") + " 的权限设为 " + p[0] + "，所有者：" + rights[0] + "，" + group + (has("-R","--recursive") ? "，包含子目录及其内容" : ""));
+  }
   if (id === "bash-chmod") return describe(`将 ${p.slice(1).join("、") || "指定路径"} 的权限设为 ${p[0] ?? "指定模式"}${has("-R", "--recursive") ? "，包含子目录及其内容" : ""}`);
   if (id === "bash-printenv") return describe(`查看环境变量${p.length ? `：${p.join("、")}` : "及其值"}`, []);
   if (id === "bash-command-v") return describe(`查找命令 ${p.join("、") || "指定命令"} 的实际调用位置`, []);
@@ -204,7 +218,7 @@ export function enhanceKnownCommand(base, shell) {
   if (id === "python-pytest") return describe(`运行 pytest 测试：${p.join("、") || "当前项目"}${get("-k") ? `，选择名称匹配 ${get("-k")} 的测试` : ""}${has("--collect-only") ? "，只收集不执行" : ""}`, base.effects);
   if (id.startsWith("git-")) {
     const object = p.join("、"), all = object || "当前项目";
-    if (id === "git-commit") return describe(`${has("--amend") ? "修改最近一次" : "新建"} Git 本地提交${get("-m") ? `，说明“${get("-m")}”` : ""}${has("--no-verify") ? "，跳过提交钩子" : ""}`);
+    if (id === "git-commit") return describe(`${has("--amend") ? "修改最近一次提交" : "新建 Git 本地提交"}${get("-m","--message") ? `，说明“${get("-m","--message")}”` : has("--amend") && has("--no-edit") ? "，沿用原提交说明" : ""}${has("--no-verify") ? "，跳过提交钩子" : ""}`);
     if (["git-push", "git-pull"].includes(id)) return describe(`${pre}${id === "git-push" ? has("--delete", "-d") ? `删除 ${p[0] || "默认远端"} 远端的 ${p.slice(1).join("、") || "指定"} 分支` : `${force}推送 ${p[1] || "当前分支"} 到 ${p[0] || "默认远端"}` : `从 ${p[0] || "默认远端"} 获取 ${p[1] || "跟踪分支"} 并${has("--rebase") ? "变基整合" : "整合提交"}`}${has("--ff-only") ? "，仅允许快进" : ""}${has("--force-with-lease") ? "，仅在远端引用符合预期时强制推送" : ""}${has("--tags") ? "，包括标签" : ""}`, pre ? ["预演仍可能联系远端"] : base.effects);
     if (["git-switch","git-checkout"].includes(id) && has("--detach")) return describe(`切换到提交 ${object || "HEAD"}，脱离当前分支`);
     if (id === "git-checkout") return describe(a.paths.length ? `从 ${p.length > a.paths.length ? p[0] : "暂存区"} 恢复 ${a.paths.join("、")} 的工作区内容` : `${has("-b", "-B") ? "新建并切换到" : "切换到"} Git 分支或提交 ${get("-b", "-B") ?? (object || "指定目标")}${force ? "，强制覆盖冲突改动" : ""}`);
@@ -218,6 +232,11 @@ export function enhanceKnownCommand(base, shell) {
     if (id === "git-describe") return describe(`用${has("--tags") ? "附近标签" : "附近引用"}描述 Git 提交 ${object || "HEAD"}`, []);
     if (id === "git-init") return describe(`初始化 Git 仓库：${object || "当前目录"}${has("--bare") ? "，创建无工作区仓库" : ""}`);
     if (id === "git-clone") return describe(`克隆 Git 仓库 ${p[0] || "指定仓库"}${p[1] ? ` 到 ${p[1]}` : ""}${get("--depth") ? `，仅获取最近 ${get("--depth")} 层历史` : ""}`);
+    if (id === "git-config" && p.length === 2 && !has("--get","--unset","--list","-l")) {
+      const scope = has("--global") ? "全局" : has("--system") ? "系统" : "当前仓库";
+      const key = p[0] === "user.name" ? "提交用户名（user.name）" : p[0] === "user.email" ? "提交邮箱（user.email）" : p[0];
+      return describe("设置 Git " + scope + key + " 为 " + p[1], ["更改" + scope + " Git 配置"]);
+    }
     if (id === "git-config") return describe(`${has("--get", "--list", "-l") || p.length < 2 && !has("--unset") ? "查看" : has("--unset") ? "删除" : "设置"}${has("--global") ? "全局" : has("--system") ? "系统" : "当前仓库"} Git 配置${object ? `：${object}` : ""}`, has("--get", "--list", "-l") || p.length < 2 && !has("--unset") ? [] : base.effects);
     if (id === "git-branch") return describe(`${has("-d", "-D", "--delete") ? `${has("-D") ? "强制" : ""}删除` : has("-m", "-M") ? "重命名" : p.length && !has("--list", "-r", "--remotes", "-a", "--all") ? "新建" : "查看"}${has("-a","--all") ? "本地和远程跟踪" : has("-r", "--remotes") ? "远端跟踪" : "本地"} Git 分支${object ? `：${object}` : ""}${has("-M") ? "，允许覆盖同名分支" : ""}`, p.length && !has("--list", "-r", "--remotes", "-a", "--all") ? base.effects : []);
     if (id === "git-switch") {
@@ -492,6 +511,8 @@ export function enhanceKnownCommand(base, shell) {
       has("-n", "--dry-run") ? [] : [`${has("-f", "--force") ? "删除" : "按仓库配置可能删除"}${p.length ? at : "工作树中"}未跟踪的${has("-d") ? "文件和目录" : "文件"}${has("-x", "-X") ? "，包含忽略的文件" : ""}`]);
   }
   if (id === "bash-jq") {
+    const mapping = /^\.(\w+)\s*\|\s*map\(\s*\.(\w+)\s*\)$/.exec(p[0]);
+    if (mapping) return describe("读取并提取 JSON，从" + (p.slice(1).join("、") || "输入") + " 的 " + mapping[1] + " 数组提取各项的 " + mapping[2] + " 字段，返回数组", []);
     const field = /^\.([\w]+)(\[\])?$/.exec(p[0] ?? "");
     if (!field) return base;
     return describe(`从${p.length > 1 ? quoted(p.slice(1)) : "标准输入"}的 JSON 数据中提取 ${field[1]} 字段${field[2] ? "，逐项输出" : ""}${has("-r", "--raw-output") ? "，字符串以文本形式输出" : ""}${has("-c", "--compact-output") ? "，每条结果压缩为一行" : ""}`, []);

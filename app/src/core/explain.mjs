@@ -4,7 +4,7 @@ import { parseBash } from "./bash.mjs";
 import { enhanceKnownCommand } from "./command-specific.mjs";
 import { assignmentValue, incrementAction, scriptInvocation } from "./script-input.mjs";
 
-export const EXPLANATION_VERSION = 13;
+export const EXPLANATION_VERSION = 14;
 const ALLOWED_RULE_KEYS = new Set(["id", "shell", "command", "subcommand", "summary", "parameters", "switches", "effects", "examples"]);
 
 function lineAt(text, index) {
@@ -374,7 +374,7 @@ function explainStage(stage, rules, shell, variant, atGroupStart) {
       else {
         const path = destination.replace(/^(['"])(.*)\1$/, "$2");
         if (/^\$null$/i.test(destination)) continue;
-        outputs.push({ path, append: redirect[2] === ">>" });
+        outputs.push({ path, append: redirect[2] === ">>", stream:redirect[1] === "*" ? "各输出流" : redirect[1] === "2" ? "错误输出" : undefined });
         const text = `${redirect[2] === ">>" ? "追加输出到" : "写入输出到"} ${path}${redirect[2] === ">" ? "，覆盖原内容" : ""}`;
         extras.push(text); psRedirects.push(text);
       }
@@ -406,7 +406,7 @@ function explainStage(stage, rules, shell, variant, atGroupStart) {
   if (variant === "powershell" && target.value.toLowerCase() === "curl") {
     return result("curl 的含义取决于 PowerShell 版本");
   }
-  if (!match.rule) return result(`${match.name} 词典未定义`);
+  if (!match.rule) return { ...result(`${match.name} 词典未定义`), program:target.value, args:tokens.slice(commandIndex+1) };
 
   const inline = inlineCodeOption(tokens, match.command, match.commandIndex);
   const argumentsSummary = summarizeArguments(tokens, match, inline, shell);
@@ -438,7 +438,7 @@ function explainStage(stage, rules, shell, variant, atGroupStart) {
     }
     const nestedTokens = tokens.slice(nestedIndex);
     const nestedMatch = findRule(nestedTokens, shell, variant, rules, 0);
-    if (["tsc", "ruff-check", "ruff-format"].includes(nestedMatch?.rule?.id)) {
+    if (["tsc", "ruff-check", "ruff-format"].includes(nestedMatch?.rule?.id) || nestedMatch?.rule && !["npx","uv-run"].includes(nestedMatch.rule.id) && (nestedMatch.rule.edited || nestedMatch.rule.source !== "built-in")) {
       const nested = explainStage(bash ? { tokens: nestedTokens, redirections: [] } : nestedTokens.map((token) => token.raw).join(" "), rules, shell, variant, false);
       const wrapperEffects = enhanced.effects.filter((effect) => !effect.includes("影响取决于工具本身"));
       return { ...enhanced, ...result(`${match.rule.id === "npx" ? "通过 npx 执行" : enhanced.summary}：${nested.summary}`,
@@ -891,6 +891,8 @@ function psAssignmentAction(assignment, context, rules, variant, singleStage) {
   const target = assignment.variable + assignment.member;
   const value = assignmentValue(assignment.value);
   const change = incrementAction(assignment.value);
+  if (singleStage && assignment.operator === "=" && /^\$LASTEXITCODE$/i.test(assignment.value))
+    return { summary: "将上一个外部程序的退出码保存到 " + target, safe:true, assigned:true };
   if (assignment.operator === "??=") return { summary: variant === "powershell-5.1" ? "PowerShell 5.1 不支持 ??=（需要 PowerShell 7）"
     : `仅在 ${target} 为 null 时，将${value ?? assignment.value}保存到 ${target}（PowerShell 7）`, safe: true, assigned: true };
   if (/^\$env:/i.test(assignment.variable)) {
@@ -937,9 +939,8 @@ function psAssignmentAction(assignment, context, rules, variant, singleStage) {
   return action;
 }
 
-function psGroupActions(groups, rules, variant) {
+function psGroupActions(groups, rules, variant, types = new Map()) {
   const sources = new Map();
-  const types = new Map();
   const steps = [];
   const preferences = [];
   let inConditionalChain = false;
@@ -1016,7 +1017,7 @@ function psGroupActions(groups, rules, variant) {
       sources.delete(variableKey);
       if (!actions[0].assigned && assignment.operator === "=" && preferenceValue === null) actions.at(-1).summary += `，将${stages.length > 1 ? "整条管道的最终" : ""}结果保存到 ${assignment.variable}${assignment.member}`;
       if (assignment.operator === "=" && !assignment.member && !conditional) types.set(variableKey,
-        /^@\(/.test(assignment.value) ? "array" : assignment.type === "string" || /^['"]|^@['"]/.test(assignment.value) ? "string" : /^[-+]?\d+(?:\.\d+)?$/.test(assignment.value) || assignment.type === "int" ? "number" : "unknown");
+        /^@\(/.test(assignment.value) ? "array" : assignment.type === "string" || /^['"]|^@['"]/.test(assignment.value) ? "string" : /^[-+]?\d+(?:\.\d+)?$/.test(assignment.value) || assignment.type === "int" ? "number" : types.get(assignment.value.toLowerCase()) ?? "unknown");
     }
     if (preferences.length) {
       actions[0].summaryLines = [...preferences.splice(0).map(psPreference), actions[0].summary];
@@ -1052,6 +1053,30 @@ function collectEffects(actions) {
     `${action.condition ?? ""}${contexts.get(effect).size > 1 ? `${action.summary}时：` : ""}${effect}`)))];
 }
 
+// Mask the interpretation copy only, including repeated literal uses in later stages.
+function maskArguments(command, family) {
+  const values = new Set(), sources = new Set();
+  const key = name=>family === "powershell" ? name.toLowerCase() : name;
+  const sensitive = /(?:^|[\s;|&?({])(?:\$(?:env:)?|--?)?[\w-]*?(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|authorization)(?:\s*\+?=\s*|:\s*|\s+-[ic]?eq\s+|\s+)(?:Bearer\s+)?(?:'([^'\r\n]+)'|"([^"\r\n]+)"|([^\s;|&)'"]+))/gi;
+  for (const match of command.matchAll(sensitive)) {
+    const value = match[1] ?? match[2] ?? match[3];
+    if (/^\$[\w:]+$/.test(value)) sources.add(key(value.slice(1)));
+    else if (!value.startsWith("-")) values.add(value);
+  }
+  if (sources.size) {
+    const assignments = [...command.matchAll(/(?:^|[\s;|&])\$?([\w:]+)\s*\+?=\s*(?:'([^'\r\n]*)'|"([^"\r\n]*)"|([^\s;|&)'"]+))/g)];
+    for (const [,name,single,double,plain] of assignments.reverse()) {
+      if (!sources.has(key(name))) continue;
+      const value = single ?? double ?? plain;
+      if (single == null && /^\$[\w:]+$/.test(value)) sources.add(key(value.slice(1)));
+      else if (value) values.add(value);
+    }
+  }
+  if (!values.size) return command;
+  const pattern = [...values].sort((a,b)=>b.length-a.length).map(v=>v.replace(/[.*+?^$(){}|[\]\\]/g,"\\$&")).join("|");
+  return command.replace(new RegExp("(?<![\\w])(?:" + pattern + ")(?![\\w])","g"), "已隐藏");
+}
+
 export function explainFlatCommand(command, shell, rules, maxLength = 10000) {
   const result = (summary, effects = [], ruleIds = [], summaryLines = [summary]) => ({ summary, summaryLines, details: effects, effects, ruleVersion: EXPLANATION_VERSION, ruleIds });
   if (typeof command !== "string" || !command.trim()) return result("没有可解释的命令文本。");
@@ -1059,6 +1084,7 @@ export function explainFlatCommand(command, shell, rules, maxLength = 10000) {
   if (family !== "powershell" && family !== "bash") return result("");
   if (command.length > maxLength) return result(`命令超过 ${maxLength.toLocaleString("zh-CN")} 字符解析预算。`);
 
+  command = maskArguments(command, family);
   const variant = shellVariant(shell);
   const groups = family === "bash" ? parseBash(command) : splitPowerShell(command, variant !== "powershell-5.1");
   if (!groups || variant === "powershell-5.1" && groups.some(({ joiner }) => joiner === "&&" || joiner === "||")) {
@@ -1106,8 +1132,9 @@ export function explainCommand(command, shell, rules, maxLength = 10000) {
   const variant = shellVariant(shell);
   const flat = (text) => explainFlatCommand(text, shell, rules, maxLength);
   if (typeof command !== "string" || !command.trim() || !["powershell", "bash"].includes(family) || command.length > maxLength) return flat(command);
-  const parse = (text) => family === "bash" ? parseBash(text) : splitPowerShell(text, variant !== "powershell-5.1");
-  const groups = parse(command);
+  command = maskArguments(command, family);
+  const ctx = context(shell);
+  const groups = ctx.parse(command);
   if (!groups?.length && /^\s*python(?:3)?\s+-c\s+/i.test(command))
     return { label:"尝试", title:"运行内嵌 Python 代码", summary:"尝试运行内嵌 Python 代码",
       summaryLines:["命令中的引号或语法可能有误，无法确认传给 Python 的完整代码"],
@@ -1120,7 +1147,14 @@ export function explainCommand(command, shell, rules, maxLength = 10000) {
     }
   }
   if (!groups?.length || variant === "powershell-5.1" && groups.some(g => ["&&", "||"].includes(g.joiner))) return flat(command);
-  const stage = (input, first = true) => explainStage(input, rules, family, variant, first);
-  const result = describeOperations(groups, { family, variant, flat, parse, stage, rules });
+  function context(shell) {
+    const family = canonicalShell(shell), variant = shellVariant(shell);
+    return { family, variant, rules, comparisons:psComparisons, context,
+      parse:text=>family === "bash" ? parseBash(text) : splitPowerShell(text, variant !== "powershell-5.1"),
+      stage:(input, first = true)=>explainStage(input, rules, family, variant, first),
+      flat:text=>explainFlatCommand(text, shell, rules, maxLength),
+      assignmentAction:(stages,types)=>psGroupActions([{stages}],rules,variant,types)[0] };
+  }
+  const result = describeOperations(groups, ctx);
   return { ...result, details: result.effects, ruleVersion: EXPLANATION_VERSION };
 }

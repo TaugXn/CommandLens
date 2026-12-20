@@ -6,7 +6,7 @@
 
 ## 安装
 
-[Windows 通用包](https://github.com/TaugXn/CommandLens/releases/download/v2.0.0/command-lens-windows-2.0.0.zip) · [Hana 安装包](https://github.com/TaugXn/CommandLens/releases/download/v2.0.0/app-command-lens-2.0.0.zip) · [SHA-256 校验值](https://github.com/TaugXn/CommandLens/releases/download/v2.0.0/SHA256SUMS.txt)
+[Windows 通用包](https://github.com/TaugXn/CommandLens/releases/download/v2.1.0/command-lens-windows-2.1.0.zip) · [Hana 安装包](https://github.com/TaugXn/CommandLens/releases/download/v2.1.0/app-command-lens-2.1.0.zip) · [SHA-256 校验值](https://github.com/TaugXn/CommandLens/releases/download/v2.1.0/SHA256SUMS.txt)
 
 手动下载后，用 PowerShell 的 `Get-FileHash 文件名.zip` 核对校验值。Codex 和 Claude Code 需要 Windows 和 Node.js 24+。将通用包解压到固定目录，在包含 `integrations` 的目录运行下列命令。
 
@@ -30,7 +30,7 @@
 
 ## 使用与注意事项
 
-**词典**　升级会替换默认词典 `builtin.md`，并保留自定义词典 `custom.md`。请把长期使用的规则写进自定义词典，保存后点「重新加载」。同 ID 的自定义规则会整条覆盖默认规则。不同 ID 的规则同时匹配时，优先使用子命令更具体的规则，具体程度相同时优先使用自定义规则。[词典示例](https://github.com/TaugXn/CommandLens/blob/v2.0.0/docs/DICTIONARY.md)
+**词典**　升级会替换默认词典 `builtin.md`，并保留自定义词典 `custom.md`。请把长期使用的规则写进自定义词典，保存后点「重新加载」。同 ID 的自定义规则会整条覆盖默认规则。不同 ID 的规则同时匹配时，优先使用子命令更具体的规则，具体程度相同时优先使用自定义规则。[词典示例](https://github.com/TaugXn/CommandLens/blob/v2.1.0/docs/DICTIONARY.md)
 
 **执行状态**　「已提交」表示收到请求，可能仍在等待审批。「运行中」表示已确认正在执行。「成功／失败」（Hana 显示 ✓／×）依据宿主结果或进程退出码判断。「已拒绝」表示宿主拒绝操作。「结果未知」表示暂时无法确认结果。
 

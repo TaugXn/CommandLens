@@ -29,10 +29,10 @@ for (const c of cases) test(`1.1.0 逐条翻译 ${c.id}`, () => {
     assert.deepEqual(r.details, c.effects);
     const bash = shell === "bash";
     const wrapper = bash ? `if test -f ready; then ${c.command}; fi` : `if ($ready) { ${c.command} }`;
-    const condition = bash ? "仅当 test -f ready 成功时" : "仅当 $ready 成立";
+    const condition = bash ? "仅当 ready 存在且是普通文件时" : "仅当 $ready 成立";
     const scoped = explain(wrapper, shell);
     assert.equal(scoped.summary, `${c.summary}（${condition}）`);
-    assert.deepEqual(scoped.summaryLines, c.lines.map(l => condition + "，" + l));
+    assert.deepEqual(scoped.summaryLines, c.lines.length > 1 ? [condition,...c.lines] : c.lines.map(l => condition + "，" + l));
     assert.deepEqual(scoped.effects, c.effects.map(l => condition + "，" + l));
     assert.doesNotMatch(r.summary, /[\r\n]|undefined|字面路径|标准输入|词典未定义/);
   }
@@ -124,7 +124,7 @@ test("1.1.0 截图、文件名消歧、未知命令和重复读取", () => {
   assert.doesNotMatch(full(r), /循环|异常处理|选取对象/);
   assert.equal(explain("node '38张照片验收.cjs'").summary, "运行 38张照片验收.cjs");
   assert.equal(explain("Get-Content a/src/t.js; Get-Content b/src/t.js").summary, "读取 a/src/t.js、b/src/t.js");
-  assert.equal(explain("unknown-tool x").summary, "终端 暂未识别此操作");
+  assert.equal(explain("unknown-tool x").summary, "调用 unknown-tool");
 });
 
 const fs = "const fs = require('node:fs'); ";
@@ -185,7 +185,7 @@ test("1.1.0 只追踪静态来源，赋值、条件、循环和未执行文本�
   assert.doesNotMatch(full(explain("function f { Remove-Item x }")),/删除/);
   assert.match(explain(samples[2],"powershell.exe").summary,/无法可靠/);
   assert.match(explain("python - <<'PY'\nfrom pathlib import Path\nPath('x').read_text()\nPY","bash").summary,/读取 x/);
-  assert.match(explain("if test -f x; then rm x; fi","bash").summary,/删除.*test -f x/);
+  assert.match(explain("if test -f x; then rm x; fi","bash").summary,/删除.*x 存在且是普通文件/);
   assert.match(explain("echo hi >> log.txt","bash").summary,/追加 log.txt/);
   assert.match(explain("git status > log.txt").summary,/写入 log.txt.*覆盖/);
   assert.match(explain("rg -C 2 -F 'test' app").summary,/app.*test/);
@@ -395,7 +395,7 @@ for (const [command, headline, detail, forbid] of [
   ["curl -T a https://example.org", /上传 a 到 https/, /上传文件 a.*example.org/],
   [node(fs+"fs.writeFileSync('log',data,{encoding:'utf8',flag:'a'})"), /追加 log/, /追加 log/, /覆盖/],
   [py(file+"p=Path('x');p.write_text('''text''')"), /写入 x.*覆盖/, /Python 脚本写入 x/],
-  ["$x=Get-Content foo; $x=Get-Content bar; $x | Select-Object -Last 2", /2 个文件/, /读取 foo；读取 bar 末尾 2 行/, /读取 bar；读取 bar/],
+  ["$x=Get-Content foo; $x=Get-Content bar; $x | Select-Object -Last 2", /2 个文件/, /读取 foo；将结果保存到 \$x；读取 bar 末尾 2 行/, /读取 bar；读取 bar/],
 ]) test(`1.1.0 参数与影响 ${command}`, () => {
   const shell = /^(cp|tee|sed|find|gzip|curl|touch|cat|printf|ls|head|tail|sort|sha256sum|gunzip|unzip) /.test(command) ? "bash" : "pwsh";
   const r = explain(command, shell);

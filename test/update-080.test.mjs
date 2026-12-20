@@ -46,7 +46,7 @@ for (const [command, shell, count] of [
   ["rg '甲；乙' 'a；b.txt'; Get-Location", "pwsh", 2],
   ["printf 'a;b；c'; pwd", "bash", 2],
   ["rg --files app scripts; rg -n 'details|effects|explanationVersion|EXPLANATION_VERSION|第.*步|可能导致' app integrations test; Get-Content scripts/build.mjs; Get-Content scripts/package.mjs", "pwsh", 4],
-  ["$ErrorActionPreference='Stop'; Get-ChildItem app | Select-Object -First 3; Get-Location", "pwsh", 2],
+  ["$ErrorActionPreference='Stop'; Get-ChildItem app | Select-Object -First 3; Get-Location", "pwsh", 3],
 ]) {
   test(`0.8.0 expanded explanation uses structural command boundaries: ${command}`, () => {
     const explanation = explainCommand(command, shell, rules);

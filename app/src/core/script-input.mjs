@@ -176,8 +176,20 @@ function scriptActions(body, python) {
       const start = actions.length;
       const args = expressionParts(wrapper[2],",");
       const output = ["print","console.log"].includes(wrapper[1]);
-      if (output && when && args.length === 1 && (literal(args[0]) != null || /^\d+$/.test(args[0]))) {
-        add({label:"输出",target:args[0]});
+      if (output && args.length === 1 && !partial) {
+        const calculation = /^(-?\d+(?:\.\d+)?)\s*([+*/-])\s*(-?\d+(?:\.\d+)?)$/.exec(args[0]);
+        if (calculation) {
+          const [,a,op,b] = calculation;
+          add({label:"计算",target:a + " " + ({"+":"加","-":"减","*":"乘以","/":"除以"})[op] + " " + b,scope:"输出结果"});
+          return true;
+        }
+        if (!python && args[0] === "process.cwd()" || python && os && args[0] === "os.getcwd()") {
+          add({label:"输出",target:(python ? "Python" : "Node.js") + " 进程的当前工作目录"});
+          return true;
+        }
+      }
+      if (output && (when || !partial) && args.length === 1 && (literal(args[0]) != null || /^\d+$/.test(args[0]))) {
+        add({label:"输出",target:args[0],literal:true});
         return true;
       }
       let ok = true;
@@ -491,11 +503,16 @@ export function scriptOperation(step, input, make, shorten) {
   if (!inline && input?.path && !input.range) return make("运行", shorten(input.path), `使用 ${lang} 运行从 ${input.path} 读取的代码`, [], 3);
   const kind = inline ? "内嵌" : "临时";
   const body = inline ? (inline[1] || (!args[1]?.dynamic && args[1]?.value)) : (!first || first === "-") && input?.body;
-  const { actions, partial } = scriptActions(body, python);
+  const printExpression = !python && /^(?:-p|--print)/.test(first) && body && /^-?\d+(?:\.\d+)?\s*[+*/-]\s*-?\d+(?:\.\d+)?$/.test(body);
+  const { actions, partial } = scriptActions(printExpression ? "console.log(" + body + ")" : body, python);
+  if (!body && !inline && (!first || first === "-")) return make("运行", kind + " " + lang + " 脚本",
+    first === "-" ? "从标准输入读取 " + lang + " 脚本，内容未确定" : "启动 " + lang + " 解释器，未指定脚本，行为取决于标准输入", [], 1);
   if (!actions.length) return make("运行", `${kind} ${lang} 脚本`, `运行${kind} ${lang} 脚本（具体操作未知）`, [], 1);
   const write = actions.find(a => a.label === "删除") || actions.find(a => ["写入","追加","新建","截图","复制","重命名"].includes(a.label));
   const main = write || actions[0];
   const lines = actions.map(a => (a.when ? a.when + "，" : "") + `${lang} 脚本${a.label} ${a.target}${a.suffix || ""}${a.scope ? "，" + a.scope : ""}`);
+  if (!partial && actions.length === 1 && main.literal && !main.when)
+    return make("运行", kind + " " + lang + " 脚本", "运行" + kind + " " + lines[0], [], 2);
   if (!partial && actions.at(-1).bytes && !write)
     return make("读取", actions.length-1 + " 个文件并统计代码字节数", lines, [], 2);
   if (main.count && !main.when && !write && !partial && actions.length === 1)

@@ -1,6 +1,5 @@
 import { notes, files, fields, checkNotes, checkBullets } from "./panel-fixtures.mjs";
-import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { checkBrowser } from "./check-browser.mjs";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile } from "node:fs/promises";
@@ -10,7 +9,6 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 await mkdir(path.join(root, ".local"), { recursive: true });
 const work = await mkdtemp(path.join(root, ".local/hana-layout-"));
-const browser = process.env.COMMANDLENS_BROWSER || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const html = (await readFile(path.join(root, "app/ui/panel.html"), "utf8"))
   .replace(/<link[^>]+>/g, "").replace(/<script[^>]*src=[^>]+><\/script>/g, "");
 const css = await readFile(path.join(root, "app/ui/assets/panel.css"), "utf8");
@@ -171,11 +169,10 @@ const server = createServer((request, response) => {
 server.listen(0, "127.0.0.1"); await once(server, "listening");
 try {
   for (const [index, fixture] of cases.entries()) {
-    const profile = path.join(work, String(index)); await mkdir(profile);
-    const child = spawn(browser, ["--headless=new", "--disable-gpu", "--in-process-gpu", "--use-angle=swiftshader", "--disable-extensions", "--disable-background-networking", "--no-first-run", "--no-default-browser-check", "--window-size=400,600", fixture.interaction ? "--virtual-time-budget=52000" : "--virtual-time-budget=1000", `--user-data-dir=${profile}`, `--screenshot=${path.join(work, `${index}.png`)}`, "--dump-dom", `http://127.0.0.1:${server.address().port}/${index}`], { windowsHide: true, timeout: 20_000 });
-    let output = "", errors = ""; child.stdout.on("data", (c) => { output += c; }); child.stderr.on("data", (c) => { errors += c; });
-    const [status] = await once(child, "close");
-    assert.ok(/data-qa="PASS"/.test(output), `Hana ${fixture.height}px：${output.match(/data-qa="([^"]+)/)?.[1] ?? `浏览器退出 ${status} ${errors.slice(-300)}`}`);
+    await checkBrowser({
+      profile: path.join(work, String(index)), size: "400,600", budget: fixture.interaction ? 52000 : 1000,
+      screenshot: path.join(work, `${index}.png`), url: `http://127.0.0.1:${server.address().port}/${index}`
+    });
     console.log(fixture.interaction ? "Hana：原文／输出默认折叠、无预览、移除复制及刷新状态检查通过。" : `Hana ${fixture.height}px：提示完整占位、长提示滚动与记录区分离通过。`);
   }
   console.log(`截图：${work}`);

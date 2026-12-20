@@ -206,7 +206,7 @@ test("PowerShell hand edits and deletions survive same-version reload", async t 
   const explain = command => explainCommand(command, "pwsh", loaded.rules);
   assert.equal(explain("Select-Object -First 5").summary, "手动编辑的选择，选取开头 5 个对象");
   assert.deepEqual(explain("Select-Object -First 5").details, ["手动添加的影响"]);
-  assert.equal(explain("Measure-Object").summaryLines[0], "有 1 个步骤未能识别");
+  assert.equal(explain("Measure-Object").summaryLines[0], "调用 Measure-Object，有 1 个步骤未能识别具体操作");
   assert.equal(explain("Get-Member").summaryLines[0], "查看输入数据的类型、包含的信息和可用操作");
 });
 

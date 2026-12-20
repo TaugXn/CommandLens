@@ -1,8 +1,7 @@
 import { notes, files, fields, checkNotes, checkBullets } from "./panel-fixtures.mjs";
 import { Script } from "node:vm";
 import { explainCommand, parseRuleMarkdown } from "../app/src/core/explain.mjs";
-import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { checkBrowser } from "./check-browser.mjs";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile } from "node:fs/promises";
@@ -12,7 +11,6 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 await mkdir(path.join(root, ".local"), { recursive: true });
 const work = await mkdtemp(path.join(root, ".local", "dom-100-"));
-const browser = process.env.COMMANDLENS_BROWSER || "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const sources = await Promise.all(["command-box.mjs", "record-list.mjs", "rule-controls.mjs"].map((file) => readFile(path.join(root, "integrations/panel", file), "utf8")));
 sources.push(await readFile(path.join(root, "app/ui/assets/explanation.mjs"), "utf8"));
 sources.push(await readFile(path.join(root, "app/ui/assets/updates.mjs"), "utf8"));
@@ -242,13 +240,10 @@ const server = createServer((_request, response) => {
 server.listen(0, "127.0.0.1"); await once(server, "listening");
 try {
   for (const width of [260, 320, 600]) {
-    const profile = path.join(work, String(width)); await mkdir(profile);
-    const args = ["--headless=new", "--disable-gpu", "--in-process-gpu", "--use-angle=swiftshader", "--disable-extensions", "--disable-background-networking", "--no-first-run", "--no-default-browser-check", `--window-size=${width},700`, "--virtual-time-budget=45000", `--user-data-dir=${profile}`, "--dump-dom"];
-    args.push(`http://127.0.0.1:${server.address().port}/`);
-    const child = spawn(browser, args, { windowsHide: true, timeout: 20_000 });
-    let output = "", errors = ""; child.stdout.on("data", (c) => { output += c; }); child.stderr.on("data", (c) => { errors += c; });
-    const [status] = await once(child, "close");
-    assert.ok(/data-qa="PASS"/.test(output), `DOM 验证失败（exit ${status}）：${output.match(/data-qa="([^"]+)/)?.[1] ?? errors.slice(-500)}`);
+    await checkBrowser({
+      profile: path.join(work, String(width)), size: `${width},700`, budget: 45000,
+      url: `http://127.0.0.1:${server.address().port}/`
+    });
     console.log(`Codex DOM ${width}px：顺序、折叠、字符数、刷新状态及滚动检查通过。`);
   }
 } finally { server.close(); }

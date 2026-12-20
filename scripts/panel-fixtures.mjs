@@ -27,7 +27,7 @@ export function checkNotes(banner) {
   const box = banner.querySelector(".update-notes");
   const rows = [...box.children];
   const lines = ["发现新版本","从 1.4.0","CommandLens 1.5.0","• 窄面板","• PowerShell"].map(prefix=>rows.find(r=>r.textContent.startsWith(prefix)));
-  if (!lines.every((r,i)=>r && (!i || r.offsetTop >= lines[i-1].offsetTop + lines[i-1].offsetHeight))) throw Error("更新说明的段落或列表位置错误");
+  if (!lines.every((r,i)=>r && (!i || r.getBoundingClientRect().top >= lines[i-1].getBoundingClientRect().bottom))) throw Error("更新说明的段落或列表位置错误");
   if (box.scrollWidth > box.clientWidth || banner.scrollWidth > banner.clientWidth || banner.querySelectorAll("button").length !== 3) throw Error("更新说明溢出或操作缺失");
   if (box.scrollHeight > box.clientHeight) {
     box.scrollTop = box.scrollHeight;

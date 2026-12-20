@@ -32,7 +32,7 @@ test("Claude tool success keeps the exit code unknown and never crosses sessions
   assert.equal(first.output, "hello\nwarning");
   assert.equal(second.status, "failed");
   assert.equal(second.exitCode, 42);
-  assert.equal(first.explanation.summaryLines[0], "有 1 个步骤未能识别");
+  assert.equal(first.explanation.summaryLines[0], "调用 echo，有 1 个步骤未能识别具体操作");
 });
 
 test("Codex ignores exit codes printed by the command itself", () => {
@@ -250,7 +250,7 @@ test("PowerShell 0.6.0 B08: Windows panels recompute damaged historical summarie
     assert.equal(record.explanation.summary, "追加 log.txt");
     assert.equal(record.explanation.ruleVersion, EXPLANATION_VERSION);
     assert.deepEqual(record.explanation.ruleIds, ["ps-where-object", "ps-out-file"]);
-    assert.match(record.explanation.summaryLines.join(" "), /具体计算未知.*1 到 8.*筛选.*追加.*log.txt/);
+    assert.match(record.explanation.summaryLines.join(" "), /Custom-Setup.*保存到 \$unresolved.*1 到 8.*筛选.*追加.*log.txt/);
     const [partial] = commandRecords("first", [{ ...event, rawCommand: command.slice(0, 40), commandTruncated: true, explanation: historical }], rules);
     assert.deepEqual(partial.explanation, historical);
     const element = (tag, props, ...children) => ({ tag, props, children });

@@ -65,7 +65,7 @@ function bashWord(source, start, one = false) {
       dynamic = true;
     } else {
       if (!literal && char === "$" && /[\w?@*#!$-]/.test(next ?? "")) dynamic = variable = true;
-      if (!context && char === "=" && !quoted && /^[a-zA-Z_]\w*$/.test(value)) assignment = true;
+      if (!context && char === "=" && !quoted && /^[a-zA-Z_]\w*\+?$/.test(value)) assignment = true;
       if (!dynamic) value += char;
     }
     cursor += 1;

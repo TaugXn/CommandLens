@@ -65,8 +65,11 @@ export function commandRecords(sessionId, events, rules) {
     const input = latest.get(record.commandId);
     const shell = input.shell ?? record.shell;
     const fullCommand = input.command ?? record.command;
-    const explanation = !input.truncated && fullCommand && ["powershell", "bash"].includes(canonicalShell(shell))
-      ? explain(fullCommand, shell) : input.explanation ?? { summary: "", details: [] };
+    let explanation = input.explanation ?? { summary: "", details: [] };
+    if (!input.truncated && fullCommand && ["powershell", "bash"].includes(canonicalShell(shell))) {
+      try { explanation = explain(fullCommand, shell); }
+      catch { explanation = input.explanation ?? record.explanation; }
+    }
     return {
       ...record, shell, fullCommand, explanation, ruleVersion: explanation.ruleVersion ?? record.ruleVersion,
       commandTruncated: record.commandTruncated || input.truncated === true,

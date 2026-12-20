@@ -91,7 +91,10 @@ export default defineApp(async (sdk) => {
   const ruleFiles = createRuleFiles(rulesDir, builtInRules, "hana", manifest.version);
   const state = restoreState(await storage.get("commandlens.state.v1", null));
   let activeRules = state.effectiveRules ?? (state.customRules.length ? mergeRules(builtInRules, state.customRules) : []);
-  const explain = (command, shell) => explainCommand(command, shell, activeRules);
+  function explain(command, shell) {
+    try { return explainCommand(command, shell, activeRules); }
+    catch { return undefined; }
+  }
 
   const adapter = createHanaAdapter();
   const pendingEvents = [];
@@ -126,7 +129,12 @@ export default defineApp(async (sdk) => {
       if (record.kind === "file") continue;
       if ((!rulesChanged && record.ruleVersion === EXPLANATION_VERSION) || record.commandTruncated || !record.command
         || !["powershell", "bash"].includes(canonicalShell(record.shell))) continue;
-      record.explanation = explain(record.command, record.shell);
+      const next = explain(record.command, record.shell);
+      if (!next) {
+        if (rulesChanged) record.ruleVersion = 0;
+        continue;
+      }
+      record.explanation = next;
       record.ruleVersion = EXPLANATION_VERSION;
       record.revision = state.nextRevision++;
     }

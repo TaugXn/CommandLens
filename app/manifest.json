@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "command-lens",
   "name": "命令透镜",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "network": {
     "allowedHosts": ["api.github.com", "github.com", "release-assets.githubusercontent.com"],
     "methods": ["GET"],

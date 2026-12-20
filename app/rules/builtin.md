@@ -1114,6 +1114,7 @@
       "summary": "新建 Git 本地提交",
       "parameters": {
         "-m": "指定提交说明",
+        "--message": "指定提交说明",
         "-C": "指定C选项的值",
         "-c": "指定c选项的值",
         "--git-dir": "指定git-dir选项的值",
@@ -1122,6 +1123,7 @@
       "switches": [
         "--dry-run",
         "--amend",
+        "--no-edit",
         "--no-verify",
         "--allow-empty"
       ],

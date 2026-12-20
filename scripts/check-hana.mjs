@@ -18,8 +18,8 @@ await writeFile(legacyPath, "invalid legacy JSON");
 const oldRows = ["old-record", "old-clipped", "old-shell-unknown"].map((commandId, index) => ({
   id: "a\u0000" + commandId, commandId, rootSessionId: "a", sessionId: "a", sequence: index + 1,
   shell: index === 2 ? "auto" : "pwsh", commandTruncated: index === 1, command: "ping 127.0.0.1",
-  startedAt: Date.now() - 5000, revision: index + 1, status: "succeeded", exitCode: 0,
-  ruleVersion: 1, explanation: { summary: "旧摘要", details: [], ruleVersion: 1 },
+  startedAt: Date.now() - 5000, revision: index + 1, status: "succeeded", exitCode: 0, output:"fixture output", source:"main",
+  ruleVersion: 13, explanation: { label:"检查", title:"旧说明", summary:"旧摘要", summaryLines:["旧说明"], effects:[], details:[], ruleIds:[], ruleVersion:13 },
 }));
 storage.set("commandlens.state.v1", { version: 1, customRules: [oldRule], records: oldRows,
   activeRootId: "a", bindings: [{ sessionId: "a", sessionPath: "stale", lastBoundAt: 1 }, { sessionId: "a", sessionPath: paths.a, lastBoundAt: 2 }] });
@@ -111,9 +111,12 @@ const defaultPath = (await route("POST /rules/open-builtin")).result.path;
 assert.equal(defaultPath, join(dataDir, "rules", "builtin.md"));
 assert.match(await readFile(rulesPath, "utf8"), /旧笔记/);
 const {records: migratedRecords} = await snapshot();
-const migrated = migratedRecords.find(record => record.commandId === "old-record");
+const migrated = structuredClone(migratedRecords.find(record => record.commandId === "old-record"));
 assert.equal(migrated.explanation.summary, "检查 能否连接 127.0.0.1");
-assert.equal(migrated.ruleVersion, 13);
+assert.equal(migrated.ruleVersion, 14);
+for (const key of ["command","output","startedAt","source","status","exitCode"]) assert.equal(migrated[key],oldRows[0][key]);
+assert.equal((await route("POST /rules/reload")).status, 200);
+assert.equal((await snapshot()).records.find(record=>record.commandId === "old-record").revision, migrated.revision);
 assert.equal(migrated.status, "succeeded");
 assert.equal(migrated.exitCode, 0);
 assert.equal(migratedRecords.find(record => record.commandId === "old-clipped").explanation.summary, "旧摘要");

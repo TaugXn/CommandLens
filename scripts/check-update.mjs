@@ -23,7 +23,7 @@ async function settle(run, action, target) {
   return reply;
 }
 
-for (const previous of ["1.3.0", "1.6.0"]) await verifyUpgrade(previous);
+for (const previous of ["1.3.0", "1.6.0", "2.0.0"]) await verifyUpgrade(previous);
 
 async function verifyUpgrade(previous) {
   const dir = await mkdtemp(path.join(tmpdir(), "lens upgrade "));

@@ -20,7 +20,7 @@ npm run package
 npm run check:release -- --write-checksums
 ```
 
-构建会重新生成 Hana 暂存目录；产物在 `dist/`，安装包、SHA256SUMS.txt 和检查报告在 `artifacts/`。用 `node scripts/check-update.mjs` 在临时目录验证1.2.0、1.3.0 和 1.6.0 Windows ZIP 到当前包的升级。首次生成校验文件后，再运行一次不带 `--write-checksums` 的检查，独立验证校验值。不要用旧 `dist` 代替最终提交的重新构建。
+构建会重新生成 Hana 暂存目录；产物在 `dist/`，安装包、SHA256SUMS.txt 和检查报告在 `artifacts/`。用 `node scripts/check-update.mjs` 在临时目录验证1.2.0、1.3.0、1.6.0 和 2.0.0 Windows ZIP 到当前包的升级。首次生成校验文件后，再运行一次不带 `--write-checksums` 的检查，独立验证校验值。不要用旧 `dist` 代替最终提交的重新构建。
 
 CI 运行回归、生成客户端一致性检查、Edge 界面测试、Windows 打包和包内入口检查。完整发布检查还要求 Hana 配套 Creator/SDK。Hana 静态校验通过后，使用官方 `validate-app.mjs --archive <ZIP> --smoke --json` 验证后端加载、卡片渲染及 SDK 握手。
 
@@ -28,11 +28,13 @@ CI 运行回归、生成客户端一致性检查、Edge 界面测试、Windows �
 
 发布前统一根包、Hana manifest、DSH 子包和 Codex MCP 的版本。提交后从对应提交重新构建；校验两种 ZIP、规则和许可。在草稿中附上两种 ZIP、官方打包器生成的 Hana `.entry.json` 和 `SHA256SUMS.txt`。逐项核对版本、身份、文件名、大小和摘要后发布正式版并设为 Latest，再验证匿名下载、首次安装和 DSH 仓库地址安装。实际桌面验收与自动测试分别记录。Claude 使用代码检查和隔离集成测试验收。
 
-解释器的 `EXPLANATION_VERSION` 与产品版本独立。提高它后，原文完整且 Shell 已知的历史终端记录会按有效词典重新解释。原文保存上限 8,000 字符；输出 500 字符，超长保留末尾；记录最多保留 7 天、400 条。原生文件工具由动作模板生成说明。当前解释版本为 13。Codex 两种面板和 Hana 保留待选择的新版提示，Claude Code 和 DSH 沿用三秒计时。
+解释器的 `EXPLANATION_VERSION` 与产品版本独立。提高它后，原文完整且 Shell 已知的历史终端记录会按有效词典重新解释。原文保存上限 8,000 字符；输出 500 字符，超长保留末尾；记录最多保留 7 天、400 条。原生文件工具由动作模板生成说明。当前解释版本为 14。Codex 两种面板和 Hana 保留待选择的新版提示，Claude Code 和 DSH 沿用三秒计时。
 
 随包原始词典与可编辑的 `builtin.md`、`custom.md` 都使用 `version: 1`。`builtin.version` 记录已交付版本。升级覆盖默认文件，`custom.md` 保持原样，`rules-state.json` 保存上次有效解析结果。Hana 原双区和 DSH 旧单文件只用于首次迁移。DSH 构建脚本把解析器、共用读写逻辑和原始规则编入服务端 `dictionary.mjs`。修改后运行 `npm run build:dsh`，不要手改生成文件。
 
 运行 `npm run test:dom` 检查共用终端渲染器的折叠标题、正文可见性及刷新后的阅读位置；运行 `npm run test:hana-ui` 检查不同卡片高度下的提示区占位、重复提示去重、新版选择持续显示和普通反馈的三秒计时，以及原文／输出折叠与刷新状态。
+
+Windows 上两项界面测试默认使用本机 Edge 和独立的临时用户目录。请在允许 Edge 启动子进程并访问本机回环地址的环境中运行。测试通过 Windows 作业对象管理本次浏览器进程树，启动保护失败时会终止测试。排查超时时先检查浏览器启动日志和本地页面请求。验收要求浏览器正常退出且页面返回通过标记，Hana 还须生成截图。
 
 ## 安装维护
 
