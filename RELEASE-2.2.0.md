@@ -3,7 +3,7 @@
 - 细化 Git 推送与配置、Bash 条件和重定向、PowerShell 管道与依赖管理的操作说明。
 - 修复清空后历史重现、审批状态和原文截断提示，减少 Codex 面板读取日志的次数。
 - 修复 Hana 切换会话和刷新时的显示问题，改善大词典迁移与损坏快照恢复。
-- Windows 通用包加入 Google Antigravity 命令日志适配预览，已登录桌面兼容性待验收。
+- Windows 通用包加入 Google Antigravity 命令日志适配预览。
 
 ## 升级前
 
