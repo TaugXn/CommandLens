@@ -35,6 +35,7 @@ async function enabledHosts(host) {
 function restart(version, hosts) {
   const steps = [];
   if (hosts.includes("codex")) steps.push("请重新连接 MCP，使用备用面板时重新登录 Windows");
+  if (hosts.includes("antigravity")) steps.push("请重启 Antigravity");
   if (hosts.includes("claude")) steps.push("请重开 Claude Code 浏览器面板");
   return "已安装 v" + version + "，本进程仍在运行 v" + current + "。" + steps.join("。") + "。";
 }
@@ -50,11 +51,13 @@ function probe(folder) {
       { windowsHide: true, timeout: 10000 }, (error, stdout) => {
         try {
           if (error) throw error;
-          resolve(JSON.parse(stdout).result.serverInfo.version);
+          const [init,resource] = stdout.trim().split(/\r?\n/).map(line=>JSON.parse(line).result);
+          if (!resource?.contents?.[0]?.text?.includes("<script>")) throw new Error();
+          resolve(init.serverInfo.version);
         } catch { reject(new Error("新版 MCP 启动检查失败，旧版未切换。")); }
       });
     child.stdin.on("error", () => {});
-    child.stdin.end('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n');
+    child.stdin.end('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}\n{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"ui://command-lens/codex"}}\n');
   });
 }
 

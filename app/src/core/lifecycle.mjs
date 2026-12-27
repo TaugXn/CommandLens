@@ -42,14 +42,14 @@ function appendOutput(previous, next, mode) {
 
 function truncateCommand(command) {
   if (typeof command !== "string") return { command: "", truncated: false };
-  return { command: command.slice(0, MAX_COMMAND_LENGTH), truncated: command.length > MAX_COMMAND_LENGTH };
+  return { command: command.slice(0, MAX_COMMAND_LENGTH).replace(/[\uD800-\uDBFF]$/, ""), truncated: command.length > MAX_COMMAND_LENGTH };
 }
 
 export function mergeCommandEvent(state, event, now = Date.now()) {
   if (!event || event.schemaVersion !== 1 || typeof event.commandId !== "string" || typeof event.rootSessionId !== "string") return state;
   const id = `${event.sessionId}\u0000${event.commandId}`;
   const records = state.records;
-  const index = records.findIndex((record) => record.id === id);
+  const index = records.findIndex((record) => record.rootSessionId === event.rootSessionId && record.id === id);
   if (index < 0 && !["command.submitted", "command.running", "command.output", "command.exited", "command.unknown", "command.failed"].includes(event.type)) return state;
 
   if (index >= 0 && event.type === "command.submitted") return state;
@@ -72,13 +72,13 @@ export function mergeCommandEvent(state, event, now = Date.now()) {
       taskId: null,
       terminalTaskSettled: false,
       command: clipped.command,
-      commandTruncated: clipped.truncated,
+      commandTruncated: clipped.truncated || event.commandTruncated === true,
       shell: typeof event.shell === "string" ? event.shell : null,
       workdir: typeof event.workdir === "string" ? event.workdir : null,
       explanation,
       ruleVersion: Number.isInteger(explanation.ruleVersion) ? explanation.ruleVersion : 1,
       status: event.type === "command.submitted" ? "pending" : "unknown",
-      startedAt: Number.isFinite(event.startedAt) ? event.startedAt : Number.isFinite(event.durationMs) ? Math.max(0, (event.endedAt ?? now) - event.durationMs) : now,
+      startedAt: Number.isFinite(event.startedAt) ? event.startedAt : Number.isFinite(event.durationMs) ? Math.max(0, (event.endedAt ?? now) - event.durationMs) : Number.isFinite(event.endedAt) ? event.endedAt : now,
       updatedAt: now,
       endedAt: null,
       durationMs: null,
@@ -123,11 +123,14 @@ export function mergeCommandEvent(state, event, now = Date.now()) {
     record.ruleVersion = Number.isInteger(event.explanation.ruleVersion) ? event.explanation.ruleVersion : 1;
   }
   if (event.type === "command.running") record.status = "running";
-  if (event.type === "command.unknown") record.status = "unknown";
+  if (event.type === "command.unknown") {
+    record.status = "unknown";
+    if (Number.isFinite(event.endedAt)) record.endedAt = event.endedAt;
+  }
   if (event.type === "command.failed") record.status = "failed";
   if (event.type === "command.exited") {
     record.status = record.kind === "file" ? (["succeeded", "failed", "rejected"].includes(event.toolStatus) ? event.toolStatus : "unknown")
-      : Number.isInteger(event.exitCode) ? (event.exitCode === 0 ? "succeeded" : "failed") : "unknown";
+      : Number.isInteger(event.exitCode) ? (event.exitCode === 0 ? "succeeded" : "failed") : ["rejected","failed"].includes(event.toolStatus) ? event.toolStatus : "unknown";
     record.exitCode = Number.isInteger(event.exitCode) ? event.exitCode : null;
     record.endedAt = Number.isFinite(event.endedAt) ? event.endedAt : now;
     if (event.terminalTaskSettled === true) record.terminalTaskSettled = true;
@@ -154,5 +157,6 @@ export function recordsForSession(state, rootSessionId) {
 
 export function findProcessRecord(records, sessionId, processId) {
   if (!sessionId || !processId) return null;
-  return records.find((record) => record.sessionId === sessionId && record.processId === processId) ?? null;
+  const active = records.filter(record => record.sessionId === sessionId && record.processId === processId && record.endedAt == null && !["succeeded","failed","rejected"].includes(record.status));
+  return active.length === 1 ? active[0] : null;
 }

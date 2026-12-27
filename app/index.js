@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename } from "node:fs/promises";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { createUpdater, validAction } from "./src/core/updates.mjs";
 import { defineApp } from "./sdk/app-contract/server-client.js";
 import { compactHanaFileEvent, compactHanaResult, createHanaAdapter } from "./src/adapters/hana.mjs";
@@ -23,6 +24,10 @@ const MAX_BINDINGS = 30;
 const MAX_PENDING_EVENTS = 128;
 const PENDING_EVENT_TTL_MS = 15_000;
 
+function clearedKey(root, session, call) {
+  return createHash("sha256").update(JSON.stringify([root, session, call])).digest("hex");
+}
+
 function restoreState(saved) {
   const state = createEmptyState();
   if (!saved || saved.version !== 1 || typeof saved !== "object") return state;
@@ -43,6 +48,8 @@ function restoreState(saved) {
   const maxRevision = state.records.reduce((maximum, record) => Math.max(maximum, Number(record.revision) || 0), 0);
   state.nextSequence = Math.max(maxSequence + 1, Number(saved.nextSequence) || 1);
   state.nextRevision = Math.max(maxRevision + 1, Number(saved.nextRevision) || 1);
+  state.clearedCalls = Array.isArray(saved.clearedCalls)
+    ? saved.clearedCalls.filter(key => typeof key === "string" && /^[a-f0-9]{64}$/.test(key)).slice(-MAX_RECORDS) : [];
   state.clearRevision = Math.max(0, Number(saved.clearRevision) || 0);
   for (const record of state.records) {
     record.kind ??= "terminal";
@@ -63,7 +70,7 @@ function safeErrorText(error) {
 }
 
 function deferredEvent(event, sessionPath, createdAt = Date.now()) {
-  if (!event || !["exec_command", "write", "edit"].includes(event.toolName) || !["tool_execution_start", "tool_execution_end"].includes(event.type)) return null;
+  if (!event || !["exec_command", "write", "edit"].includes(event.toolName) || !["tool_execution_start", "tool_execution_update", "tool_execution_end"].includes(event.type)) return null;
   if (event.toolName !== "exec_command") return { event: compactHanaFileEvent(event, MAX_COMMAND_LENGTH), sessionPath, createdAt, rootIdAtObservation: null };
   const copy = { type: event.type, toolName: event.toolName, toolCallId: event.toolCallId, isError: event.isError === true };
   if (event.type === "tool_execution_start") {
@@ -74,7 +81,8 @@ function deferredEvent(event, sessionPath, createdAt = Date.now()) {
       workdir: typeof args.workdir === "string" ? args.workdir.slice(0, 1024) : null,
     };
   } else {
-    copy.result = compactHanaResult(event.result);
+    if (event.type === "tool_execution_update") copy.partialResult = compactHanaResult(event.partialResult);
+    else copy.result = compactHanaResult(event.result);
   }
   return { event: copy, sessionPath, createdAt, rootIdAtObservation: null };
 }
@@ -175,6 +183,7 @@ export default defineApp(async (sdk) => {
 
   const validId = value => typeof value === "string" && value.length > 0 && value.length <= 2048;
   function forgetAssociations(root) {
+    adapter.forget(root);
     const remove = id => !root || id === root;
     for (const [key, item] of verified) if (remove(item.root)) verified.delete(key);
     for (const queue of [patches, pendingEvents]) {
@@ -272,13 +281,13 @@ export default defineApp(async (sdk) => {
   async function applyNormalized(event) {
     if (!event) return false;
     const id = `${event.sessionId}\u0000${event.commandId}`;
-    const beforeRecord = state.records.find((record) => record.id === id);
+    const beforeRecord = state.records.find((record) => record.rootSessionId === event.rootSessionId && record.id === id);
     const before = beforeRecord ? JSON.stringify(beforeRecord) : null;
     mergeCommandEvent(state, event);
-    const afterRecord = state.records.find((record) => record.id === id);
+    const afterRecord = state.records.find((record) => record.rootSessionId === event.rootSessionId && record.id === id);
     const after = afterRecord ? JSON.stringify(afterRecord) : null;
     if (before !== after) {
-      const updatedRecord = state.records.find((record) => record.id === id);
+      const updatedRecord = state.records.find((record) => record.rootSessionId === event.rootSessionId && record.id === id);
       if (updatedRecord) updatedRecord.revision = state.nextRevision++;
       pruneBindings();
       await schedulePersist();
@@ -309,7 +318,7 @@ export default defineApp(async (sdk) => {
       } else await refreshChildAssociations();
       return;
     }
-    if (identity?.finishing && (event.type !== "tool_execution_end" || !state.records.some(record =>
+    if (identity?.finishing && eventName !== "write_stdin" && (event.type !== "tool_execution_end" || !state.records.some(record =>
       record.sessionId === identity.sessionId && record.rootSessionId === identity.rootSessionId && record.commandId === eventCallId))) return;
     if (!identity) {
       if (taskAccess && allowBuffer && rootIdAtObservation) {
@@ -325,8 +334,10 @@ export default defineApp(async (sdk) => {
     if (state.blockedSessionIds.includes(identity.rootSessionId)) return;
     if (["exec_command", "write", "edit"].includes(eventName) && event.type === "tool_execution_start"
       && (!rootIdAtObservation || identity.rootSessionId !== rootIdAtObservation)) return;
-    if (["exec_command", "write", "edit"].includes(eventName) && event.type === "tool_execution_end" && eventCallId
-      && !state.records.some((record) => record.sessionId === identity.sessionId && record.commandId === eventCallId)) {
+    if (["exec_command", "write", "edit"].includes(eventName) && event.type !== "tool_execution_start" && eventCallId
+      && !state.records.some((record) => record.rootSessionId === identity.rootSessionId && record.sessionId === identity.sessionId && record.commandId === eventCallId)) {
+      // Never buffer late updates for a cleared invocation for reuse by a new start.
+      if (state.clearedCalls?.includes(clearedKey(identity.rootSessionId, identity.sessionId, eventCallId))) return;
       if (allowBuffer && rootIdAtObservation) {
         const deferred = deferredEvent(event, sessionPath);
         if (deferred) {
@@ -350,9 +361,11 @@ export default defineApp(async (sdk) => {
       const identity = identityByPath.get(item.sessionPath);
       if (!identity || identity.rootSessionId !== item.rootIdAtObservation) { pendingEvents.push(item); continue; }
       const event = item.event;
-      if (event.type === "tool_execution_end" && ["exec_command", "write", "edit"].includes(event.toolName)
-        && !state.records.some((record) => record.sessionId === identity.sessionId && record.commandId === event.toolCallId)) {
-        pendingEvents.push(item);
+      if (event.type !== "tool_execution_start" && ["exec_command", "write", "edit"].includes(event.toolName)
+        && !state.records.some((record) => record.rootSessionId === identity.rootSessionId && record.sessionId === identity.sessionId && record.commandId === event.toolCallId)) {
+        if (!state.clearedCalls?.includes(clearedKey(identity.rootSessionId, identity.sessionId, event.toolCallId))) {
+          pendingEvents.push(item);
+        }
         continue;
       }
       await handleEvent(event, item.sessionPath, false, item.rootIdAtObservation);
@@ -403,7 +416,12 @@ export default defineApp(async (sdk) => {
       await settleTerminalTasks(tasks);
       state.trackingNotice = null;
       await replayPendingEvents();
-    } catch {
+    } catch (error) {
+      if (!["EACCES","EPERM","PERMISSION_DENIED"].includes(error.code) && !/permission|denied|权限/i.test(error.message)) {
+        nextTaskRefreshAt = Date.now() + 15_000;
+        state.trackingNotice = "任务列表暂时无法读取，稍后重试。";
+        return;
+      }
       taskAccess = false;
       forgetAssociations();
       updateIdentityMaps([]);
@@ -424,7 +442,7 @@ export default defineApp(async (sdk) => {
         || !Object.hasOwn(result, "exitCode") || (result.exitCode !== null && !Number.isInteger(result.exitCode))) continue;
       const identity = identityByPath.get(sessionPath);
       if (!identity || state.blockedSessionIds.includes(identity.rootSessionId)) continue;
-      const record = state.records.find((item) => item.sessionId === identity.sessionId
+      const record = state.records.find((item) => item.rootSessionId === identity.rootSessionId && item.sessionId === identity.sessionId
         && item.taskId === task.taskId
         && item.terminalId === String(terminalId)
         && item.terminalTaskSettled !== true);
@@ -479,8 +497,16 @@ export default defineApp(async (sdk) => {
 
   function clearRecords(context, sessionId = null) {
     const pending = eventQueue.then(async () => {
+      if (sessionId !== null && sessionId !== state.activeRootId) return context.json({ error: "当前聊天已切换，请重新发起清理。" }, 409);
+      const cleared = new Set(state.clearedCalls);
+      for (const record of state.records) {
+        if (sessionId && record.rootSessionId !== sessionId) continue;
+        const key = clearedKey(record.rootSessionId, record.sessionId, record.commandId);
+        cleared.delete(key);
+        cleared.add(key);
+      }
+      state.clearedCalls = [...cleared].slice(-MAX_RECORDS);
       if (sessionId !== null) {
-        if (sessionId !== state.activeRootId) return context.json({ error: "当前聊天已切换，请重新发起清理。" }, 409);
         state.records = state.records.filter((record) => record.rootSessionId !== sessionId);
         forgetAssociations(sessionId);
       } else {

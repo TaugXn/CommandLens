@@ -11,6 +11,7 @@ function readOperation(step, select) {
   const a = step.options;
   const path = a.get("-literalpath", "-path") || a.positions[0];
   if (!path || a.unknown || a.positions.length > 1 || select?.unknown || select?.positions.length || a.has("-raw") && select) return;
+  if (select?.has("-first") && select.has("-last")) return;
   const head = a.get("-totalcount", "-head", "-first") ?? select?.get("-first");
   const tail = a.get("-tail") ?? select?.get("-last");
   const skip = select?.get("-skip");
@@ -52,6 +53,10 @@ function single(step, result, source, ctx) {
   const preview = has("-whatif", "--dry-run") || id.startsWith("ps-") && step.args.some(t => !t.quoted && /^-whatif(?::\$true)?$/i.test(t.raw)) || ["git-rm", "git-mv", "git-clean", "git-add", "git-push"].includes(id) && has("-n");
   const show = (label, title, rank = 1, detail = result.summaryLines, effects = result.effects) => {
     detail = Array.isArray(detail) ? detail.slice() : [detail || `${label} ${title}`];
+    if (["ps-remove-item","ps-set-content"].includes(id) && get("-literalpath") && /[*?\[]/.test(name)) {
+      title += "（按原名）";
+      detail.push("按原名处理，不展开通配符");
+    }
     if (a.dynamic.has("-whatif")) {
       title += "（是否仅预演取决于参数）";
       detail = detail.map(t => "仅在未启用预演时，" + t);
@@ -175,6 +180,10 @@ function single(step, result, source, ctx) {
   if (fixed[id]) return show(...fixed[id]);
   switch (id) {
     case "ps-get-child-item": case "bash-ls":
+      if (id==="ps-get-child-item" && /^[\w-]{2,}:/.test(name)) {
+        const items = /^env:/i.test(name) ? "环境变量" : /^(HKCU|HKLM):/i.test(name) ? "注册表子项" : "子项";
+        return show("查看",name+" 中的"+items,1,null);
+      }
       return show("查看", where + (recursive ? " 及子文件夹" : "") + (has("-file") ? "中的文件" : has("-directory") ? "中的文件夹" : "中的内容") + (get("-filter") ? `（${get("-filter")}）` : ""));
     case "bash-cat":
       if (has("-n","-b","--number","--number-nonblank")) return show("读取", (names || "输入文本") + "（显示行号）", 1, `读取 ${all || "输入文本"}，${has("-b","--number-nonblank") ? "只给非空行编号" : "给每行编号"}`);
@@ -264,8 +273,18 @@ function single(step, result, source, ctx) {
       const focus = { name:shortScope, path:paths, words, suffix };
       return { ...op, search: true, focus };
     }
-    case "ps-set-location": case "ps-push-location": case "bash-cd": return show("进入", where);
+    case "ps-set-location": case "ps-push-location": case "bash-cd":
+      if (id === "ps-push-location" && !name) return show("保存","当前位置",1,null);
+      if (id === "bash-cd" && step.args[0]?.value === "-") return show("返回","上一次所在目录",1,null);
+      if (!name && !step.args.length && id === "ps-set-location" && ctx.variant !== "pwsh") return show("切换","位置（未指定路径，行为取决于 PowerShell 版本）",1,null);
+      if (!name && !step.args.length) return show("返回","用户主目录",1,null);
+      if (id.startsWith("ps-") && /^env:/i.test(name)) return show("切换","到环境变量位置 " + name,1,null);
+      if (id.startsWith("ps-") && /^(?:HKCU:|HKLM:|Registry::)/i.test(name)) return show("切换","到注册表位置 " + name,1,null);
+      if (id.startsWith("ps-") && /^[\w-]{2,}:/i.test(name)) return show("切换","到位置 " + name,1,null);
+      return show("进入",where);
     case "ps-get-process": case "ps-stop-process": case "ps-wait-process":
+      if (id!=="ps-wait-process" && get("-id")) return show(id==="ps-stop-process" ? "结束" : "查看","ID 为 " + get("-id") + " 的进程",id==="ps-stop-process"?6:1,null);
+      if (id==="ps-get-process" && ctx.variant==="pwsh" && step.args.some(t=>/^-computername$/i.test(t.value))) return show("查看","远程进程（此版本不支持 ComputerName）",1,null);
       return show(id === "ps-stop-process" ? "结束" : id === "ps-wait-process" ? "等待" : "查看", `${value || "正在运行的"} 进程`, id === "ps-stop-process" ? 6 : 1);
     case "ps-new-item": return show("新建", (get("-itemtype")?.toLowerCase() === "directory" ? "文件夹 " : "") + (get("-name") || target), 4);
     case "ps-get-item": case "ps-get-itemproperty": case "bash-stat":
@@ -281,11 +300,20 @@ function single(step, result, source, ctx) {
       return show("提取", `${name || "指定路径"} 的${has("-leaf") ? "末尾名称" : "上级文件夹"}`);
     case "bash-basename": case "bash-dirname": return show("提取", `${name || "指定路径"} 的${id === "bash-basename" || has("-leaf") ? "末尾名称" : has("-extension") ? "扩展名" : "上级文件夹"}`);
     case "ps-write-host": case "ps-write-output": case "ps-write-warning": case "bash-echo": case "bash-printf":
+      if (id==="ps-write-host" && x) return show("显示","文本",0,"在终端显示“" + p.join(" ") + "”");
       if (id === "bash-printf" && get("-v")) return show("保存", "格式化文本到变量 " + get("-v"), 3);
       return show("显示", id === "ps-write-warning" ? "警告信息" : "文本", 0);
     case "ps-get-filehash": case "bash-sha256sum": return show(has("-c","--check") ? "核对" : "计算", `${target} 的 ${get("-algorithm") || "SHA256"} 校验值`);
     case "ps-compare-object": case "bash-diff": return show("比较", `${get("-referenceobject") || x || "原内容"} 与 ${get("-differenceobject") || y || "新内容"}`);
     case "ps-select-object": {
+      if (get("-last") && (get("-first") || get("-skip"))) {
+        const range = [get("-skip") && "跳过 " + get("-skip") + " 项", get("-first") && "取前 " + get("-first") + " 项", "取末尾 " + get("-last") + " 项"].filter(Boolean).join("，");
+        return show(get("-skip") ? "跳过" : "选取",range.replace(/^(?:跳过 |取)/,""),2,range);
+      }
+      if (get("-skip") && get("-first")) {
+        const range = get("-skip") + " 项，再取前 " + get("-first") + " 项";
+        return show("跳过",range,2,"先跳过 " + range);
+      }
       const range = /^-index\s+\((\d+)\.\.(\d+)\)$/i.exec(step.args.map(t=>t.raw).join(" "));
       const index = get("-index") || range && range[1] + " 至 " + range[2];
       if (index) return show("选取", "索引 " + index, 1, "按从零开始的索引选取 " + index);
@@ -304,7 +332,7 @@ function single(step, result, source, ctx) {
       return show("排列", `${get("-property") || all || "输入内容"}（${has("-descending") ? "从大到小" : "从小到大"}）`);
     case "ps-group-object":
       if (has("-noelement")) return show("分组", `按 ${get("-property") || all || "相同值"} 计数`, 1, `按 ${get("-property") || all || "相同值"} 分组，不列出组内各项`);
-      return show("分组", `按 ${get("-property") || all || "相同值"} 归类`);
+      return show("按", (get("-property") || all || "相同值") + " 分组",1,null);
     case "ps-measure-object": {
       const kinds = [["-line","行数"],["-word","词数"],["-character","字符数"],["-sum","合计"],["-average","平均值"],["-minimum","最小值"],["-maximum","最大值"]];
       const metrics = kinds.filter(([flag]) => has(flag)).map(([,noun]) => noun);
@@ -319,7 +347,7 @@ function single(step, result, source, ctx) {
     case "ps-get-alias":
       if (get("-definition")) return show("查看", get("-definition") + " 的别名", 1, null);
       return show("查看", value + " 对应的命令", 1, `查看别名 ${value} 对应的命令`);
-    case "ps-get-variable": return show("查看", "变量 " + value);
+    case "ps-get-variable": return show("查看", "变量 " + value + " 的值",1,null);
     case "ps-set-variable": return show("设置", "变量 " + value);
     case "ps-get-date": return show("查看", get("-date") || x || "当前日期和时间");
     case "ps-get-module": return show("查看", (has("-listavailable") ? "可用的" : "已加载的") + " PowerShell 模块 " + value);
@@ -328,7 +356,7 @@ function single(step, result, source, ctx) {
     case "ps-start-sleep": return show("等待", get("-milliseconds") ? `${get("-milliseconds")} 毫秒` : `${get("-seconds") || x || "指定的"} 秒`);
     case "ps-get-service":
       if (get("-displayname")) return show("查看", "显示名称为 " + get("-displayname") + " 的服务", 1, null);
-      return show("查看", (value || "系统") + " 服务");
+      return show("查看", (value || "系统") + " 服务的状态",1,null);
     case "ps-test-connection": case "windows-ping": case "ps-test-netconnection":
       return show("检查", `能否连接 ${get("-computername","-targetname") || x || "目标"}${get("-port") ? ":" + get("-port") : ""}`);
     case "ps-invoke-webrequest": case "ps-invoke-restmethod": case "curl": {
@@ -366,15 +394,15 @@ function single(step, result, source, ctx) {
       if (has("-N","--intent-to-add")) return show("标记", obj + " 为待添加文件", 3, `标记 ${obj} 为待添加文件，不暂存文件内容`);
       return show("暂存", obj + (has("-u","--update") ? " 已跟踪文件的改动" : " 的改动"), 3);
     case "git-commit": return show(has("--amend") ? "修改上次提交" : "提交", get("-m","--message") || (has("--amend") && has("--no-edit") ? "（沿用提交说明）" : "本地改动"), 4);
-    case "git-push":
-      if (has("--tags") && !y && !has("-d","--delete")) return show("推送", "全部标签到 " + (x || "远程仓库"), 6, "向 " + (x || "默认远端") + " 推送所有标签");
-      return show(has("-d","--delete") ? "删除" : "推送", has("-d","--delete") ? `${x || "远程仓库"} 上的分支 ${y || "未指定"}` : `${y || "当前分支"} 到 ${x || "远程仓库"}`, 6);
-    case "git-pull": case "git-fetch": return show("获取", (has("--all") ? "所有远程仓库" : all || "远程仓库") + " 的更新" + (id.endsWith("pull") ? has("--rebase") ? "并变基本地提交" : "并整合到本地" : ""), 3);
+    case "git-push": return show(...a.action, 6);
+    case "git-pull": return show("从", (x || "默认远端") + " 拉取 " + (y || "跟踪分支") + (has("--rebase") ? " 并变基本地提交" : " 并整合到当前分支"),3);
+    case "git-fetch": return show("获取", (has("--all") ? "所有远程仓库" : all || "远程仓库") + " 的更新" + (id.endsWith("pull") ? has("--rebase") ? "并变基本地提交" : "并整合到本地" : ""), 3);
     case "git-checkout": case "git-switch": {
       if (a.paths.length) return show("恢复", a.paths.join("、") + "（覆盖本地改动）", 5);
       if (has("--detach")) return show("切换", "到提交 " + (all || "HEAD") + "（脱离分支）", 4);
       const branch = id === "git-switch" ? get("-c","-C","--create","--force-create") : get("-b","-B");
       if (branch && has("-B","-C","--force-create")) return show("切换", `分支 ${branch}（已有时重置）`, 5, `新建或重置分支 ${branch} 后切换${all ? "，起点 " + all : ""}`);
+      if (!branch && id==="git-checkout") return show("切换","到 " + (all || "指定目标"),4);
       return show(branch ? "新建并切换" : "切换", `分支 ${branch || all || "指定目标"}`, 4);
     }
     case "git-ls-files": return show("列出", obj + (has("-o","--others") ? " 中未跟踪的文件" : has("-m","--modified") ? " 中已修改的文件" : " 中 Git 跟踪的文件"));
@@ -383,15 +411,18 @@ function single(step, result, source, ctx) {
     case "git-blame": return show("查看", names + " 各行的修改记录");
     case "git-reflog":
       if (["delete","expire","drop"].includes(x)) return show("清理", "Git 引用记录 " + p.slice(1).join("、"), 5, `清理 Git 引用记录 ${all}`);
-      return show("查看", "Git 分支和提交位置的变动");
+      return show("查看", (x === "show" ? y || "HEAD" : x || "HEAD") + " 的引用变动记录",1,null);
     case "git-merge-base":
-      if (has("--is-ancestor")) return show("检查", obj + " 的先后关系", 1, `检查 ${x || "前一提交"} 是否为 ${y || "后一提交"} 的祖先`);
-      return show("查找", all + " 的共同起点");
+      if (has("--is-ancestor") && !y) return show("判断","提交祖先关系（参数不足）",1,null);
+      if (has("--is-ancestor")) return show("判断", x + " 是否为 " + y + " 的祖先", 1, `判断 ${x || "前一提交"} 是否为 ${y || "后一提交"} 的祖先`);
+      return show("查找", all + " 的最佳共同祖先",1,null);
     case "git-describe": return show("查看", (all || "当前提交") + " 附近的版本标签");
     case "git-init": return show("初始化", obj + " 仓库", 4);
     case "git-clone": return show("下载", `仓库 ${file || "未指定"}${y ? " 到 " + leafName(y) : ""}`, 4);
-    case "git-config": return show(has("--unset") ? "删除" : has("--get","--list","-l") || !y ? "查看" : "设置", `${has("--global") ? "全局 " : has("--system") ? "系统 " : ""}Git 配置 ${x || ""}`, result.effects.length ? 4 : 1);
+    case "git-config": return show(...a.action, result.effects.length ? 4 : 1);
     case "git-branch": case "git-tag": {
+      if (has("--show-current")) return show("查看","当前分支名",1,null,[]);
+      if (has("-m","-M") && y) return show("重命名","分支 " + x + " 为 " + y + (has("-M") ? "（允许覆盖同名分支）" : ""),4,null);
       const verb = has("-d","-D","--delete") ? "删除" : has("-m","-M") && id === "git-branch" ? "重命名" : !x || has("--list","-l","-r","--remotes","--all","-a") ? "查看" : "新建";
       const scope = id === "git-tag" ? "标签" : has("-a","--all") ? "本地和远程跟踪分支" : has("-r","--remotes") ? "远程跟踪分支" : "分支";
       return show(verb, `Git ${scope} ${all}${has("-M") ? "（允许覆盖同名分支）" : ""}`, verb === "删除" ? 6 : verb === "查看" ? 1 : 4);
@@ -400,13 +431,16 @@ function single(step, result, source, ctx) {
       const action = {"git-merge":"合并","git-rebase":"变基","git-cherry-pick":"应用提交","git-revert":"撤销提交"}[id];
       if (has("--abort","--continue")) return show(has("--abort") ? "中止" : "继续", "当前的" + action + "操作", 4, null);
       if (has("--skip")) return show("跳过", "当前提交", 4, action + "时跳过当前提交的改动");
+      if (id==="git-rebase" && p.length===1) return show("变基","到 "+x+" 之后",4,"在 "+x+" 之后重新应用当前分支的提交");
+      if (id==="git-revert" && !has("-n","--no-commit") && x) return show("撤销",all,4,"新建提交来撤销 "+all+" 的改动");
       return show(action.replace(/提交$/, ""), (all || "当前操作") + (has("-n","--no-commit") ? "（暂不提交）" : ""), 4);
     }
     case "git-restore": return show("恢复", `${names || "指定文件"}${has("--staged","-S") && !has("--worktree","-W") ? "（仅暂存区）" : "（覆盖本地改动）"}`, 5);
     case "git-reset":
       if (a.paths.length) return show("重置", "暂存区中的 " + a.paths.map(leafName).join("、"), 4);
       return show("重置", `到 ${all || "当前提交"}${has("--hard") ? "（丢弃本地改动）" : has("--soft") ? "（保留已暂存改动）" : ""}`, 6);
-    case "git-clean": return show("删除", `未跟踪的文件${has("-d") ? "和文件夹" : ""}${all ? " " + all : ""}`, 7);
+    case "git-clean": if (get("--exclude","-e")) return show("删除","未跟踪文件" + (has("-d") ? "和目录" : "") + "（排除 " + get("--exclude","-e") + "）",7,null);
+      return show("删除", `未跟踪的文件${has("-d") ? "和文件夹" : ""}${all ? " " + all : ""}`, 7);
     case "git-rm": return show(has("--cached") ? "停止跟踪" : "删除", (names || "指定文件") + (has("-r") ? " 及其跟踪的文件" : ""), 7);
     case "git-stash-show": {
       const what = (all || "最近一次") + " 临时保存的改动" + (has("-p","--patch") ? "详情" : has("--stat") ? "统计" : "");
@@ -417,7 +451,7 @@ function single(step, result, source, ctx) {
     case "git-worktree-add": case "git-worktree-remove": return show(id.endsWith("add") ? "新建" : "移除", `Git 工作目录 ${x || "未指定"}`, 5);
     case "git-ls-remote": return show("查看", (x || "远程仓库") + (has("--heads") && !has("--tags") ? " 的分支" : has("--tags") && !has("--heads") ? " 的标签" : " 的分支和标签"));
     case "git-show-ref": return show(has("--verify") ? "检查" : "查看", all || "Git 分支和标签");
-    case "git-ls-tree": return show("列出", obj + " 的文件和文件夹");
+    case "git-ls-tree": return show("列出", (x || "指定提交") + " 中的" + (y ? " " + p.slice(1).join("、") + " " : "") + "条目");
     case "git-submodule-status": case "git-submodule-update": return show(id.endsWith("status") ? "查看" : "更新", "Git 子模块 " + all, id.endsWith("update") ? 4 : 1);
     case "git-apply": {
       const check = has("--check","--stat","--numstat","--summary") && !has("--apply");
@@ -427,6 +461,7 @@ function single(step, result, source, ctx) {
         check ? `${has("--check") ? "检查能否应用" : "查看统计"}：${all || "输入的补丁"}${scope}，不修改文件` : result.summaryLines, check ? [] : result.effects);
     }
     case "git-bisect":
+      if (x==="start" && !has("--no-checkout")) return show("开始","Git 二分查找",4,"开始 Git 二分查找" + (y ? "，坏版本 " + y : "") + (p[2] ? "，好版本 " + p.slice(2).join("、") : ""));
       if (x === "reset") return show("结束", "Git 二分查找", 4);
       if (x === "run") return show("运行", p.slice(1).join(" ") + " 定位出问题的提交", 4);
       return show("定位", "引入问题的提交 " + all);
@@ -436,7 +471,7 @@ function single(step, result, source, ctx) {
     case "git-shortlog": return show("汇总", obj + " 各作者的提交");
     case "git-rev-list": return show(has("--count") ? "统计" : "列出", obj + " 的提交");
     case "git-cat-file": return show(has("-e") ? "检查" : "查看", obj + (has("-t") ? " 的类型" : has("-s") ? " 的大小" : has("-e") ? " 是否存在" : " 的内容"));
-    case "bash-exit": return show("退出", `当前 Shell ${x || ""}`, 1, `退出当前终端${x ? "，退出码 " + x : ""}`);
+    case "bash-exit": return show("退出", `当前 Shell ${x || ""}`, 1, `退出当前 Shell${x ? "，退出码 " + x : ""}`);
     case "bash-export": {
       const settings = step.args.map(bashSetting);
       if (settings.length && settings.every(Boolean))
@@ -448,13 +483,23 @@ function single(step, result, source, ctx) {
     case "bash-head": case "bash-tail": {
       const n = get("-n","--lines","-c","--bytes") || "10";
       const unit = has("-c","--bytes") ? "字节" : "行";
+      if (id==="bash-head" && /^-\d+$/.test(n)) return show("读取",(all || "输入内容") + " 除末尾 " + n.slice(1) + " " + unit + "外的内容",1,null);
       const range = n.startsWith("+") && id.endsWith("tail") ? `从第 ${n.slice(1)} ${unit}起` : `${id.endsWith("head") ? "前" : "末尾"} ${n} ${unit}`;
       const follow = id === "bash-tail" && has("-f","--follow","-F");
       const detail = unit === "字节" || follow || n.startsWith("+") ? `读取 ${all || "输入内容"} ${range}${follow ? "，持续显示新增内容" : ""}` : result.summaryLines;
       return show("读取", `${names || "输入内容"} ${range}${follow ? "（持续读取）" : ""}`, 1, detail);
     }
-    case "bash-find": if (has("-delete")) return show("删除", `${x || "当前文件夹"} 中的${get("-name","-iname") || "匹配项"}`, 7);
-    case "fd": return show(has("-delete") ? "删除" : "查找", `${id === "fd" ? y || "当前文件夹" : x || "当前文件夹"} 中的 ${get("-name","-iname") || (id === "fd" ? x : null) || "匹配项"}`);
+    case "bash-find": {
+      const terms = step.args.map(t=>t.value);
+      const simple = !a.unknown && !terms.some(t=>["!","-not","-o","-or",",","(",")"].includes(t));
+      if (has("-delete") && (!simple || terms.indexOf("-delete") !== terms.length - 1)) {
+        return show("删除",(x||".")+" 中的匹配路径",7,"根据表达式尝试删除匹配路径",["可能删除匹配路径"]);
+      }
+      if (has("-delete") && has("-empty") && get("-type")==="d") return show("删除",(x||".")+" 中的空目录",7,"在 "+(x||".")+" 下查找并尝试删除空目录",["可能删除空目录"]);
+      if (has("-delete")) return show("删除", `${x || "当前文件夹"} 中的${get("-name","-iname") || "匹配项"}`, 7);
+    }
+    case "fd": if (has("-g","--glob")) return show("查找",(y || "当前文件夹")+" 中匹配通配符 "+x+" 的路径",1,null);
+      return show(has("-delete") ? "删除" : "查找", `${id === "fd" ? y || "当前文件夹" : x || "当前文件夹"} 中的 ${get("-name","-iname") || (id === "fd" ? x : null) || "匹配项"}`);
     case "bash-sed": return show(has("-i","--in-place") ? "改写" : "处理", (has("-e","-f") ? names : p.slice(1).join("、")) || "输入文本", has("-i","--in-place") ? 5 : 1);
     case "bash-awk": return show("提取", `${y || "输入文本"} 的${/^\{print \$\d+\}$/.test(x) ? "第 " + x.match(/\d+/)[0] + " 列" : "指定内容"}`);
     case "bash-jq": if (/^\.\w+\s*\|\s*map\(\s*\.\w+\s*\)$/.test(x)) return show("提取", (y || "输入内容") + " 中的数组字段");
@@ -490,12 +535,24 @@ function single(step, result, source, ctx) {
       }
       return show(list ? "查看" : create ? "压缩" : "解压", title, list ? 1 : 4);
     }
-    case "bash-chmod": return show("修改", `${p.slice(1).join("、") || "指定文件"} 的权限为 ${x || "指定模式"}`, 4);
+    case "bash-chmod": {
+      const mode = /^([ugo])([+-])([rwx]+)$/.exec(x);
+      if (mode) {
+        const who = {u:"所有者",g:"所属组",o:"其他用户"}[mode[1]];
+        const what = [...mode[3]].map(k=>({r:"读",w:"写",x:"执行"})[k]).join("");
+        const change = who + (mode[2]==="+"?"增加":"移除") + what + "权限";
+        return show("修改",p.slice(1).join("、")+" 的权限（"+change+"）",4,(recursive?"递归":"")+"为 "+p.slice(1).join("、")+" 的"+change);
+      }
+      return show("修改", `${p.slice(1).join("、") || "指定文件"} 的权限为 ${x || "指定模式"}`, 4);
+    }
     case "bash-file": return show("识别", target + " 的文件类型");
     case "npm-install": case "pnpm-install": case "pip-install": case "uv-pip-install": case "pnpm-add": case "uv-add":
+      if (id==="pip-install" && get("--target","-t","--prefix")) return show("安装",pack + (get("--prefix") ? "，安装前缀 " + get("--prefix") : " 到目录 " + get("--target","-t")),4,null);
+      if (id==="npm-install" && has("--package-lock-only")) return show("更新","项目锁文件",4,"只更新锁文件，不安装到依赖目录");
       return show(has("--package-lock-only","--lockfile-only") ? "更新" : "安装", has("--package-lock-only","--lockfile-only") ? "项目锁文件" : (has("-g","--global") ? "全局依赖 " : has("-D","--dev","--save-dev") ? "开发依赖 " : "") + pack, 4);
     case "npm-ci": return show("重装", "项目依赖（移除原依赖目录）", 5);
     case "npm-run": case "pnpm-run": case "npm-exec": case "pnpm-exec": case "npx": case "uv-run": {
+      if (id==="npm-run" && !x) return show("列出","项目脚本",1,null,[]);
       const script = id === "npm-run" || id === "pnpm-run";
       const forwarded = p.slice(script && y === "--" ? 2 : 1);
       if (!forwarded.length) return show("运行", x || "指定工具", 3);
@@ -511,13 +568,15 @@ function single(step, result, source, ctx) {
       return show("运行", x, 3, lines, effects);
     }
     case "npm-list": case "pnpm-list": return show("查看", (has("-g","--global") ? "全局" : obj) + " 已安装的依赖");
-    case "pip-show": case "uv-pip-show": case "npm-view": return show("查看", all + " 的软件包信息");
+    case "pip-show": case "uv-pip-show": case "npm-view": if (id==="npm-view" && y) return show("查询",x+" 的 "+p.slice(1).join("、")+" 字段");
+      return show("查看", all + " 的软件包信息");
     case "uv-sync": return has("--check") ? show("检查", "Python 项目依赖", 1, "检查环境与项目依赖是否一致，不进行同步", []) : show("同步", "Python 项目依赖", 4);
     case "python-venv": case "uv-venv": return show("创建", "Python 环境 " + (file || ".venv"), 4);
     case "python-pytest":
       if (has("--collect-only")) return show("列出", `${names || "项目"} 中的测试（不执行）`, 2, `只收集 ${all || "当前项目"} 中的测试${get("-k") ? "，名称匹配 " + get("-k") : ""}，不运行测试用例`, ["收集时可能加载项目模块和插件"]);
       return show("运行", `${names || "项目"} 中的测试`, 3);
-    case "npm-uninstall": case "pip-uninstall": case "pnpm-remove": case "uv-remove": return show("卸载", (has("-g","--global") ? "全局依赖 " : "") + pack, 5);
+    case "npm-uninstall": case "pip-uninstall": case "pnpm-remove": case "uv-remove": if (id==="uv-remove" && has("--no-sync")) return show("移除","项目依赖声明 "+pack+"（不同步环境）",4);
+      return show("卸载", (has("-g","--global") ? "全局依赖 " : "") + pack, 5);
     case "pnpm-why": return show("查看", "哪些包依赖 " + all);
     case "npm-update": return show("更新", pack, 4);
     case "uv-lock": return show(has("--check","--check-exists","--locked") ? "检查" : "更新", "uv.lock", has("--check","--check-exists","--locked") ? 1 : 4);
@@ -1108,10 +1167,14 @@ function memberOperation(text, ctx, vars) {
   return { ...op, info: path };
 }
 
-function outputOperation({path, append, stream = "输出"}) {
+function outputOperation({path, append, stream = "输出", unbound}) {
+  if (unbound || stream.startsWith("文件描述符")) {
+    const risk = append ? "可能创建 " + path : "可能截断 " + path;
+    return line("打开",path,(unbound ? "先打开 " + path + "，随后改向，" : "打开" + stream + "，") + risk,[risk],unbound ? 2 : 4);
+  }
   const verb = append ? "追加" : "写入";
   const op = line(verb, leafName(path) + (append ? "" : "（同名时覆盖）"),
-    "将" + stream + verb + (append ? "到 " : " ") + path + (append ? "" : "，同名时覆盖"), [], 5);
+    "将" + stream + verb + (append ? "到 " : " ") + path + (append ? "" : "，同名时覆盖"), [], stream === "错误输出" ? 4 : 5);
   op.fileEffect = (append ? "可能追加到 " : "可能写入或覆盖 ") + path;
   return op;
 }
@@ -1222,11 +1285,45 @@ function shellOperation(step,ctx,depth,input) {
   if (stdin && !input) return line("运行","临时 PowerShell 脚本","通过 " + program + " 从标准输入读取脚本，内容未确定",step.effects,3);
   const groups = inner.parse(stdin ? input : body.value);
   if (!groups?.length || inner.variant === "powershell-5.1" && groups.some(g=>["&&","||"].includes(g.joiner))) return;
+  let positional = args.slice(index + 3);
+  if (shell === "bash") for (const group of groups) for (const stage of group.stages) {
+    for (const token of stage.tokens.slice(1)) {
+      const n = /^"\$(\d)"$/.exec(token.raw);
+      if (!n) continue;
+      stage.boundArguments = true;
+      const arg = n[1] === "0" ? args[index+2] : positional[Number(n[1])-1];
+      if (arg && !arg.dynamic && !arg.variable && !arg.opaque) Object.assign(token,{raw:JSON.stringify(arg.value),value:arg.value,quoted:true,dynamic:false,variable:false});
+      else Object.assign(token,{value:"参数未确定",raw:"参数未确定",dynamic:false,variable:false});
+    }
+    const [command, option] = stage.tokens;
+    if (group.stages.length !== 1) continue;
+    const certain = !["&&","||"].includes(group.joiner);
+    if (command?.value === "set") {
+      positional = certain && option?.value === "--" ? stage.tokens.slice(2) : [];
+    } else if (command?.value === "shift") {
+      const count = option ? Number(option.value) : 1;
+      positional = certain && Number.isSafeInteger(count) && count >= 0 ? positional.slice(count) : [];
+    } else if (["eval","source","."].includes(command?.value)) positional = [];
+  }
   const op = sequence(groups,inner,new Map(),depth+1);
   op.summaryLines = ["通过 " + program + (stdin ? " 执行标准输入中的命令" : " 执行以下命令"), ...op.summaryLines];
   if (op.label === "删除" && !op.effects.length) op.effects.push("可能删除 " + op.title);
   op.effects.push(...step.effects.filter(e=>!step.redirects.includes(e)));
   return op;
+}
+
+function bashReadsPipe(args, redirections) {
+  if (redirections.some(r => /^(?:<|0[<>])/.test(r.operator))) return false;
+  let stdin = false;
+  for (const [index, arg] of args.entries()) {
+    if (arg.dynamic) return false;
+    if (arg.value === "--") return stdin || index === args.length - 1;
+    if (!arg.value.startsWith("-")) return stdin;
+    // Only follow known execution flags. In particular, -n and -c do not run the pipe.
+    if (!/^-[esuxv]+$/.test(arg.value)) return false;
+    if (arg.value.includes("s")) stdin = true;
+  }
+  return true;
 }
 
 function pipeline(stages, ctx, vars, depth) {
@@ -1295,11 +1392,33 @@ function pipeline(stages, ctx, vars, depth) {
   if (stages.length > 1 && stages.some(s => ps ? s.includes("$(") && powerShellSubstitutions(s).length : s.tokens.some(t=>t.substitutions?.length))) {
     return combine(stages.map(s=>pipeline([s],ctx,vars,depth+1)));
   }
-  const commands = ps ? rhs.includes("$(") && powerShellSubstitutions(rhs)
+  let commands = ps ? rhs.includes("$(") && powerShellSubstitutions(rhs)
     : [...rhs.tokens,...rhs.redirections.map(r=>r.target)].flatMap(t=>t.substitutions || []);
+  if (!ps && commands.some(c => c.guards)) {
+    commands = commands.flatMap(c => {
+      if (!c.guards) return [c];
+      const conditions = [];
+      for (const {name,operator} of c.guards) {
+        const value = vars.get(name)?.body;
+        const empty = operator.startsWith(":");
+        const alternate = operator.endsWith("+");
+        if (value !== undefined) {
+          if ((empty && value === "") === alternate) return [];
+        } else {
+          const condition = alternate ? "已设置" + (empty ? "且非空" : "") : "未设置" + (empty ? "或为空" : "");
+          conditions.push(name + " " + condition);
+        }
+      }
+      return [{body:c.body, condition:conditions.length ? "仅当 " + conditions.join("，且 ") + "时" : ""}];
+    });
+    if (!commands.length && ["bash-echo","bash-printf"].includes(first?.ruleId)) return line("输出","变量展开结果");
+  }
   if (commands?.length) {
     if (depth >= 12 || ctx.budget.visited + commands.length > 400) return line("终端","部分操作尚未识别");
-    const nested = combine(commands.map(cmd=>sequence(ctx.parse(cmd),ctx,ps ? vars : new Map(vars),depth+1)));
+    const nested = combine(commands.map(cmd=>{
+      const op = sequence(ctx.parse(cmd.body ?? cmd),ctx,ps ? vars : new Map(vars),depth+1);
+      return cmd.condition ? scoped(op,cmd.condition) : op;
+    }));
     if (assign) vars.delete(assign.variable.toLowerCase());
     const target = assign?.variable || bashVar && bashVar.raw.split("=")[0];
     const output = ["ps-write-output","ps-write-host","bash-echo","bash-printf"].includes(first?.ruleId);
@@ -1388,6 +1507,16 @@ function pipeline(stages, ctx, vars, depth) {
   }
   const printf = first?.ruleId === "bash-printf" && first.args.length === 2 && first.args[0].value === "%s" && first.args.every(t => !t.dynamic);
   for (const [index, step] of steps.entries()) {
+    if (!ps && index && step?.program === "bash" && steps[index-1]?.routing?.stdout === "stdout" &&
+        bashReadsPipe(step.args, stages[index].redirections)) {
+      const script = index === 1 && printf && !first.args[1].variable ? first.args[1].value : null;
+      const groups = script && depth < 12 && script.length <= 10000 && ctx.parse(script);
+      const op = groups?.length ? sequence(groups,ctx,new Map(),depth+1) : line("运行","来自管道的 Bash 脚本",null,[],4);
+      op.summaryLines.unshift("通过 Bash 将管道输入作为脚本运行");
+      if (op.label === "删除") op.effects.push("可能删除 " + op.title);
+      ops.push(op,...step.outputs.map(outputOperation));
+      continue;
+    }
     const inner = forwardedOperation(step,ctx) || shellOperation(step,ctx,depth,index === 1 && !first?.outputs?.length ? body : undefined) || (step?.program && (ps ? /^dsh(?:\.exe)?$/i : /^dsh$/).test(step.program) && dshPlugin(step.args));
     if (inner) {
       ops.push(inner, ...step.outputs.map(outputOperation));
@@ -1426,7 +1555,7 @@ function pipeline(stages, ctx, vars, depth) {
         else ops.pop();
       }
     } else {
-      const result = (step.outputs.length || !ps && stages[index].redirections.length) ? { ...step, summaryLines: [step.description], effects: step.effects.filter(e=>!step.redirects.includes(e)) } : step.resolvedText ? ctx.flat(step.resolvedText) : steps.length === 1 ? flat() : ctx.flat(stages[index].raw ?? stages[index]);
+      const result = (step.outputs.length || !ps && (stages[index].redirections.length || stages[index].boundArguments)) ? { ...step, summaryLines: [step.description], effects: step.effects.filter(e=>!step.redirects.includes(e)) } : step.resolvedText ? ctx.flat(step.resolvedText) : steps.length === 1 ? flat() : ctx.flat(stages[index].raw ?? stages[index]);
       const archive = index === 1 && first?.ruleId === "tar" && first.options && tarToOutput(first.options) && !first.outputs.length
         && first.options.get("-f","--file");
       const source = archive ? archive + " 压缩包内" : index === 1 && ref ? rhs : null;
@@ -1454,8 +1583,28 @@ function pipeline(stages, ctx, vars, depth) {
           op.summary = op.label + " " + op.title;
         }
         op.summaryLines.unshift("从 " + file + " 读取输入");
-      } else if (operator === "2>&" && file === "1") op.summaryLines.push("将错误输出合并到标准输出");
-      else if (file === "/dev/null" && operator.includes(">")) op.summaryLines.push("丢弃" + (operator.startsWith("2") ? "错误输出" : operator.startsWith("&") ? "标准输出和错误输出" : "标准输出"));
+      } else if (operator.endsWith(">&") && file === "-") op.summaryLines.push("关闭文件描述符 " + (operator.slice(0,-2) || "1"));
+      else if (operator === "2>&" && file === "1" && step.routing.stderr === "stdout") op.summaryLines.push("将错误输出合并到原标准输出");
+      else if (["1>&",">&"].includes(operator) && file === "2" && step.routing.stdout === "stderr") op.summaryLines.push("将标准输出转到错误输出");
+    }
+    if (!ps && step.routing) {
+      const out = step.routing.stdout?.path === "/dev/null", err = step.routing.stderr?.path === "/dev/null";
+      if (out || err) op.summaryLines.push("丢弃" + (out && err ? "标准输出和错误输出" : out ? "标准输出" : "错误输出"));
+    }
+    if (ps && index && !step.options.positions.length && !step.options.has("-path","-literalpath","-id","-name") && steps[index-1]?.options) {
+      const prev = steps[index-1];
+      let target;
+      if (step.ruleId==="ps-remove-item" && prev.ruleId==="ps-get-child-item") target = "上一步列出的" + (prev.options.has("-file") ? "文件" : "项目");
+      if (step.ruleId==="ps-stop-process" && prev.ruleId==="ps-get-process") {
+        const id = prev.options.get("-id");
+        const name = prev.options.get("-name") || prev.options.positions.join("、");
+        target = id ? "上一步筛出的 ID 为 " + id + " 的进程" : name ? "上一步筛出的 " + name + " 进程" : "上一步返回的所有进程";
+      }
+      if (target) {
+        op.title = op.title.replace("指定文件",target).replace("正在运行的 进程",target);
+        op.summary = op.label + " " + op.title;
+        op.summaryLines = op.summaryLines.map(l=>l.replace(/指定路径|指定进程/,target));
+      }
     }
     ops.push(op);
     for (const r of step.outputs) ops.push(outputOperation(r));
@@ -1491,7 +1640,8 @@ function pipeline(stages, ctx, vars, depth) {
     }
     const merged = mergeSteps(main, ops);
     delete merged.opaque;
-    for (const op of ops) if (op !== main && op.fileEffect) merged.effects.push(op.fileEffect);
+    const writes = ops.filter(o=>o.fileEffect);
+    for (const op of writes) if (op !== main || writes.length > 1) merged.effects.push(op.fileEffect);
     if (steps.length > 1 && ops.every(o=>!o.unknown && o.priority <= 2) && ops.filter(o=>o.search).length <= 1) {
       merged.summaryLines = [ops.map(o=>o.summaryLines.join("，")).join(" → ")];
     }

@@ -1,3 +1,4 @@
+import { compareVersions } from "./releases.mjs";
 import { crc32, inflateRawSync } from "node:zlib";
 
 // Both publishers emit small, flat lists of regular files. Never ask an external
@@ -65,8 +66,16 @@ export function validateFiles(files, kind, version) {
         .map(file => "integrations/panel/" + file),
       ...launchers.flatMap(entry => ["integrations/" + entry + ".mjs", "integrations/" + entry + ".main.mjs"]),
       ...dshEntries.map(entry => "integrations/dsh/" + entry)];
+  if (compareVersions(version, "2.2.0") >= 0) {
+    if (hana) required.push("src/adapters/hana.mjs", "ui/assets/sdk.js", "ui/assets/panel.css", "ui/assets/app-ui.css",
+      ...["bus-requests", "model-stream", "rpc-error", "sdk-error"].map(name => "sdk/app-contract/" + name + ".js"));
+    else required.push("integrations/hooks/antigravity.mjs", "integrations/hooks/codex-transcript.mjs",
+      "integrations/records.mjs", "integrations/rule-actions.mjs");
+    for (const name of ["bash", "command-specific", "file-ops", "lifecycle", "operations", "powershell", "script-input"])
+      required.push((hana ? "" : "app/") + "src/core/" + name + ".mjs");
+  }
   const base = hana ? "" : "app/";
-  for (const file of ["ui/assets/updates.mjs", "ui/assets/polling.mjs", "src/core/explain.mjs", "src/core/rule-files.mjs",
+  for (const file of ["ui/assets/explanation.mjs", "ui/assets/updates.mjs", "ui/assets/polling.mjs", "src/core/explain.mjs", "src/core/rule-files.mjs",
     "src/core/releases.mjs", "src/core/updates.mjs", "src/core/archive.mjs"]) required.push(base + file);
   const json = name => JSON.parse(files.get(name));
   const metadata = json("release.json");

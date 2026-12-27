@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
+import { link, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -23,12 +25,16 @@ async function readJson(file, fallback) {
   }
 }
 
-async function writeJson(file, json) {
+async function writeJson(file, json, expected) {
   await mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${randomUUID()}.tmp`;
   try {
     await writeFile(tmp, `${JSON.stringify(json, null, 2)}\n`, { flag: "wx" });
-    await rename(tmp, file);
+    if (expected != null && !isDeepStrictEqual(await readJson(file, null), expected)) {
+      throw new Error("写入前发现配置已被其他程序修改，已保留更改，请重试。");
+    }
+    if (expected === null) await link(tmp, file);
+    else await rename(tmp, file);
   } finally {
     await rm(tmp, { force: true });
   }
@@ -45,7 +51,69 @@ function claudeInterpreter() {
   return candidates.find((candidate) => candidate && existsSync(candidate)) || "powershell.exe";
 }
 
+async function configureAntigravity(action, override) {
+  const file = path.resolve(override ?? path.join(homedir(),".gemini","config","mcp_config.json"));
+  const lock = file + ".commandlens.lock";
+  await mkdir(path.dirname(file), {recursive:true});
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await writeJson(lock, {pid:process.pid}, null);
+      break;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      const owner = await readJson(lock, null);
+      if (attempt >= 40) throw new Error("另一个安装任务正在处理配置，请稍后重试。");
+      if (Number.isSafeInteger(owner?.pid) && owner.pid > 0) {
+        try { process.kill(owner.pid, 0); }
+        catch (failure) {
+          if (failure.code === "ESRCH" && (await readJson(lock, null))?.pid === owner.pid) {
+            await rm(lock, {force:true});
+          }
+        }
+      }
+      await delay(25);
+    }
+  }
+  try { await updateAntigravity(file, action); }
+  finally { await rm(lock, {force:true}); }
+}
+
+async function updateAntigravity(file, action) {
+  const sidecar = file + ".commandlens.json";
+  const original = await readJson(file, null);
+  const settings = structuredClone(original ?? {});
+  const saved = await readJson(sidecar,null);
+  const entry = {command:process.execPath,args:[path.join(integration,"codex-mcp.mjs"),"--antigravity"]};
+  const key = "command-lens";
+  if (!Object.hasOwn(settings,"mcpServers")) settings.mcpServers = {};
+  const servers = settings.mcpServers;
+  if (!servers || typeof servers !== "object" || Array.isArray(servers)) throw new Error("mcpServers 必须是对象。");
+  if (action === "uninstall" && !saved) return;
+  if (saved && !isDeepStrictEqual(saved.entry,entry) ||
+      Object.hasOwn(servers,key) && (!saved || !isDeepStrictEqual(servers[key],saved.entry))) {
+    throw new Error("同名 MCP 来自其他安装或已被修改，保留现有配置。");
+  }
+  if (action === "uninstall") {
+    delete servers[key];
+    if (!saved.hadServers && !Object.keys(servers).length) delete settings.mcpServers;
+    await writeJson(file,settings,original);
+    await rm(sidecar,{force:true});
+  } else {
+    if (saved && servers[key]) return;
+    const ownership = {entry,hadServers:Object.hasOwn(original ?? {},"mcpServers")};
+    if (!saved) await writeJson(sidecar,ownership,null);
+    servers[key] = entry;
+    try { await writeJson(file,settings,original); }
+    catch (error) {
+      if (!saved && isDeepStrictEqual(await readJson(sidecar,null),ownership)) await rm(sidecar,{force:true});
+      throw error;
+    }
+    console.log("请重启 Antigravity。在终端运行 node integrations/panel.mjs antigravity 获取本地面板链接。");
+  }
+}
+
 async function configure(host, action, override) {
+  if (host === "antigravity") return configureAntigravity(action,override);
   const claude = host === "claude";
   const file = path.resolve(override ?? (claude
     ? path.join(process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude"), "settings.json")
@@ -111,7 +179,7 @@ async function configure(host, action, override) {
 }
 
 const [action, host, option, sessionId, ...extra] = process.argv.slice(2);
-if (action === "clear" && ["claude", "codex"].includes(host)
+if (action === "clear" && ["claude", "codex", "antigravity"].includes(host)
   && !extra.length && ((option === "--all" && !sessionId) || (option === "--session" && sessionId?.trim()))) {
   try {
     const { clearRecords } = await import("./hooks/store.mjs");
@@ -121,7 +189,7 @@ if (action === "clear" && ["claude", "codex"].includes(host)
     console.error(error.message);
     process.exitCode = 1;
   }
-} else if (["install", "uninstall"].includes(action) && ["claude", "codex"].includes(host)) {
+} else if (["install", "uninstall"].includes(action) && ["claude", "codex", "antigravity"].includes(host)) {
   try {
     if (action === "uninstall" && host === "codex" && process.platform === "win32" && !option) {
       const { dataRoot } = await import("./hooks/store.mjs");
@@ -137,7 +205,7 @@ if (action === "clear" && ["claude", "codex"].includes(host)
     process.exitCode = 1;
   }
 } else {
-  console.error("用法：node integrations/install.mjs install|uninstall claude|codex [配置文件路径]");
-  console.error("清理：node integrations/install.mjs clear claude|codex --all | --session <会话 ID>");
+  console.error("用法：node integrations/install.mjs install|uninstall claude|codex|antigravity [配置文件路径]");
+  console.error("清理：node integrations/install.mjs clear claude|codex|antigravity --all | --session <会话 ID>");
   process.exitCode = 1;
 }

@@ -19,7 +19,7 @@ const files = [
   "integrations/panel/codex.html", "integrations/panel/codex.js", "integrations/panel/panel.html",
   "integrations/panel/panel.js", "integrations/panel/panel.css", "integrations/panel/command-box.mjs",
   "integrations/panel/record-list.mjs", "integrations/panel/rule-controls.mjs", "integrations/rule-actions.mjs",
-  "integrations/hooks/capture.mjs",
+  "integrations/hooks/antigravity.mjs", "integrations/hooks/capture.mjs",
   "integrations/hooks/events.mjs", "integrations/hooks/statusline.mjs", "integrations/hooks/store.mjs",
   "integrations/hooks/codex-transcript.mjs",
   "integrations/records.mjs", "integrations/dsh/package.json",

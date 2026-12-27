@@ -135,3 +135,20 @@ test("DSH migrates only its own profile rules and keeps the original intact", as
   assert.equal((await createDshRuleLoader(dir)()).rules.length, 1);
   assert.equal((await createDshRuleLoader(path.join(dir, "web"))()).rules.length, 223);
 });
+
+test("U01 DSH cold starts with a pre-existing invalid custom file",async t=>{
+  const {dir}=await fixture(t);
+  const folder=path.join(dir,"command-lens");
+  await mkdir(folder);
+  const custom=path.join(folder,"custom.md");
+  await writeFile(custom,"broken");
+  for (let i=0;i<2;i++) {
+    const r=await createDshRuleLoader(dir)();
+    assert.equal(r.ok,false);
+    assert.equal(r.rules.length,223);
+    assert.match(r.error,/个人项未启用/);
+    assert.equal(await readFile(custom,"utf8"),"broken");
+  }
+  await writeFile(custom,markdown([override]));
+  assert.equal((await createDshRuleLoader(dir)()).customCount,1);
+});

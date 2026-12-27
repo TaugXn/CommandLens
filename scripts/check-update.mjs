@@ -23,14 +23,14 @@ async function settle(run, action, target) {
   return reply;
 }
 
-for (const previous of ["1.3.0", "1.6.0", "2.0.0"]) await verifyUpgrade(previous);
+for (const previous of ["1.3.0", "1.6.0", "2.0.0", "2.1.0"]) await verifyUpgrade(previous);
 
 async function verifyUpgrade(previous) {
-  const dir = await mkdtemp(path.join(tmpdir(), "lens upgrade "));
+  const dir = await mkdtemp(path.join(tmpdir(), "透镜 lens upgrade "));
   const base = path.join(dir, "command-lens-windows-1.2.0");
-  const env = { ...process.env, COMMANDLENS_DATA_DIR: path.join(dir, "data"), CODEX_HOME: path.join(dir, "codex"), CLAUDE_CONFIG_DIR: path.join(dir, "claude") };
+  const env = { ...process.env, HOME:dir, USERPROFILE:dir, COMMANDLENS_DATA_DIR: path.join(dir, "data"), CODEX_HOME: path.join(dir, "codex"), CLAUDE_CONFIG_DIR: path.join(dir, "claude") };
   const run = (file, args, input) => execFileSync(process.execPath, [path.join(base, "integrations", file + ".mjs"), ...args],
-    { encoding: "utf8", env, input, windowsHide: true, timeout: 15000 });
+    { encoding: "utf8", env, input, windowsHide: true, timeout: 15000, stdio:"pipe" });
   const mcp = (method, params = {}) => JSON.parse(run("codex-mcp", [], JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) + "\n")).result;
   const active = () => mcp("initialize").serverInfo.version;
   const capture = id => run("hooks/capture", ["codex"], JSON.stringify({ session_id: "fixture", tool_use_id: id, hook_event_name: "PreToolUse",
@@ -64,6 +64,10 @@ async function verifyUpgrade(previous) {
     const bytes = await readFile(zip);
     const archive = unpack(bytes, name + "/");
     validateFiles(archive, "windows", version);
+    const missing = new Map(archive);
+    missing.delete("app/ui/assets/explanation.mjs");
+    missing.set("release.json",Buffer.from(JSON.stringify({version,files:[...missing.keys()]})));
+    assert.throws(()=>validateFiles(missing,"windows",version),/清单/);
     const files = JSON.parse(archive.get("release.json")).files;
     assert.throws(() => validateFiles(archive, "windows", "1.9.0"));
     const central = bytes.readUInt32LE(bytes.length - 6);
@@ -145,6 +149,26 @@ async function verifyUpgrade(previous) {
     assert.deepEqual((await readdir(rules)).filter(file => file.endsWith(".bak")), ["builtin-saved.bak"]);
     console.log(`通过 ${previous} → ${version}，共享安装、重连、采集、词典与配置保留`);
     const selected = await json(pointer);
+    const config = path.join(dir, ".gemini/config/mcp_config.json");
+    run("install", ["install", "antigravity"]);
+    run("install", ["install", "antigravity"]);
+    const ag = (await json(config)).mcpServers["command-lens"];
+    assert.deepEqual(ag.args, [path.join(base, "integrations/codex-mcp.mjs"), "--antigravity"]);
+    const resource = JSON.stringify({jsonrpc:"2.0", id:1, method:"resources/read", params:{uri:"ui://command-lens/antigravity"}});
+    assert.match(JSON.parse(run("codex-mcp", ["--antigravity"], resource+"\n")).result.contents[0].text, /id="session"/);
+    run("install", ["uninstall", "antigravity"]);
+    assert.deepEqual(await json(config), {});
+    const program = path.join(state, selected.slot, "integrations");
+    const entry = path.join(program, "codex-mcp.main.mjs");
+    await rename(entry, entry + ".unavailable");
+    assert.equal(active(), previous);
+    await rename(entry + ".unavailable", entry);
+    const dependency = path.join(program, "records.mjs");
+    await rename(dependency, dependency + ".unavailable");
+    assert.throws(active, /records.mjs/);
+    await rename(dependency + ".unavailable", dependency);
+    assert.equal(active(), version);
+    console.log("通过 Antigravity 全局配置、资源和卸载，确认间接依赖损坏须恢复文件");
     // Run the upgraded status line in its slot against the shared cache, with child processes disabled.
     const last = new Date();
     last.setDate(last.getDate() - 6);

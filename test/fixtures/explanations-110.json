@@ -1601,7 +1601,7 @@
     "id": "git-push",
     "shell": "pwsh",
     "command": "git push",
-    "summary": "推送 当前分支 到 默认远端",
+    "summary": "推送 配置指定的引用到 默认远端",
     "details": [
       "可能通过网络更改远端仓库内容"
     ],
@@ -1613,7 +1613,7 @@
     "id": "git-push",
     "shell": "powershell.exe",
     "command": "git push",
-    "summary": "推送 当前分支 到 默认远端",
+    "summary": "推送 配置指定的引用到 默认远端",
     "details": [
       "可能通过网络更改远端仓库内容"
     ],
@@ -1625,7 +1625,7 @@
     "id": "git-push",
     "shell": "bash",
     "command": "git push",
-    "summary": "推送 当前分支 到 默认远端",
+    "summary": "推送 配置指定的引用到 默认远端",
     "details": [
       "可能通过网络更改远端仓库内容"
     ],
@@ -1637,7 +1637,7 @@
     "id": "git-pull",
     "shell": "pwsh",
     "command": "git pull",
-    "summary": "从 默认远端 获取 跟踪分支 并整合提交",
+    "summary": "从 默认远端 拉取 跟踪分支 并整合到当前分支",
     "details": [
       "可能访问网络并更改本地分支与工作区"
     ],
@@ -1649,7 +1649,7 @@
     "id": "git-pull",
     "shell": "powershell.exe",
     "command": "git pull",
-    "summary": "从 默认远端 获取 跟踪分支 并整合提交",
+    "summary": "从 默认远端 拉取 跟踪分支 并整合到当前分支",
     "details": [
       "可能访问网络并更改本地分支与工作区"
     ],
@@ -1661,7 +1661,7 @@
     "id": "git-pull",
     "shell": "bash",
     "command": "git pull",
-    "summary": "从 默认远端 获取 跟踪分支 并整合提交",
+    "summary": "从 默认远端 拉取 跟踪分支 并整合到当前分支",
     "details": [
       "可能访问网络并更改本地分支与工作区"
     ],
@@ -1673,7 +1673,7 @@
     "id": "git-checkout",
     "shell": "pwsh",
     "command": "git checkout",
-    "summary": "切换到 Git 分支或提交 指定目标",
+    "summary": "切换到 指定目标",
     "details": [
       "可能更改当前分支或工作区文件"
     ],
@@ -1685,7 +1685,7 @@
     "id": "git-checkout",
     "shell": "powershell.exe",
     "command": "git checkout",
-    "summary": "切换到 Git 分支或提交 指定目标",
+    "summary": "切换到 指定目标",
     "details": [
       "可能更改当前分支或工作区文件"
     ],
@@ -1697,7 +1697,7 @@
     "id": "git-checkout",
     "shell": "bash",
     "command": "git checkout",
-    "summary": "切换到 Git 分支或提交 指定目标",
+    "summary": "切换到 指定目标",
     "details": [
       "可能更改当前分支或工作区文件"
     ],
@@ -2147,7 +2147,7 @@
     "id": "git-config",
     "shell": "pwsh",
     "command": "git config",
-    "summary": "查看当前仓库 Git 配置",
+    "summary": "查看 Git 配置",
     "details": [],
     "ruleIds": [
       "git-config"
@@ -2157,7 +2157,7 @@
     "id": "git-config",
     "shell": "powershell.exe",
     "command": "git config",
-    "summary": "查看当前仓库 Git 配置",
+    "summary": "查看 Git 配置",
     "details": [],
     "ruleIds": [
       "git-config"
@@ -2167,7 +2167,7 @@
     "id": "git-config",
     "shell": "bash",
     "command": "git config",
-    "summary": "查看当前仓库 Git 配置",
+    "summary": "查看 Git 配置",
     "details": [],
     "ruleIds": [
       "git-config"

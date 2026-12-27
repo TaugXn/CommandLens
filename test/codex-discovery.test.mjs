@@ -134,3 +134,26 @@ test("the actual MCP panel lists and reads a native-only session", async (t) => 
   assert.equal(response.result._meta.records[0].output.length, 500);
   assert.deepEqual(response.result.content, []);
 });
+
+test("P01 request snapshot isolates append, observes clear and retries failed discovery",async t=>{
+  const { transcript,run } = await fixture(t);
+  const file = await transcript("current",[native("current","one","echo old")]);
+  const next = JSON.stringify(native("current","two","echo new"));
+  const result = run(`
+    const {codexTranscripts} = await import("./integrations/hooks/codex-transcript.mjs");
+    const {appendFile} = await import("node:fs/promises");
+    let scans = 0, scan;
+    const discover = () => scan ??= (++scans,codexTranscripts("current"));
+    const detail = () => store.recentCommands("codex","current",[],discover);
+    const list = await store.recentCodexSessions(discover);
+    await appendFile(${JSON.stringify(file)},${JSON.stringify(next.slice(1)+"\n")});
+    const before = await detail();
+    scan = null;
+    const after = await detail();
+    await store.clearRecords("codex","current");
+    const cleared = await detail();
+    const failed = await store.recentCodexSessions(async()=>{throw Error("fixture")}).catch(e=>e.message);
+    console.log(JSON.stringify([list.length,before.length,after.length,cleared.length,scans,failed,(await store.recentCodexSessions()).length]));
+  `);
+  assert.deepEqual(result,[1,1,2,0,2,"fixture",0]);
+});

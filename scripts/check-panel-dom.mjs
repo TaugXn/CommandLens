@@ -47,7 +47,7 @@ try {
   let allowOpen = true;
   const sync = mountRuleControls(async action => {
     actions.push(action);
-    return allowOpen ? {ok:true,path:action+".md"} : {ok:false,error:"无法启动编辑器",path:"resolved/"+action+".md"};
+    return allowOpen ? {ok:true,path:action+".md"} : {ok:false,error:"无法启动编辑器",path:"项目abc/".repeat(40)+"resolved/"+action+".md"};
   }, () => {});
   sync({paths:{builtin:"builtin.md",custom:"custom.md"}});
   const banner = document.getElementById("program-update");
@@ -115,6 +115,7 @@ try {
   document.querySelector('[data-action="custom"]').click();
   await Promise.resolve();
   requireCondition(feedback.textContent.includes("resolved/custom.md"), "打开失败时保留可复制的路径");
+  requireCondition(getComputedStyle(feedback).overflowY==="auto" && feedback.clientHeight<=innerHeight/4+1 && document.querySelector("#records").getBoundingClientRect().top<innerHeight,"长路径应可滚动且不遮挡列表");
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   await wait(1500);
   rulesMenu.click();
@@ -239,9 +240,9 @@ const server = createServer((_request, response) => {
 });
 server.listen(0, "127.0.0.1"); await once(server, "listening");
 try {
-  for (const width of [260, 320, 600]) {
+  for (const width of [240, 260, 320, 600]) {
     await checkBrowser({
-      profile: path.join(work, String(width)), size: `${width},700`, budget: 45000,
+      profile: path.join(work, String(width)), size: `${width},${width===240?280:700}`, budget: 45000,
       url: `http://127.0.0.1:${server.address().port}/`
     });
     console.log(`Codex DOM ${width}px：顺序、折叠、字符数、刷新状态及滚动检查通过。`);

@@ -21,7 +21,8 @@ const server = createServer((request, response) => {
   if (fixture.interaction) {
     const script = `
       const fixtureSession = {sessionId:'fixture',sessionPath:'fixture.jsonl'};
-      let fixtureRevision = 1;
+      let fixtureRevision = 1, switchSession, finishInit;
+      const bound = [];
       const fixtureRecords = [{id:'terminal',kind:'terminal',command:'Write-Output "first line"\\nWrite-Output "second line"',commandTruncated:true,output:'first output\\nsecond output',outputTruncated:true,status:'succeeded',exitCode:0,explanation:{label:'显示',title:'两行文本',summary:'显示 两行文本',summaryLines:['显示第一行','显示第二行'],effects:[]},startedAt:Date.now(),sequence:1,revision:1}];
       let chromeActions, chromeCallback;
       const opened = [];
@@ -29,12 +30,16 @@ const server = createServer((request, response) => {
       window.createHanaAppUiSdk = () => ({
         chrome: {set:async value=>{chromeActions=value.actions},onAction:fn=>{chromeCallback=fn;return ()=>{}}},
         resources:{open:async value=>{opened.push(value.resource.path);return {opened:allowOpen}}},
-        ready(){}, theme:{subscribe:()=>()=>{}}, sessions:{getActive:async()=>fixtureSession,onActiveChanged:()=>()=>{}}, api:{fetch:async(path,init)=>Response.json(path==='/updates' ? (JSON.parse(init.body).action==='check'?latest?{type:'latest',current:'1.4.0',message:'当前已是最新正式版 v1.4.0。'}:{version:'1.3.1',current:'1.3.0',notes:${JSON.stringify(notes("hana")+"\n<b>提示</b>")}}:{}) : path.startsWith('/snapshot')?{session:fixtureSession,records:fixtureRecords,revision:fixtureRevision,recordFloorSequence:1,retentionDays:7,trackingNotice:"宿主缺少子会话关联信息"}: {ok:true,path:path.slice(12)+".md"})} });
+        ready(){}, theme:{subscribe:()=>()=>{}}, sessions:{getActive:()=>new Promise(resolve=>{finishInit=resolve;queueMicrotask(()=>switchSession({current:fixtureSession}))}),onActiveChanged:fn=>{switchSession=fn;return ()=>{}}}, api:{fetch:async(path,init)=>path==="/bind" ? (bound.push(JSON.parse(init.body).sessionId),Response.json({ok:true})) : Response.json(path==='/updates' ? (JSON.parse(init.body).action==='check'?latest?{type:'latest',current:'1.4.0',message:'当前已是最新正式版 v1.4.0。'}:{version:'1.3.1',current:'1.3.0',notes:${JSON.stringify(notes("hana")+"\n<b>提示</b>")}}:{}) : path.startsWith('/snapshot')?{session:fixtureSession,records:fixtureRecords,revision:fixtureRevision,recordFloorSequence:1,retentionDays:7,trackingNotice:"宿主缺少子会话关联信息"}: {ok:true,path:path.slice(12)+".md"})} });
       ${ui}
       setTimeout(async () => {
         const requireCondition = (value,message) => {if(!value)throw new Error(message);};
         const toggled = () => new Promise(resolve => setTimeout(resolve,0));
         try {
+          finishInit({sessionId:"obsolete"});
+          await toggled();
+          requireCondition(activeSession.sessionId==="fixture" && !bound.includes("obsolete"),"过期初始化覆盖当前聊天");
+          requireCondition(statusLabel("failed")[0]!==statusLabel("rejected")[0],"失败与拒绝应可区分");
           requireCondition(!notice.hidden && notice.textContent.includes("缺少子会话"), "关联提示出现");
           await new Promise(resolve => setTimeout(resolve, 3100));
           await loadSnapshot();
@@ -127,16 +132,51 @@ const server = createServer((request, response) => {
           fixtureRevision++; fixtureRecords[0].output='latest output';
           await loadSnapshot(true); await toggled();
           requireCondition(!document.querySelector('[data-section="original"]').open && document.querySelector('[data-section="result"]').open, '刷新保留独立开合状态');
+          document.querySelector('[data-section="original"] summary').click();
+          renderList(false);
+          requireCondition(document.querySelector('[data-section="original"]').open,"同任务刷新丢失展开");
+          function checkRefresh(id) {
+            const result = () => list.querySelector('[data-record-id="' + id + '"] [data-section="result"]');
+            for (let i=0;i<2;i++) {
+              const open = !result().open;
+              result().querySelector('summary').click();
+              renderList(false);
+              requireCondition(result().open === open,'同任务刷新丢失结果状态 ' + id);
+              list.scrollTop = 20;
+              const top = list.scrollTop;
+              renderList(false);
+              renderList(false);
+              requireCondition(top > 0 && list.scrollTop === top && result().open === open,'连续刷新丢失滚动或结果状态 ' + id);
+            }
+          }
+          for (let i=0;i<24;i++) records.set("extra"+i,{...fixtureRecords[0],id:"extra"+i});
+          renderList(false);
+          checkRefresh(fixtureRecords[0].id);
           list.querySelector('.record-main').click();
           requireCondition(list.querySelector('.record-main').title === row.title, "折叠后恢复悬浮提示");
           shell.style.height = "540px";
           const rowFile = renderRecord({...fixtureRecords[0],kind:"file",id:"file",fileView:${JSON.stringify(files)}});
           requireCondition(rowFile.title === ${JSON.stringify(files.items.map(item=>item.description).join("\n"))}, "保留文件操作原有提示");
           requireCondition(rowFile.querySelector(".command-text").textContent === "修改 2 个文件" && !rowFile.querySelector(".record-summary"),"文件操作只显示一行");
+          records.set("file",{...fixtureRecords[0],kind:"file",id:"file",fileView:${JSON.stringify(files)}});
+          expanded.add("file");
+          renderList(false);
+          checkRefresh("file");
+          outputExpanded.add("file");
           expanded.add("fields");
           const rowFields = renderRecord({...fixtureRecords[0],id:"fields",explanation:${JSON.stringify(fields)}});
           list.replaceChildren(rowFile,rowFields);
           (${checkBullets})(rowFields.querySelector(".record-summary"));
+          const fetchApi=hana.api.fetch;
+          let release;
+          hana.api.fetch=(path,init)=>path==="/bind" && JSON.parse(init.body).sessionId==="C" ? new Promise(resolve=>release=resolve) : fetchApi(path,init);
+          const old=chooseSession({sessionId:"C"});
+          requireCondition(!outputExpanded.has("file") && !originalExpanded.has(fixtureRecords[0].id),"跨会话同号继承展开状态");
+          await chooseSession(fixtureSession);
+          const before=feedback.textContent;
+          release(Response.json({error:"C bind error"},{status:500}));
+          await old;
+          requireCondition(activeSession.sessionId==="fixture" && feedback.textContent===before,"旧绑定覆盖新会话");
           document.body.dataset.qa='PASS';
         } catch(error) {document.body.dataset.qa='FAIL:'+error.message;}
       },100);

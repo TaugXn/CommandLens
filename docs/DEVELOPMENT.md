@@ -28,7 +28,7 @@ CI 运行回归、生成客户端一致性检查、Edge 界面测试、Windows �
 
 发布前统一根包、Hana manifest、DSH 子包和 Codex MCP 的版本。提交后从对应提交重新构建；校验两种 ZIP、规则和许可。在草稿中附上两种 ZIP、官方打包器生成的 Hana `.entry.json` 和 `SHA256SUMS.txt`。逐项核对版本、身份、文件名、大小和摘要后发布正式版并设为 Latest，再验证匿名下载、首次安装和 DSH 仓库地址安装。实际桌面验收与自动测试分别记录。Claude 使用代码检查和隔离集成测试验收。
 
-解释器的 `EXPLANATION_VERSION` 与产品版本独立。提高它后，原文完整且 Shell 已知的历史终端记录会按有效词典重新解释。原文保存上限 8,000 字符；输出 500 字符，超长保留末尾；记录最多保留 7 天、400 条。原生文件工具由动作模板生成说明。当前解释版本为 14。Codex 两种面板和 Hana 保留待选择的新版提示，Claude Code 和 DSH 沿用三秒计时。
+解释器的 `EXPLANATION_VERSION` 与产品版本独立。提高它后，原文完整且 Shell 已知的历史终端记录会按有效词典重新解释。原文保存上限 8,000 字符；输出 500 字符，超长保留末尾；记录最多保留 7 天、400 条。原生文件工具由动作模板生成说明。Windows Hook 的七天限制作用于可见记录。闲置期间过期文件可能仍在磁盘，下次写入会清理过期文件。当前解释版本为 15。Codex 两种面板和 Hana 保留待选择的新版提示，Claude Code 和 DSH 沿用三秒计时。
 
 随包原始词典与可编辑的 `builtin.md`、`custom.md` 都使用 `version: 1`。`builtin.version` 记录已交付版本。升级覆盖默认文件，`custom.md` 保持原样，`rules-state.json` 保存上次有效解析结果。Hana 原双区和 DSH 旧单文件只用于首次迁移。DSH 构建脚本把解析器、共用读写逻辑和原始规则编入服务端 `dictionary.mjs`。修改后运行 `npm run build:dsh`，不要手改生成文件。
 

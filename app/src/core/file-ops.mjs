@@ -1,4 +1,4 @@
-const actionLabels = { create: "新建", write: "写入", modify: "修改", delete: "删除", move: "移动", rename: "重命名", moveRename: "移动并重命名" };
+const actionLabels = { create: "新建", write: "写入", modify: "修改", delete: "删除", move: "移动", rename: "重命名", moveRename: "移动并重命名", pathChange: "变更路径" };
 
 function pathKey(value, windows) {
   const pathname = windows ? value.replaceAll("\\", "/") : value;
@@ -14,9 +14,13 @@ function pathKey(value, windows) {
 
 function fileName(value, windows) { return value.split(windows ? /[\\/]/ : "/").at(-1) || value; }
 
-function moveAction(from, to, windows) {
+function moveAction(from, to, windows, keyOf, workdir) {
+  const platform = value => /^[a-z]:[\\/]|^\\\\|^\/\//i.test(value) ? "windows" : value?.startsWith("/") ? "posix" : "";
+  const source = platform(from) || platform(workdir);
+  const target = platform(to) || platform(workdir);
+  if (source !== target) return "pathChange";
   const directory = (value) => value.slice(0, Math.max(value.lastIndexOf("/"), windows ? value.lastIndexOf("\\") : -1) + 1);
-  const sameDirectory = pathKey(directory(from), windows) === pathKey(directory(to), windows);
+  const sameDirectory = keyOf(directory(from)) === keyOf(directory(to));
   if (sameDirectory) return "rename";
   return fileName(from, windows) === fileName(to, windows) ? "move" : "moveRename";
 }
@@ -27,18 +31,19 @@ export function fileActionSummary(item) {
   if (action === "write") return `写入文件「${path}」${note ? `，${note}` : ""}`;
   if (action === "modify") return `修改文件「${path}」的内容${note ? `，${note}` : ""}`;
   if (action === "delete") return `删除文件「${path}」`;
+  if (action === "pathChange") return `原路径「${path}」，目标路径「${targetPath}」`;
   if (action === "rename") return `将「${path}」重命名为「${targetPath}」`;
   return `将文件从「${path}」移至「${targetPath}」${action === "moveRename" ? "，并更改文件名" : ""}`;
 }
 
 // Paths belong to the host filesystem, not necessarily the panel's platform.
 export function filePresentation(actions, incomplete = false, workdir = "") {
-  const windows = /^[a-z]:[\\/]|^\\\\/i.test(workdir) || actions.some((item) => /^[a-z]:[\\/]|^\\\\/i.test(item.path));
+  const windows = /^[a-z]:[\\/]|^\\\\/i.test(workdir) || actions.some((item) => /^[a-z]:[\\/]|^\\\\/i.test(item.path) || /^[a-z]:[\\/]|^\\\\/i.test(item.targetPath));
   const keyOf = (value) => pathKey(workdir && !(windows ? /^[a-z]:[\\/]|^[\\/]/i : /^\//).test(value) ? `${workdir}/${value}` : value, windows);
   const groups = [];
   for (const entry of actions) {
     if (typeof entry.path !== "string" || !entry.path || !actionLabels[entry.action]) continue;
-    const action = entry.targetPath ? moveAction(entry.path, entry.targetPath, windows) : entry.action;
+    const action = entry.targetPath ? moveAction(entry.path, entry.targetPath, windows, keyOf, workdir) : entry.action;
     const item = { ...entry, action, label: actionLabels[action] };
     const keys = [keyOf(item.path), ...(item.targetPath ? [keyOf(item.targetPath)] : [])];
     const matches = groups.filter((group) => keys.some((key) => group.keys.has(key)));

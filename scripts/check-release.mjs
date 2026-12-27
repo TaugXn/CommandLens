@@ -82,6 +82,15 @@ try {
       const kind = hana ? "hana" : "windows";
       const files = unpack(bytes, hana ? "" : name.slice(0, -4) + "/");
       validateFiles(files, kind, CURRENT_VERSION);
+      for (const missing of files.keys()) {
+        if (!/\.(?:js|mjs|css|html)$/.test(missing)) continue;
+        const damaged = new Map(files);
+        damaged.delete(missing);
+        const metadata = JSON.parse(files.get("release.json"));
+        metadata.files = metadata.files.filter(file => file !== missing);
+        damaged.set("release.json", Buffer.from(JSON.stringify(metadata)));
+        assert.throws(() => validateFiles(damaged, kind, CURRENT_VERSION), /文件清单/, missing);
+      }
       const expected = await readFile(new URL(`./${kind}-files.txt`, import.meta.url), "utf8");
       assert.deepEqual([...files.keys()].sort(), expected.trim().split(/\r?\n/), name + " 文件清单发生变化");
       assert.deepEqual(files.get("LICENSE"), await readFile(path.join(root, "LICENSE")));

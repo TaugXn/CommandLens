@@ -55,7 +55,7 @@ export const examples = [
   ["jq '.items[]' data.json", "bash", /items.*逐项/, null],
   ["stat a.txt", "bash", /a.txt.*属性/, null],
   ["file a.txt", "bash", /a.txt.*类型/, null],
-  ["ps -ef", "bash", /所有进程.*完整/, null],
+  ["ps -ef", "bash", /所有进程.*详细/, null],
   ["pnpm exec eslint src", "bash", /项目环境.*eslint/, /执行/],
   ["npm uninstall lodash", "bash", /移除.*lodash/, /依赖/],
   ["pip list --format=json", "bash", /Python 包.*JSON/, null],

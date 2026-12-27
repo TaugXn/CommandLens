@@ -19,7 +19,8 @@ async function update(background, isCurrent) {
       replaceRecordList(list, JSON.parse(json));
       previous = json;
     }
-    setStatus(list.childElementCount ? "" : "当前会话暂无记录");
+    const warning = decodeURIComponent(response.headers.get("X-CommandLens-Warning") || "");
+    setStatus(warning || (list.childElementCount ? "" : "当前会话暂无记录"));
     return changed;
   } catch {
     if (isCurrent()) setStatus("无法读取当前会话", true);

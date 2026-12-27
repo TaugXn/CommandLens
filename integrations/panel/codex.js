@@ -95,8 +95,10 @@ async function update(background, isCurrent) {
       replaceRecordList(list, current ? records : []);
       previousRecords = recordData;
     }
-    setStatus(current ? (records.length ? "" : "当前会话暂无记录")
-      : sessions.length ? "请选择要查看的会话" : "暂无记录。等待命令或文件操作。");
+    const issues = result._meta.issues;
+    const warning = [issues?.missing && "尚未找到会话日志",issues?.denied && "无权读取日志 " + issues.denied + " 项", issues?.unreadable && "日志读取异常 " + issues.unreadable + " 项"].filter(Boolean).join("，");
+    setStatus(warning || (current ? (records.length ? "" : "当前会话暂无记录")
+      : sessions.length ? "请选择要查看的会话" : "暂无记录。等待命令或文件操作。"));
     return changed;
   } catch {
     if (requestId === updateId && isCurrent()) setStatus("读取会话失败，将自动重试。", true);
@@ -107,7 +109,7 @@ async function connect() {
   try {
     await call("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "CommandLens", version: "2.1.0" },
+      appInfo: { name: "CommandLens", version: "2.2.0" },
       appCapabilities: {},
     });
     post({ method: "ui/notifications/initialized" });

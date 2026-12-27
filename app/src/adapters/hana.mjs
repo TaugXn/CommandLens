@@ -81,16 +81,22 @@ function hanaFileResult(event) {
 export function compactHanaFileEvent(event, limit) {
   const input = fileToolInput("hana", event.toolName, event.args);
   return { ...event, args: undefined,
-    ...(input ? { fileInput: { ...input, rawCommand: input.rawCommand.slice(0, limit), commandTruncated: input.rawCommand.length > limit } } : {}),
+    ...(input ? { fileInput: { ...input, rawCommand: input.rawCommand.slice(0, limit).replace(/[\uD800-\uDBFF]$/, ""), commandTruncated: input.rawCommand.length > limit } } : {}),
     ...(event.type === "tool_execution_end" ? { result: { fileOutcome: hanaFileResult(event) } } : { result: undefined }) };
 }
 
 export function createHanaAdapter() {
   const stdinCalls = new Map();
 
-  return function normalizeHanaToolEvent(event, sessionPath, identity, records, explain) {
+  normalizeHanaToolEvent.forget = root => {
+    for (const [key,item] of stdinCalls) if (!root || item.root === root) stdinCalls.delete(key);
+  };
+  return normalizeHanaToolEvent;
+
+  function normalizeHanaToolEvent(event, sessionPath, identity, records, explain) {
     if (!event || !identity || !sessionPath || !identity.rootSessionId || !identity.sessionId) return null;
     if (!["tool_execution_start", "tool_execution_update", "tool_execution_end"].includes(event.type)) return null;
+    records = records.filter(record => !record.rootSessionId || record.rootSessionId === identity.rootSessionId);
     const toolName = typeof event.toolName === "string" ? event.toolName : "";
     const args = event.args && typeof event.args === "object" ? event.args : {};
     const isStart = event.type === "tool_execution_start";
@@ -118,16 +124,21 @@ export function createHanaAdapter() {
     }
 
     if (toolName === "write_stdin") {
-      if (isStart) {
-        const processId = processIdOf(args, {}, {});
-        if (callId && processId) stdinCalls.set(`${identity.sessionId}\u0000${callId}`, processId);
+      const key = JSON.stringify([identity.rootSessionId, identity.sessionId, callId]);
+      const now = Date.now();
+      for (const [id,item] of stdinCalls) if (now > item.until) stdinCalls.delete(id);
+      if (isStart && !identity.finishing && callId) {
+        const record = findProcessRecord(records,identity.sessionId,processIdOf(args,{},{}));
+        if (record) stdinCalls.set(key,{record,root:identity.rootSessionId,until:now+3600000});
         return null;
       }
       if (!isEnd || !callId) return null;
-      const processId = processIdOf(args, exec, backgroundTask) ?? stdinCalls.get(`${identity.sessionId}\u0000${callId}`) ?? null;
-      stdinCalls.delete(`${identity.sessionId}\u0000${callId}`);
+      const poll = stdinCalls.get(key);
+      stdinCalls.delete(key);
+      if (identity.finishing && !poll) return null;
+      const processId = processIdOf(args, exec, backgroundTask) ?? poll?.record.processId;
       const record = findProcessRecord(records, identity.sessionId, processId);
-      if (!record) return null;
+      if (!record || poll && (poll.record !== record || poll.root !== identity.rootSessionId)) return null;
       const output = outputText(exec, result, details, false);
       const exitCode = Number.isInteger(exec.exitCode) ? exec.exitCode : Number.isInteger(details.exitCode) ? details.exitCode : null;
       const hostTruncated = hostOutputTruncated(exec, details, output);

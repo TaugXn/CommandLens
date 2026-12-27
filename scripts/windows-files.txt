@@ -32,6 +32,7 @@ integrations/dsh/rules-service.mjs
 integrations/dsh/rules.mjs
 integrations/dsh/update.mjs
 integrations/dsh/updates.mjs
+integrations/hooks/antigravity.mjs
 integrations/hooks/capture.main.mjs
 integrations/hooks/capture.mjs
 integrations/hooks/codex-transcript.mjs

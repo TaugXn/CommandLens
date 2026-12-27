@@ -20,7 +20,7 @@ export function panelRecord(record) {
     details: record.explanation.details,
     effects: Array.isArray(record.explanation.effects) ? record.explanation.effects : [],
     commandTruncated: record.commandTruncated,
-    status: statusLabels[record.status],
+    status: record.awaitingConfirmation && record.status==="pending" ? "待确认" : statusLabels[record.status],
     exitCode: record.exitCode,
     output: record.output,
     outputTruncated: record.outputTruncated || record.hostOutputTruncated,
@@ -53,6 +53,7 @@ export function commandRecords(sessionId, events, rules) {
       input.command = event.rawCommand;
       input.truncated = event.commandTruncated === true;
     }
+    if (event.awaitingConfirmation) input.awaitingConfirmation = true;
     if (event.shell && !["auto", "unknown"].includes(canonicalShell(event.shell))) input.shell = event.shell;
     if (event.explanation?.summary) input.explanation = event.explanation;
     latest.set(event.commandId, input);
@@ -65,14 +66,16 @@ export function commandRecords(sessionId, events, rules) {
     const input = latest.get(record.commandId);
     const shell = input.shell ?? record.shell;
     const fullCommand = input.command ?? record.command;
-    let explanation = input.explanation ?? { summary: "", details: [] };
+    let explanation = input.explanation ?? (input.truncated
+      ? { label: "查看", title: "命令原文不完整", summary: "命令原文不完整，无法可靠解释。", details: [] }
+      : { summary: "", details: [] });
     if (!input.truncated && fullCommand && ["powershell", "bash"].includes(canonicalShell(shell))) {
       try { explanation = explain(fullCommand, shell); }
       catch { explanation = input.explanation ?? record.explanation; }
     }
     return {
-      ...record, shell, fullCommand, explanation, ruleVersion: explanation.ruleVersion ?? record.ruleVersion,
-      commandTruncated: record.commandTruncated || input.truncated === true,
+      ...record, shell, fullCommand, explanation, ...(input.awaitingConfirmation ? {awaitingConfirmation:true} : {}), ruleVersion: explanation.ruleVersion ?? record.ruleVersion,
+      commandTruncated: input.command ? input.truncated === true : record.commandTruncated,
       status: record.status === "unknown" && reportedSuccess.has(record.commandId) ? "succeeded" : record.status,
     };
   });

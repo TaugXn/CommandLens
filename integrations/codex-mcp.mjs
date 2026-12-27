@@ -1,15 +1,19 @@
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { ruleAction, ruleActions, ruleInfo } from "./rule-actions.mjs";
-import { recentCodexSessions, recentCommands, ruleFiles } from "./hooks/store.mjs";
+import { codexTranscripts } from "./hooks/codex-transcript.mjs";
+import { antigravityView, recentCodexSessions, recentCommands, ruleFiles } from "./hooks/store.mjs";
 import { panelRecord } from "./records.mjs";
 
 import { windowsUpdater } from "./update.mjs";
 import { validAction } from "../app/src/core/updates.mjs";
 
-const updates = windowsUpdater("codex");
-const version = "2.1.0";
-const uri = "ui://command-lens/codex";
+const antigravity = process.argv[2] === "--antigravity";
+const observer = antigravity ? (await import("./hooks/antigravity.mjs")).createObserver() : null;
+observer?.start();
+const updates = windowsUpdater(antigravity ? "antigravity" : "codex");
+const version = "2.2.0";
+const uri = antigravity ? "ui://command-lens/antigravity" : "ui://command-lens/codex";
 const mimeType = "text/html;profile=mcp-app";
 const resource = { uri, name: "命令透镜", mimeType };
 const ui = { resourceUri: uri, visibility: ["app"] };
@@ -55,7 +59,7 @@ async function panelHtml() {
   const updatesUi = await readFile(new URL("../app/ui/assets/updates.mjs", import.meta.url), "utf8");
   const explanation = await readFile(new URL("../app/ui/assets/explanation.mjs", import.meta.url), "utf8");
   const js = [explanation, box, list, polling, updatesUi, controls, app].join("\n").replace(/^import .*;\r?\n|^export (?=function )/gm, "");
-  return html.replace("<!-- styles -->", () => `<style>${css}</style>`)
+  return html.replace("Codex 会话",antigravity ? "Antigravity 会话" : "Codex 会话").replace("<!-- styles -->", () => `<style>${css}</style>`)
     .replace("<!-- script -->", () => `<script>${js}</script>`);
 }
 
@@ -97,11 +101,19 @@ async function handle(method, params) {
         || (Object.hasOwn(args, "sessionId") && (typeof args.sessionId !== "string" || !args.sessionId.trim()))) {
         throw invalidParams();
       }
-      const sessions = await recentCodexSessions();
+      if (observer) {
+        const loaded = await (await ruleFiles()).load();
+        const {sessions,records,issues} = await antigravityView(observer,args.sessionId,loaded.rules);
+        return {content:[],_meta:{sessions,records:records.map(panelRecord),issues,rules:ruleInfo(loaded)}};
+      }
+      let scan;
+      const issues = {};
+      const discover = () => scan ??= codexTranscripts(args.sessionId,issues);
+      const sessions = await recentCodexSessions(discover);
       const loaded = await (await ruleFiles()).load();
       const records = sessions.some(({ id }) => id === args.sessionId)
-        ? (await recentCommands("codex", args.sessionId, loaded.rules)).map(panelRecord) : [];
-      return { content: [], _meta: { sessions, records, rules: ruleInfo(loaded) } };
+        ? (await recentCommands("codex", args.sessionId, loaded.rules, discover)).map(panelRecord) : [];
+      return { content: [], _meta: { sessions, records, rules: ruleInfo(loaded), ...(Object.keys(issues).length ? {issues} : {}) } };
     }
     default: throw { code: -32601, message: "Method not found" };
   }
@@ -126,3 +138,4 @@ for await (const line of input) {
     send({ id: request.id, error: Number.isInteger(error.code) ? error : { code: -32603, message: "读取本地面板失败。" } });
   }
 }
+observer?.close();

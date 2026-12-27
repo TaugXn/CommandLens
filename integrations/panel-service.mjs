@@ -68,7 +68,7 @@ if ($env:COMMANDLENS_PANEL_ACTION -eq 'install') {
 `;
   execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], {
     env: { ...process.env, COMMANDLENS_PANEL_ACTION: action, COMMANDLENS_PANEL_COMMAND: encoded },
-    windowsHide: true,
+    windowsHide: true, timeout: 15_000,
     stdio: ["ignore", "ignore", "inherit"],
   });
 }
@@ -89,9 +89,15 @@ export async function installPanelService(configFile) {
   const config = await ensurePanelConfig(configFile);
   const address = panelAddress(config);
   if ((await fetch(`${address}health`, { signal: AbortSignal.timeout(300), redirect: "error" }).catch(() => null))?.status === 204) {
-    await uninstallPanelService(configFile);
+    return address;
   }
-  controlTask("install", configFile);
+  try { controlTask("install", configFile); }
+  catch (error) {
+    if (error.code !== "ETIMEDOUT") throw error;
+    const health = await fetch(address+"health",{signal:AbortSignal.timeout(1000),redirect:"error"}).catch(()=>null);
+    if (health?.status === 204) return address;
+    throw new Error("登录任务操作超时，面板未就绪，请检查任务状态后重试。");
+  }
   for (let attempt = 0; attempt < 30; attempt++) {
     const result = await fetch(`${address}health`, { signal: AbortSignal.timeout(300), redirect: "error" }).catch(() => null);
     if (result?.status === 204) return address;

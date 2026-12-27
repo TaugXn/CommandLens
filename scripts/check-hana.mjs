@@ -19,7 +19,7 @@ const oldRows = ["old-record", "old-clipped", "old-shell-unknown"].map((commandI
   id: "a\u0000" + commandId, commandId, rootSessionId: "a", sessionId: "a", sequence: index + 1,
   shell: index === 2 ? "auto" : "pwsh", commandTruncated: index === 1, command: "ping 127.0.0.1",
   startedAt: Date.now() - 5000, revision: index + 1, status: "succeeded", exitCode: 0, output:"fixture output", source:"main",
-  ruleVersion: 13, explanation: { label:"检查", title:"旧说明", summary:"旧摘要", summaryLines:["旧说明"], effects:[], details:[], ruleIds:[], ruleVersion:13 },
+  ruleVersion: 14, explanation: { label:"检查", title:"旧说明", summary:"旧摘要", summaryLines:["旧说明"], effects:[], details:[], ruleIds:[], ruleVersion: 14 },
 }));
 storage.set("commandlens.state.v1", { version: 1, customRules: [oldRule], records: oldRows,
   activeRootId: "a", bindings: [{ sessionId: "a", sessionPath: "stale", lastBoundAt: 1 }, { sessionId: "a", sessionPath: paths.a, lastBoundAt: 2 }] });
@@ -53,7 +53,7 @@ await app.apply({
     get: (path, handler) => routes.set("GET " + path, handler),
     post: (path, handler) => routes.set("POST " + path, handler),
   }); return receipt(); }},
-  tasks: {list: () => { if (!taskAccess) throw Error("denied"); return tasks; }, get: (id) => tasks.find(task => task.taskId === id) ?? null},
+  tasks: {list: () => { if (taskAccess === "offline") throw Error("unavailable"); if (!taskAccess) throw Error("denied"); return tasks; }, get: (id) => tasks.find(task => task.taskId === id) ?? null},
   logger: {error: console.error, warn: console.warn, info: () => {}},
 });
 const route = (key, body) => routes.get(key)({
@@ -113,7 +113,7 @@ assert.match(await readFile(rulesPath, "utf8"), /旧笔记/);
 const {records: migratedRecords} = await snapshot();
 const migrated = structuredClone(migratedRecords.find(record => record.commandId === "old-record"));
 assert.equal(migrated.explanation.summary, "检查 能否连接 127.0.0.1");
-assert.equal(migrated.ruleVersion, 14);
+assert.equal(migrated.ruleVersion, 15);
 for (const key of ["command","output","startedAt","source","status","exitCode"]) assert.equal(migrated[key],oldRows[0][key]);
 assert.equal((await route("POST /rules/reload")).status, 200);
 assert.equal((await snapshot()).records.find(record=>record.commandId === "old-record").revision, migrated.revision);
@@ -193,9 +193,15 @@ assert.ok(!(await snapshot()).records.some(row => row.sessionId === "child"));
 await bind("a");
 assert.equal((await snapshot()).records.find(row => row.commandId === "finish-late")?.status, "succeeded");
 assert.ok(!(await snapshot()).records.some(row => row.commandId === "outside"));
+taskAccess = "offline";
+await bind("a");
+assert.match((await snapshot()).trackingNotice, /暂时无法读取/);
+const beforeRetry = Date.now;
+Date.now = () => beforeRetry() + 16000;
 taskAccess = false;
 await bind("a");
 assert.match((await snapshot()).trackingNotice, /权限/);
+Date.now = beforeRetry;
 observe(patch, paths.a);
 start("child", "denied-child");
 await settle();

@@ -7,7 +7,7 @@ import { createRuleFiles } from "../../app/src/core/rule-files.mjs";
 import { parseRuleMarkdown } from "../../app/src/core/explain.mjs";
 import { MAX_COMMAND_LENGTH, MAX_OUTPUT_LENGTH, MAX_RECORDS, RECORD_RETENTION_MS } from "../../app/src/core/lifecycle.mjs";
 import { commandRecords } from "../records.mjs";
-import { codexTranscripts, enrichCodexEvents } from "./codex-transcript.mjs";
+import { codexTranscripts, enrichCodexEvents, hookTranscript } from "./codex-transcript.mjs";
 
 export const dataRoot = process.env.COMMANDLENS_DATA_DIR || path.join(process.env.LOCALAPPDATA || homedir(), "CommandLens");
 const digest = (id) => createHash("sha256").update(id).digest("hex");
@@ -43,8 +43,8 @@ async function writeEvent(file, event, original) {
   try {
     const output = event.output?.slice(-MAX_OUTPUT_LENGTH);
     const outputTruncated = event.hostOutputTruncated === true || event.output?.length > MAX_OUTPUT_LENGTH;
-    const raw = event.kind === "file" && typeof event.rawCommand === "string"
-      ? { rawCommand: event.rawCommand.slice(0, MAX_COMMAND_LENGTH), commandTruncated: event.commandTruncated === true || event.rawCommand.length > MAX_COMMAND_LENGTH } : {};
+    const raw = !original && typeof event.rawCommand === "string"
+      ? { rawCommand: event.rawCommand.slice(0, MAX_COMMAND_LENGTH).replace(/[\uD800-\uDBFF]$/, ""), commandTruncated: event.commandTruncated === true || event.rawCommand.length > MAX_COMMAND_LENGTH } : {};
     await writeFile(temp, JSON.stringify({ ...event, ...raw, output, hostOutputTruncated: outputTruncated }), { flag: "wx" });
     if (original) {
       await utimes(temp, original.mtime / 1000, original.mtime / 1000);
@@ -77,11 +77,14 @@ async function readEvent({ file, mtime }) {
   return event;
 }
 
-async function listEvents(dir, prefix = "", includeCleared = false) {
+async function listEvents(dir, prefix = "", includeCleared = false, boundaries) {
   const names = await readdir(dir).catch((error) => {
     if (error.code === "ENOENT") return [];
     throw error;
   });
+  if (boundaries) for (const name of names) {
+    if (/^[a-f0-9]{64}\.boundary$/.test(name)) boundaries.add(name.slice(0,64));
+  }
   const files = names.filter((name) => name.startsWith(prefix) && (eventFile.test(name) || (includeCleared && clearedFile.test(name))));
   const entries = await Promise.all(files.map(async (name) => {
     const file = path.join(dir, name);
@@ -89,6 +92,29 @@ async function listEvents(dir, prefix = "", includeCleared = false) {
     return info?.isFile() ? { file, name, mtime: info.mtimeMs } : null;
   }));
   return entries.filter(Boolean).sort((a, b) => b.mtime - a.mtime);
+}
+
+const observerGenerations = new WeakMap();
+
+export async function antigravityView(observer, sessionId, rules) {
+  const generation = await readFile(path.join(dataRoot, "antigravity", "generation"), "utf8").catch(error => {
+    if (error.code !== "ENOENT") throw error;
+    return "";
+  });
+  if (observerGenerations.get(observer) !== generation) {
+    if (generation || observerGenerations.has(observer)) await observer.invalidate();
+    observerGenerations.set(observer, generation);
+  }
+  const {events,issues} = await observer.scan();
+  const visible = (await visibleEvents(events,"antigravity")).slice(-MAX_RECORDS);
+  const groups = new Map();
+  for (const event of visible) {
+    const id = event.sessionId;
+    groups.set(id,{id,updatedAt:Math.max(event.endedAt ?? event.startedAt,groups.get(id)?.updatedAt ?? 0)});
+  }
+  const sessions = [...groups.values()].sort((a,b)=>b.updatedAt-a.updatedAt);
+  const records = sessionId ? commandRecords(sessionId,visible,rules) : [];
+  return {sessions,records,issues};
 }
 
 export async function clearRecords(host, sessionId) {
@@ -100,31 +126,75 @@ export async function clearRecords(host, sessionId) {
   });
   const commands = new Set(names.filter((name) => name.startsWith(prefix) && eventFile.test(name))
     .map((name) => path.join(dir, name.split(".")[0])));
+  if (host === "antigravity") {
+    const {createObserver} = await import("./antigravity.mjs");
+    const {events,issues} = await createObserver(undefined, sessionId).scan();
+    if (issues.incomplete) throw new Error("日志末行尚未完整写入，未执行清空。请稍后重试。");
+    if (issues.missing) throw new Error("会话日志缺失，未执行清空。请在日志恢复后重试。");
+    if (issues.denied || issues.unreadable) throw new Error("部分会话无法读取，请检查日志后重试清空。");
+    for (const event of events) if (!sessionId || event.sessionId === sessionId)
+      commands.add(path.join(dir,digest(event.sessionId)+"-"+digest(event.commandId)));
+  }
   if (host === "codex") {
-    for (const session of await codexTranscripts()) {
+    const issues = {};
+    const nativeSessions = await codexTranscripts(sessionId, issues, Boolean(sessionId));
+    if (issues.denied || issues.unreadable) throw new Error("日志未能完整读取，请检查后重试清空。");
+    for (const session of nativeSessions) {
       if (sessionId && session.sessionId !== sessionId) continue;
       for (const event of session.events) commands.add(path.join(dir, `${digest(session.sessionId)}-${digest(event.commandId)}`));
     }
   }
-  if (commands.size) await mkdir(dir, { recursive: true });
+  if (host === "codex") {
+    // Hook-supplied rollouts outside sessions must be inspected before removing the pointers.
+    const paths = new Set();
+    for (const name of names) {
+      if (!name.startsWith(prefix) || !eventFile.test(name)) continue;
+      const file = path.join(dir,name);
+      const event = await readEvent({ file, mtime:(await stat(file)).mtimeMs });
+      if (!event?.transcriptPath || !event.sessionId || sessionId && event.sessionId !== sessionId || paths.has(event.transcriptPath)) continue;
+      paths.add(event.transcriptPath);
+      const native = await hookTranscript(event, true);
+      if (native === null) {
+        await writeFile(path.join(dir,digest(event.sessionId)+".boundary"),String(Date.now()));
+        continue;
+      }
+      for (const row of native) for (const id of [row.commandId,row.nativeCommandId]) {
+        if (id) commands.add(path.join(dir,digest(event.sessionId)+"-"+digest(id)));
+      }
+    }
+  }
+  if (commands.size || host === "antigravity") await mkdir(dir, { recursive: true });
   // Keep only identifiers for recently cleared calls so a late Hook cannot restore their content.
   await Promise.all([...commands].map(async (base) => {
     await writeFile(`${base}.cleared`, "");
     await Promise.all([rm(`${base}.start.json`, { force: true }), rm(`${base}.end.json`, { force: true })]);
   }));
+  if (host === "antigravity") await writeFile(path.join(dir, "generation"), randomUUID());
 }
 
-async function visibleCodexEvents(events) {
+async function visibleEvents(events,host = "codex") {
   const cutoff = Date.now() - RECORD_RETENTION_MS;
   const checks = await Promise.all(events.map(async (event) =>
     (event.startedAt ?? event.endedAt ?? Date.now()) >= cutoff
-      && !await isCleared(path.join(dataRoot, "codex", `${digest(event.sessionId)}-${digest(event.commandId)}.cleared`))
-      && (!event.nativeCommandId || !await isCleared(path.join(dataRoot, "codex", `${digest(event.sessionId)}-${digest(event.nativeCommandId)}.cleared`)))));
+      && !await isCleared(path.join(dataRoot, host, `${digest(event.sessionId)}-${digest(event.commandId)}.cleared`))
+      && (!event.nativeCommandId || !await isCleared(path.join(dataRoot, host, `${digest(event.sessionId)}-${digest(event.nativeCommandId)}.cleared`)))));
   return events.filter((_, index) => checks[index]);
 }
 
-export async function recentCodexSessions() {
-  const entries = await listEvents(path.join(dataRoot, "codex"));
+async function clearBoundary(sessionId) {
+  const file = path.join(dataRoot, "codex", digest(sessionId) + ".boundary");
+  try {
+    const timestamp = Number(await readFile(file, "utf8"));
+    return timestamp >= Date.now() - RECORD_RETENTION_MS ? timestamp : 0;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return 0;
+  }
+}
+
+export async function recentCodexSessions(discover = codexTranscripts) {
+  const boundaries = new Set();
+  const entries = await listEvents(path.join(dataRoot, "codex"), "", false, boundaries);
   const sessions = new Map();
   const cutoff = Date.now() - RECORD_RETENTION_MS;
   for (const { file, name, mtime } of entries.slice(0, MAX_RECORDS * 2)) {
@@ -133,12 +203,17 @@ export async function recentCodexSessions() {
     if (sessions.has(sessionKey)) continue;
     const event = await readEvent({ file, mtime });
     if (typeof event?.sessionId !== "string" || !event.sessionId || digest(event.sessionId) !== sessionKey) continue;
+    if (boundaries.has(sessionKey) && event.type !== "command.submitted") {
+      const boundary = await clearBoundary(event.sessionId);
+      if (boundary && !(event.startedAt > boundary)) continue;
+    }
     sessions.set(sessionKey, { id: event.sessionId, workdir: event.workdir, updatedAt: mtime });
   }
-  for (const session of await codexTranscripts()) {
-    const events = await visibleCodexEvents(session.events);
-    if (!events.length) continue;
+  for (const session of await discover()) {
     const key = digest(session.sessionId);
+    const boundary = boundaries.has(key) ? await clearBoundary(session.sessionId) : 0;
+    const events = await visibleEvents(boundary ? session.events.filter(e => e.startedAt > boundary) : session.events);
+    if (!events.length) continue;
     const previous = sessions.get(key);
     const updatedAt = Math.max(...events.map((event) => event.endedAt ?? event.startedAt), previous?.updatedAt ?? 0);
     sessions.set(key, { id: session.sessionId, workdir: session.workdir ?? previous?.workdir, updatedAt });
@@ -155,7 +230,7 @@ export async function ruleFiles() {
   return files;
 }
 
-export async function recentCommands(host, sessionId, rules) {
+export async function recentCommands(host, sessionId, rules, discover = codexTranscripts) {
   if (typeof sessionId !== "string" || !sessionId) return [];
   const entries = await listEvents(path.join(dataRoot, host), `${digest(sessionId)}-`);
   const events = await Promise.all(entries.filter((entry) => entry.mtime >= Date.now() - RECORD_RETENTION_MS)
@@ -165,7 +240,11 @@ export async function recentCommands(host, sessionId, rules) {
     || (a.startedAt ?? a.endedAt) - (b.startedAt ?? b.endedAt));
   rules ??= (await (await ruleFiles()).load()).rules;
   if (host !== "codex") return commandRecords(sessionId, matched, rules);
-  const native = (await codexTranscripts()).filter((session) => session.sessionId === sessionId).flatMap((session) => session.events);
-  const enriched = await enrichCodexEvents(matched, sessionId, native.length ? native : undefined);
-  return commandRecords(sessionId, await visibleCodexEvents(enriched), rules);
+  const native = (await discover()).filter((session) => session.sessionId === sessionId).flatMap((session) => session.events);
+  const boundary = await clearBoundary(sessionId);
+  // Keep an orphan Post isolated until a new start establishes its identity.
+  const starts = new Set(matched.filter(e => e.type === "command.submitted").map(e => e.commandId));
+  const safe = boundary ? matched.filter(e => starts.has(e.commandId) || e.startedAt > boundary) : matched;
+  const enriched = await enrichCodexEvents(safe, sessionId, native.length ? native : undefined, boundary);
+  return commandRecords(sessionId, await visibleEvents(enriched), rules);
 }

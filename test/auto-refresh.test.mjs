@@ -194,7 +194,7 @@ test("browser panels reduce idle reads and preserve rows while hidden, then catc
     addEventListener: (name, handler) => handlers.set(name, handler), removeEventListener: name => handlers.delete(name) };
   new Script(browserSource).runInNewContext({ mountRuleControls: () => () => {}, document,
     window: { location: { search: "?session=fixture" }, addEventListener: (name, handler) => handlers.set(name, handler) },
-    fetch: async url => { if (url === "./rules") return {ok:true, json:async()=>({})}; reads++; return {ok: true, text: async () => JSON.stringify(rows)}; },
+    fetch: async url => { if (url === "./rules") return {ok:true, json:async()=>({})}; reads++; return {ok: true, headers: new Headers(), text: async () => JSON.stringify(rows)}; },
     setTimeout: (callback, delay) => { timers.set(++nextId, { callback, at: now + delay }); return nextId; }, clearTimeout: id => timers.delete(id),
     replaceRecordList: (target, value) => { target.rows = value; renders++; },
   });

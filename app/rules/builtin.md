@@ -1136,7 +1136,7 @@
       "shell": "any",
       "command": "git",
       "subcommand": "push",
-      "summary": "推送当前分支到默认远端",
+      "summary": "向远端推送引用",
       "parameters": {
         "-C": "指定C选项的值",
         "-c": "指定c选项的值",
@@ -1146,6 +1146,8 @@
       "switches": [
         "-n",
         "--force",
+        "--mirror",
+        "-u", "--set-upstream", "--atomic", "--all", "--branches", "--follow-tags", "--prune",
         "--force-with-lease",
         "--tags",
         "--dry-run",
@@ -1457,6 +1459,7 @@
       "subcommand": "config",
       "summary": "查看或设置指定 Git 配置",
       "parameters": {
+        "--file": "配置文件", "-f": "配置文件", "--default": "缺省值", "--type": "值类型",
         "-C": "指定C选项的值",
         "-c": "指定c选项的值",
         "--git-dir": "指定git-dir选项的值",
@@ -1469,7 +1472,9 @@
         "--global",
         "--local",
         "--system",
-        "--unset"
+        "--unset", "--unset-all", "--add", "--replace-all", "--edit", "-e",
+        "--rename-section", "--remove-section", "--get-all", "--get-regexp", "--get-urlmatch",
+        "--bool", "--int", "--path", "--worktree"
       ],
       "effects": [
         "写入模式会更改配置"
@@ -1488,6 +1493,7 @@
         "--work-tree": "指定work-tree选项的值"
       },
       "switches": [
+        "--show-current",
         "--list",
         "-a",
         "--all",
@@ -1692,6 +1698,8 @@
       "subcommand": "clean",
       "summary": "清理 Git 未跟踪文件",
       "parameters": {
+        "--exclude": "排除匹配模式",
+        "-e": "排除匹配模式",
         "-C": "指定工作目录",
         "-c": "指定配置或输出格式",
         "--git-dir": "指定 Git 数据目录",
@@ -2153,6 +2161,7 @@
         "-mindepth": "指定mindepth条件"
       },
       "switches": [
+        "-empty",
         "-delete"
       ],
       "effects": [
@@ -2773,6 +2782,8 @@
         "--extension": "筛选扩展名"
       },
       "switches": [
+        "-g",
+        "--glob",
         "-H",
         "--hidden",
         "-I",
@@ -2904,6 +2915,9 @@
       "subcommand": "install",
       "summary": "向当前 Python 环境安装软件包",
       "parameters": {
+        "--prefix": "安装前缀",
+        "--target": "安装目录",
+        "-t": "安装目录",
         "-r": "指定依赖清单",
         "--requirement": "指定依赖清单",
         "-e": "指定e选项的值",

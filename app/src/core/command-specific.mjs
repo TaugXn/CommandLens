@@ -35,7 +35,7 @@ function readArguments(base, shell) {
       dynamic.add("-" + conditional[1].toLowerCase());
       continue;
     }
-    const value = staticValue(token);
+    const value = base.ruleId === "git-config" && token.quoted && token.value === "" && !token.dynamic ? "" : staticValue(token);
     if (value === null) { unknown = true; ambiguous = true; continue; }
     if (subcommand[0]?.startsWith("-") && value === subcommand[0]) { subcommand = subcommand.slice(1); continue; }
     if (forwards && !subcommand.length && positions.length) { positions.push(value); continue; }
@@ -47,7 +47,9 @@ function readArguments(base, shell) {
       // GNU sed's optional backup suffix must be attached to -i.
       if (match.command === "sed" && /^-i./.test(value)) { store("-i", value.slice(2)); continue; }
       if (match.command === "sed" && ["-i", "--in-place"].includes(name)) { store(name, attached.join("=")); continue; }
-      if (parameters.has(name)) {
+      if (base.ruleId === "git-push" && name === "--force-with-lease" && attached.length) {
+        store(name, attached.join("="));
+      } else if (parameters.has(name)) {
         const argument = attached.length ? attached.join(native ? "=" : ":") : staticValue(args[++index]);
         if (argument === null || argument === undefined) unknown = true;
         else if (match.command === "git" && subcommand.length && ["-C", "-c"].includes(name)) {
@@ -109,6 +111,63 @@ export function enhanceKnownCommand(base, shell) {
     base = { ...base, effects: ["访问网络", ...(file && file !== "-" ? [`将响应写入「${file}」，同名文件可能被覆盖`] : [])] };
   }
   const hasTarget = p.length || get("-path","-literalpath","-filepath");
+  if (id === "git-push") {
+    const remote = p[0] || "默认远端";
+    const preview = has("-n","--dry-run");
+    const leases = has("--force","-f") ? [] : a.all("--force-with-lease");
+    const targets = leases.filter(value => typeof value === "string").map(value => {
+      const [ref, expected] = value.split(":");
+      return ref + (expected === undefined ? "" : "（预期值 " + (expected || "不存在") + "）");
+    });
+    const lease = targets.length ? "，强制推送租约指定 " + targets.join("、")
+      : leases.length && !p.slice(1).some(spec => spec.startsWith("+")) ? "，仅在远端引用符合预期时强制推送" : "";
+    const push = (verb, title, summary, effects = base.effects) => {
+      a.action = [verb, title];
+      return describe((preview ? "仅预演：" : "") + summary, preview ? ["预演仍可能联系远端"] : effects);
+    };
+    if (a.unknown && has("--mirror")) return push("镜像同步", "远端未确定", "镜像同步，远端未确定", ["可能强制更新并删除远端多余引用"]);
+    if (has("--mirror")) return push("镜像同步", "到 " + remote, "镜像同步 refs/ 下的分支、标签和远端跟踪引用到 " + remote,
+      ["可能强制更新并删除远端多余引用"]);
+    if (a.unknown) return push("推送", "到远端（范围未确定）", "尝试向远端推送，范围未确定");
+    const scope = has("--all","--branches") ? "全部分支" : has("--tags") ? "全部标签" : "配置指定的引用";
+    const actions = [];
+    for (let i = 1; i < p.length; i++) {
+      const spec = p[i];
+      const ref = spec === "tag" && p[i+1] ? "refs/tags/" + p[++i] : spec.replace(/^\+?:?/,"");
+      const name = ref.replace(/^refs\/tags\//,"标签 ").replace(/^refs\/heads\//,"分支 ");
+      if (has("--delete","-d") || /^\+?:./.test(spec)) actions.push(["删除", remote + " 上的" + (/^refs\/(tags|heads)\//.test(ref) ? "" : "引用 ") + name]);
+      else actions.push([spec.startsWith("+") || has("--force","-f") ? "强制更新" : "推送", (name || "匹配的分支") + " 到 " + remote]);
+    }
+    if (!actions.length) actions.push([has("--force","-f") ? "强制更新" : "推送",scope + "到 " + remote]);
+    const [verb, title] = actions[0];
+    const rest = actions.slice(1).map(pair=>"，" + pair.join(" ")).join("") + (has("--tags") && p[1] ? "，包括全部标签" : has("--follow-tags") ? "，包括相关附注标签" : "") +
+      (has("--prune") ? "，可能删除远端多余引用" : "") + (has("-u","--set-upstream") ? "，设置上游跟踪" : "");
+    const summary = (verb === "推送" && !p[1] && scope === "全部标签" ? "推送所有标签到 " + remote : verb + " " + title) + rest + lease;
+    const effects = lease || has("--prune") || actions.some(([v])=>v!=="推送") ? ["可能" + summary] : base.effects;
+    return push(verb,title + rest,summary,has("-u","--set-upstream") ? [...effects,"更改本地上游跟踪配置"] : effects);
+  }
+  if (id === "git-config") {
+    const [action,...args] = p;
+    const modern = ["get","list","set","unset","rename-section","remove-section","edit"].includes(action);
+    const [key,value] = modern ? args : p;
+    const file = get("--file","-f");
+    const scope = file ? "文件 " + file + " 中的" : has("--global") ? "全局" : has("--system") ? "系统" :
+      has("--worktree") ? "当前工作树" : has("--local") ? "当前仓库" : "";
+    if (a.unknown) {
+      a.action = ["处理","Git 配置（操作未确定）"];
+      return describe("Git 配置操作未确定",["可能更改 Git 配置"]);
+    }
+    const verb = has("--unset","--unset-all","--remove-section") || ["unset","remove-section"].includes(action) ? "删除" :
+      has("--rename-section") || action === "rename-section" ? "重命名" :
+      has("--edit","-e") || action === "edit" ? "编辑" : has("--add") ? "添加" :
+      has("--replace-all") || action === "set" ? "设置" :
+      has("--get","--list","-l","--get-all","--get-regexp","--get-urlmatch") || ["get","list"].includes(action) || value == null ? "查看" : "设置";
+    const label = key === "user.name" ? "提交用户名（user.name）" : key === "user.email" ? "提交邮箱（user.email）" : key;
+    a.action = [verb,(scope ? scope + " " : "") + "Git 配置" + (key ? " " + key : "")];
+    const detail = ["设置","添加","重命名"].includes(verb) && value != null ? " 为 " + (value || "空字符串") : "";
+    return describe(verb + scope + " Git 配置" + (key ? "：" + (verb==="设置" ? label : key) : "") +
+      detail, verb==="查看" ? [] : ["更改" + (scope || "当前仓库") + " Git 配置"]);
+  }
   if (a.unknown && id !== "git-commit" && !(hasTarget && ["ps-get-content","ps-out-file","ps-add-content","ps-set-content","ps-remove-item"].includes(id))) return base;
 
   const target = get("-literalpath", "-path", "-filepath") ?? (p.length ? p.join("、") : null);
@@ -199,8 +258,8 @@ export function enhanceKnownCommand(base, shell) {
   if (id === "bash-export") return describe(p.length ? `设置并导出环境变量：${p.join("、")}` : "查看已导出的环境变量", []);
   if (id === "bash-test") return describe(`检查${has("-f") ? ` ${p[0]} 是否为存在的普通文件` : has("-d") ? ` ${p[0]} 是否为存在的目录` : has("-e") ? ` ${p[0]} 是否存在` : `条件 ${p.join(" ")} 是否成立`}`, []);
   if (id === "bash-find") return describe(`在 ${p[0] ?? "."} 及子目录中查找${get("-type") === "f" ? "文件" : get("-type") === "d" ? "目录" : "路径"}${get("-name", "-iname") ? `，名称匹配 ${get("-name", "-iname")}` : ""}${has("-delete") ? "，删除匹配项" : ""}${get("-maxdepth") ? `，最多 ${get("-maxdepth")} 层` : ""}`, has("-delete") ? ["删除匹配到的路径"] : []);
-  if (id === "fd") return describe(`在 ${p[1] ?? "当前目录"} 及子目录中查找${get("-t", "--type") === "f" ? "文件" : get("-t", "--type") === "d" ? "目录" : "路径"}${p[0] ? `，名称匹配 ${p[0]}` : ""}${get("-e", "--extension") ? `，扩展名 ${get("-e", "--extension")}` : ""}${has("-H", "--hidden") ? "，包括隐藏项" : ""}${has("-I", "--no-ignore") ? "，包括被忽略项" : ""}`, []);
-  if (id === "bash-sort") return describe(`将 ${p.join("、") || "标准输入"} 的文本行${has("-n", "--numeric-sort") ? "按数值" : ""}${has("-r", "--reverse") ? "倒序" : "排序"}${has("-u", "--unique") ? "并去重" : ""}${get("-o", "--output") ? `，写入并覆盖 ${get("-o", "--output")}` : ""}`, get("-o", "--output") ? [`写入并覆盖 ${get("-o", "--output")}`] : []);
+  if (id === "fd") return describe(`在 ${p[1] ?? "当前目录"} 及子目录中查找${get("-t", "--type") === "f" ? "文件" : get("-t", "--type") === "d" ? "目录" : "路径"}${p[0] ? `，名称匹配${has("-g","--glob") ? "通配符" : "正则表达式"} ${p[0]}` : ""}${get("-e", "--extension") ? `，扩展名 ${get("-e", "--extension")}` : ""}${has("-H", "--hidden") ? "，包括隐藏项" : ""}${has("-I", "--no-ignore") ? "，包括被忽略项" : ""}`, []);
+  if (id === "bash-sort") return describe(`将 ${p.join("、") || "标准输入"} 的文本行${has("-n", "--numeric-sort") ? "按数值" : ""}${has("-r", "--reverse") ? has("-n","--numeric-sort") ? "降序排列" : "按文本降序排列" : "排序"}${has("-u", "--unique") ? "并去重" : ""}${get("-o", "--output") ? `，写入并覆盖 ${get("-o", "--output")}` : ""}`, get("-o", "--output") ? [`写入并覆盖 ${get("-o", "--output")}`] : []);
   if (id === "bash-tr") return describe(has("-d", "--delete") ? `删除输入中匹配 ${p[0] ?? "指定集合"} 的字符` : `将输入中的 ${p[0] ?? "指定字符"} 转换为 ${p[1] ?? "指定字符"}${has("-s", "--squeeze-repeats") ? "，合并重复字符" : ""}`, []);
   if (id === "bash-tee") return describe(`输出输入文本，同时${has("-a", "--append") ? "追加到" : "写入并覆盖"} ${p.join("、") || "指定文件"}`, [`${has("-a", "--append") ? "追加到" : "写入并覆盖"} ${p.join("、") || "指定文件"}`]);
   if (id === "bash-diff") return describe(`比较 ${p[0] ?? "第一个输入"} 与 ${p[1] ?? "第二个输入"} 的内容${has("-r", "--recursive") ? "，包括子目录" : ""}`, []);
@@ -219,9 +278,9 @@ export function enhanceKnownCommand(base, shell) {
   if (id.startsWith("git-")) {
     const object = p.join("、"), all = object || "当前项目";
     if (id === "git-commit") return describe(`${has("--amend") ? "修改最近一次提交" : "新建 Git 本地提交"}${get("-m","--message") ? `，说明“${get("-m","--message")}”` : has("--amend") && has("--no-edit") ? "，沿用原提交说明" : ""}${has("--no-verify") ? "，跳过提交钩子" : ""}`);
-    if (["git-push", "git-pull"].includes(id)) return describe(`${pre}${id === "git-push" ? has("--delete", "-d") ? `删除 ${p[0] || "默认远端"} 远端的 ${p.slice(1).join("、") || "指定"} 分支` : `${force}推送 ${p[1] || "当前分支"} 到 ${p[0] || "默认远端"}` : `从 ${p[0] || "默认远端"} 获取 ${p[1] || "跟踪分支"} 并${has("--rebase") ? "变基整合" : "整合提交"}`}${has("--ff-only") ? "，仅允许快进" : ""}${has("--force-with-lease") ? "，仅在远端引用符合预期时强制推送" : ""}${has("--tags") ? "，包括标签" : ""}`, pre ? ["预演仍可能联系远端"] : base.effects);
+    if (id === "git-pull") return describe(`${pre}从 ${p[0] || "默认远端"} 拉取 ${p[1] || "跟踪分支"} 并${has("--rebase") ? "变基整合" : "整合到当前分支"}${has("--ff-only") ? "，仅允许快进" : ""}`, pre ? ["预演仍可能联系远端"] : base.effects);
     if (["git-switch","git-checkout"].includes(id) && has("--detach")) return describe(`切换到提交 ${object || "HEAD"}，脱离当前分支`);
-    if (id === "git-checkout") return describe(a.paths.length ? `从 ${p.length > a.paths.length ? p[0] : "暂存区"} 恢复 ${a.paths.join("、")} 的工作区内容` : `${has("-b", "-B") ? "新建并切换到" : "切换到"} Git 分支或提交 ${get("-b", "-B") ?? (object || "指定目标")}${force ? "，强制覆盖冲突改动" : ""}`);
+    if (id === "git-checkout") return describe(a.paths.length ? `从 ${p.length > a.paths.length ? p[0] : "暂存区"} 恢复 ${a.paths.join("、")} 的工作区内容` : `${has("-b", "-B") ? "新建并切换到 Git 分支" : "切换到"} ${get("-b", "-B") ?? (object || "指定目标")}${force ? "，强制覆盖冲突改动" : ""}`);
     if (id === "git-ls-files") return describe(`列出 ${all} 中${has("--others", "-o") ? "未跟踪" : has("--modified", "-m") ? "已修改" : "Git 跟踪"}的文件`, []);
     if (id === "git-check-ignore") return describe(`检查 ${object || "输入路径"} 是否被 Git 忽略${has("-v", "--verbose") ? "，显示匹配规则" : ""}`, []);
     if (id === "git-grep") return describe(`在 ${p.slice(1).join("、") || "Git 跟踪文件"} 中搜索“${get("-e") ?? p[0] ?? "指定模式"}”${has("-n") ? "，显示行号" : ""}`, []);
@@ -232,12 +291,6 @@ export function enhanceKnownCommand(base, shell) {
     if (id === "git-describe") return describe(`用${has("--tags") ? "附近标签" : "附近引用"}描述 Git 提交 ${object || "HEAD"}`, []);
     if (id === "git-init") return describe(`初始化 Git 仓库：${object || "当前目录"}${has("--bare") ? "，创建无工作区仓库" : ""}`);
     if (id === "git-clone") return describe(`克隆 Git 仓库 ${p[0] || "指定仓库"}${p[1] ? ` 到 ${p[1]}` : ""}${get("--depth") ? `，仅获取最近 ${get("--depth")} 层历史` : ""}`);
-    if (id === "git-config" && p.length === 2 && !has("--get","--unset","--list","-l")) {
-      const scope = has("--global") ? "全局" : has("--system") ? "系统" : "当前仓库";
-      const key = p[0] === "user.name" ? "提交用户名（user.name）" : p[0] === "user.email" ? "提交邮箱（user.email）" : p[0];
-      return describe("设置 Git " + scope + key + " 为 " + p[1], ["更改" + scope + " Git 配置"]);
-    }
-    if (id === "git-config") return describe(`${has("--get", "--list", "-l") || p.length < 2 && !has("--unset") ? "查看" : has("--unset") ? "删除" : "设置"}${has("--global") ? "全局" : has("--system") ? "系统" : "当前仓库"} Git 配置${object ? `：${object}` : ""}`, has("--get", "--list", "-l") || p.length < 2 && !has("--unset") ? [] : base.effects);
     if (id === "git-branch") return describe(`${has("-d", "-D", "--delete") ? `${has("-D") ? "强制" : ""}删除` : has("-m", "-M") ? "重命名" : p.length && !has("--list", "-r", "--remotes", "-a", "--all") ? "新建" : "查看"}${has("-a","--all") ? "本地和远程跟踪" : has("-r", "--remotes") ? "远端跟踪" : "本地"} Git 分支${object ? `：${object}` : ""}${has("-M") ? "，允许覆盖同名分支" : ""}`, p.length && !has("--list", "-r", "--remotes", "-a", "--all") ? base.effects : []);
     if (id === "git-switch") {
       const branch = get("-c","-C","--create","--force-create");
@@ -518,7 +571,7 @@ export function enhanceKnownCommand(base, shell) {
     return describe(`从${p.length > 1 ? quoted(p.slice(1)) : "标准输入"}的 JSON 数据中提取 ${field[1]} 字段${field[2] ? "，逐项输出" : ""}${has("-r", "--raw-output") ? "，字符串以文本形式输出" : ""}${has("-c", "--compact-output") ? "，每条结果压缩为一行" : ""}`, []);
   }
   if (["bash-stat", "bash-file"].includes(id) && p.length) return describe(`查看${at}的${id === "bash-stat" ? "文件属性" : "文件类型"}${get("-c", "--format") ? `，使用格式「${get("-c", "--format")}」` : ""}${has("-i", "--mime") ? "，显示 MIME 类型和编码" : ""}${has("-L", "--dereference") ? "，跟随符号链接" : ""}`, []);
-  if (id === "bash-ps" && has("-e", "-A", "a")) return describe(`查看所有进程${has("-f", "u") ? "的完整信息" : ""}`, []);
+  if (id === "bash-ps" && has("-e", "-A", "a")) return describe(`查看所有进程${has("-f", "u") ? "的详细信息" : ""}`, []);
   if (id === "bash-ps" && get("-p", "--pid")) return describe(`查看进程 ID 为「${get("-p", "--pid")}」的进程${get("-o", "--format") ? `，显示字段「${get("-o", "--format")}」` : ""}`, []);
   if (id === "bash-ps" && p.length === 1 && ["aux", "ax", "a"].includes(p[0])) return describe(`查看${p[0] === "a" ? "带终端的" : "所有"}进程${p[0].includes("u") ? "，包含用户和资源使用信息" : ""}`, []);
   if (id === "pip-list") return describe(`列出${has("--outdated") ? "可更新的" : "已安装的"} Python 包${get("--format") ? `，以 ${get("--format").toUpperCase()} 格式输出` : ""}`,

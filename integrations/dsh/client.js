@@ -449,7 +449,7 @@ function bashEscapedLength(source, index) {
 }
 
 function bashWord(source, start, one = false) {
-  const contexts = [], substitutions = [];
+  const contexts = [], substitutions = [], guards = [];
   let inner = -1, innerDepth;
   let value = "";
   let quoted = false;
@@ -476,16 +476,22 @@ function bashWord(source, start, one = false) {
     }
     if (char === context || char === "'" && context === "$'") {
       if (inner >= 0 && contexts.length === innerDepth) {
-        substitutions.push(source.slice(inner, cursor));
+        const body = source.slice(inner, cursor);
+        substitutions.push(guards.length ? { body, guards: guards.slice() } : body);
         inner = -1;
         if (one) { contexts.pop(); cursor++; break; }
       }
+      if (guards.at(-1)?.depth === contexts.length) guards.pop();
       contexts.pop();
     } else if (!literal && char === "$" && (next === "(" || next === "{" || next === "'" && context !== '"')) {
       if (next === "'") quoted = true;
       else dynamic = true;
       variable ||= next === "{";
       contexts.push(next === "(" ? ")" : next === "{" ? "}" : "$'");
+      if (next === "{" && inner < 0) {
+        const guard = /^([A-Za-z_]\w*)(:?[-+=?])/.exec(source.slice(cursor+2));
+        if (guard) guards.push({name:guard[1],operator:guard[2],depth:contexts.length});
+      }
       if (next === "(" && inner < 0) { inner = cursor + 2; innerDepth = contexts.length; }
       cursor += 2;
       continue;
@@ -739,7 +745,7 @@ function readArguments(base, shell) {
       dynamic.add("-" + conditional[1].toLowerCase());
       continue;
     }
-    const value = staticValue(token);
+    const value = base.ruleId === "git-config" && token.quoted && token.value === "" && !token.dynamic ? "" : staticValue(token);
     if (value === null) { unknown = true; ambiguous = true; continue; }
     if (subcommand[0]?.startsWith("-") && value === subcommand[0]) { subcommand = subcommand.slice(1); continue; }
     if (forwards && !subcommand.length && positions.length) { positions.push(value); continue; }
@@ -751,7 +757,9 @@ function readArguments(base, shell) {
       // GNU sed's optional backup suffix must be attached to -i.
       if (match.command === "sed" && /^-i./.test(value)) { store("-i", value.slice(2)); continue; }
       if (match.command === "sed" && ["-i", "--in-place"].includes(name)) { store(name, attached.join("=")); continue; }
-      if (parameters.has(name)) {
+      if (base.ruleId === "git-push" && name === "--force-with-lease" && attached.length) {
+        store(name, attached.join("="));
+      } else if (parameters.has(name)) {
         const argument = attached.length ? attached.join(native ? "=" : ":") : staticValue(args[++index]);
         if (argument === null || argument === undefined) unknown = true;
         else if (match.command === "git" && subcommand.length && ["-C", "-c"].includes(name)) {
@@ -813,6 +821,63 @@ function enhanceKnownCommand(base, shell) {
     base = { ...base, effects: ["访问网络", ...(file && file !== "-" ? [`将响应写入「${file}」，同名文件可能被覆盖`] : [])] };
   }
   const hasTarget = p.length || get("-path","-literalpath","-filepath");
+  if (id === "git-push") {
+    const remote = p[0] || "默认远端";
+    const preview = has("-n","--dry-run");
+    const leases = has("--force","-f") ? [] : a.all("--force-with-lease");
+    const targets = leases.filter(value => typeof value === "string").map(value => {
+      const [ref, expected] = value.split(":");
+      return ref + (expected === undefined ? "" : "（预期值 " + (expected || "不存在") + "）");
+    });
+    const lease = targets.length ? "，强制推送租约指定 " + targets.join("、")
+      : leases.length && !p.slice(1).some(spec => spec.startsWith("+")) ? "，仅在远端引用符合预期时强制推送" : "";
+    const push = (verb, title, summary, effects = base.effects) => {
+      a.action = [verb, title];
+      return describe((preview ? "仅预演：" : "") + summary, preview ? ["预演仍可能联系远端"] : effects);
+    };
+    if (a.unknown && has("--mirror")) return push("镜像同步", "远端未确定", "镜像同步，远端未确定", ["可能强制更新并删除远端多余引用"]);
+    if (has("--mirror")) return push("镜像同步", "到 " + remote, "镜像同步 refs/ 下的分支、标签和远端跟踪引用到 " + remote,
+      ["可能强制更新并删除远端多余引用"]);
+    if (a.unknown) return push("推送", "到远端（范围未确定）", "尝试向远端推送，范围未确定");
+    const scope = has("--all","--branches") ? "全部分支" : has("--tags") ? "全部标签" : "配置指定的引用";
+    const actions = [];
+    for (let i = 1; i < p.length; i++) {
+      const spec = p[i];
+      const ref = spec === "tag" && p[i+1] ? "refs/tags/" + p[++i] : spec.replace(/^\+?:?/,"");
+      const name = ref.replace(/^refs\/tags\//,"标签 ").replace(/^refs\/heads\//,"分支 ");
+      if (has("--delete","-d") || /^\+?:./.test(spec)) actions.push(["删除", remote + " 上的" + (/^refs\/(tags|heads)\//.test(ref) ? "" : "引用 ") + name]);
+      else actions.push([spec.startsWith("+") || has("--force","-f") ? "强制更新" : "推送", (name || "匹配的分支") + " 到 " + remote]);
+    }
+    if (!actions.length) actions.push([has("--force","-f") ? "强制更新" : "推送",scope + "到 " + remote]);
+    const [verb, title] = actions[0];
+    const rest = actions.slice(1).map(pair=>"，" + pair.join(" ")).join("") + (has("--tags") && p[1] ? "，包括全部标签" : has("--follow-tags") ? "，包括相关附注标签" : "") +
+      (has("--prune") ? "，可能删除远端多余引用" : "") + (has("-u","--set-upstream") ? "，设置上游跟踪" : "");
+    const summary = (verb === "推送" && !p[1] && scope === "全部标签" ? "推送所有标签到 " + remote : verb + " " + title) + rest + lease;
+    const effects = lease || has("--prune") || actions.some(([v])=>v!=="推送") ? ["可能" + summary] : base.effects;
+    return push(verb,title + rest,summary,has("-u","--set-upstream") ? [...effects,"更改本地上游跟踪配置"] : effects);
+  }
+  if (id === "git-config") {
+    const [action,...args] = p;
+    const modern = ["get","list","set","unset","rename-section","remove-section","edit"].includes(action);
+    const [key,value] = modern ? args : p;
+    const file = get("--file","-f");
+    const scope = file ? "文件 " + file + " 中的" : has("--global") ? "全局" : has("--system") ? "系统" :
+      has("--worktree") ? "当前工作树" : has("--local") ? "当前仓库" : "";
+    if (a.unknown) {
+      a.action = ["处理","Git 配置（操作未确定）"];
+      return describe("Git 配置操作未确定",["可能更改 Git 配置"]);
+    }
+    const verb = has("--unset","--unset-all","--remove-section") || ["unset","remove-section"].includes(action) ? "删除" :
+      has("--rename-section") || action === "rename-section" ? "重命名" :
+      has("--edit","-e") || action === "edit" ? "编辑" : has("--add") ? "添加" :
+      has("--replace-all") || action === "set" ? "设置" :
+      has("--get","--list","-l","--get-all","--get-regexp","--get-urlmatch") || ["get","list"].includes(action) || value == null ? "查看" : "设置";
+    const label = key === "user.name" ? "提交用户名（user.name）" : key === "user.email" ? "提交邮箱（user.email）" : key;
+    a.action = [verb,(scope ? scope + " " : "") + "Git 配置" + (key ? " " + key : "")];
+    const detail = ["设置","添加","重命名"].includes(verb) && value != null ? " 为 " + (value || "空字符串") : "";
+    return describe(verb + scope + " Git 配置" + (key ? "：" + (verb==="设置" ? label : key) : "") +
+      detail, verb==="查看" ? [] : ["更改" + (scope || "当前仓库") + " Git 配置"]);
+  }
   if (a.unknown && id !== "git-commit" && !(hasTarget && ["ps-get-content","ps-out-file","ps-add-content","ps-set-content","ps-remove-item"].includes(id))) return base;
 
   const target = get("-literalpath", "-path", "-filepath") ?? (p.length ? p.join("、") : null);
@@ -903,8 +968,8 @@ function enhanceKnownCommand(base, shell) {
   if (id === "bash-export") return describe(p.length ? `设置并导出环境变量：${p.join("、")}` : "查看已导出的环境变量", []);
   if (id === "bash-test") return describe(`检查${has("-f") ? ` ${p[0]} 是否为存在的普通文件` : has("-d") ? ` ${p[0]} 是否为存在的目录` : has("-e") ? ` ${p[0]} 是否存在` : `条件 ${p.join(" ")} 是否成立`}`, []);
   if (id === "bash-find") return describe(`在 ${p[0] ?? "."} 及子目录中查找${get("-type") === "f" ? "文件" : get("-type") === "d" ? "目录" : "路径"}${get("-name", "-iname") ? `，名称匹配 ${get("-name", "-iname")}` : ""}${has("-delete") ? "，删除匹配项" : ""}${get("-maxdepth") ? `，最多 ${get("-maxdepth")} 层` : ""}`, has("-delete") ? ["删除匹配到的路径"] : []);
-  if (id === "fd") return describe(`在 ${p[1] ?? "当前目录"} 及子目录中查找${get("-t", "--type") === "f" ? "文件" : get("-t", "--type") === "d" ? "目录" : "路径"}${p[0] ? `，名称匹配 ${p[0]}` : ""}${get("-e", "--extension") ? `，扩展名 ${get("-e", "--extension")}` : ""}${has("-H", "--hidden") ? "，包括隐藏项" : ""}${has("-I", "--no-ignore") ? "，包括被忽略项" : ""}`, []);
-  if (id === "bash-sort") return describe(`将 ${p.join("、") || "标准输入"} 的文本行${has("-n", "--numeric-sort") ? "按数值" : ""}${has("-r", "--reverse") ? "倒序" : "排序"}${has("-u", "--unique") ? "并去重" : ""}${get("-o", "--output") ? `，写入并覆盖 ${get("-o", "--output")}` : ""}`, get("-o", "--output") ? [`写入并覆盖 ${get("-o", "--output")}`] : []);
+  if (id === "fd") return describe(`在 ${p[1] ?? "当前目录"} 及子目录中查找${get("-t", "--type") === "f" ? "文件" : get("-t", "--type") === "d" ? "目录" : "路径"}${p[0] ? `，名称匹配${has("-g","--glob") ? "通配符" : "正则表达式"} ${p[0]}` : ""}${get("-e", "--extension") ? `，扩展名 ${get("-e", "--extension")}` : ""}${has("-H", "--hidden") ? "，包括隐藏项" : ""}${has("-I", "--no-ignore") ? "，包括被忽略项" : ""}`, []);
+  if (id === "bash-sort") return describe(`将 ${p.join("、") || "标准输入"} 的文本行${has("-n", "--numeric-sort") ? "按数值" : ""}${has("-r", "--reverse") ? has("-n","--numeric-sort") ? "降序排列" : "按文本降序排列" : "排序"}${has("-u", "--unique") ? "并去重" : ""}${get("-o", "--output") ? `，写入并覆盖 ${get("-o", "--output")}` : ""}`, get("-o", "--output") ? [`写入并覆盖 ${get("-o", "--output")}`] : []);
   if (id === "bash-tr") return describe(has("-d", "--delete") ? `删除输入中匹配 ${p[0] ?? "指定集合"} 的字符` : `将输入中的 ${p[0] ?? "指定字符"} 转换为 ${p[1] ?? "指定字符"}${has("-s", "--squeeze-repeats") ? "，合并重复字符" : ""}`, []);
   if (id === "bash-tee") return describe(`输出输入文本，同时${has("-a", "--append") ? "追加到" : "写入并覆盖"} ${p.join("、") || "指定文件"}`, [`${has("-a", "--append") ? "追加到" : "写入并覆盖"} ${p.join("、") || "指定文件"}`]);
   if (id === "bash-diff") return describe(`比较 ${p[0] ?? "第一个输入"} 与 ${p[1] ?? "第二个输入"} 的内容${has("-r", "--recursive") ? "，包括子目录" : ""}`, []);
@@ -923,9 +988,9 @@ function enhanceKnownCommand(base, shell) {
   if (id.startsWith("git-")) {
     const object = p.join("、"), all = object || "当前项目";
     if (id === "git-commit") return describe(`${has("--amend") ? "修改最近一次提交" : "新建 Git 本地提交"}${get("-m","--message") ? `，说明“${get("-m","--message")}”` : has("--amend") && has("--no-edit") ? "，沿用原提交说明" : ""}${has("--no-verify") ? "，跳过提交钩子" : ""}`);
-    if (["git-push", "git-pull"].includes(id)) return describe(`${pre}${id === "git-push" ? has("--delete", "-d") ? `删除 ${p[0] || "默认远端"} 远端的 ${p.slice(1).join("、") || "指定"} 分支` : `${force}推送 ${p[1] || "当前分支"} 到 ${p[0] || "默认远端"}` : `从 ${p[0] || "默认远端"} 获取 ${p[1] || "跟踪分支"} 并${has("--rebase") ? "变基整合" : "整合提交"}`}${has("--ff-only") ? "，仅允许快进" : ""}${has("--force-with-lease") ? "，仅在远端引用符合预期时强制推送" : ""}${has("--tags") ? "，包括标签" : ""}`, pre ? ["预演仍可能联系远端"] : base.effects);
+    if (id === "git-pull") return describe(`${pre}从 ${p[0] || "默认远端"} 拉取 ${p[1] || "跟踪分支"} 并${has("--rebase") ? "变基整合" : "整合到当前分支"}${has("--ff-only") ? "，仅允许快进" : ""}`, pre ? ["预演仍可能联系远端"] : base.effects);
     if (["git-switch","git-checkout"].includes(id) && has("--detach")) return describe(`切换到提交 ${object || "HEAD"}，脱离当前分支`);
-    if (id === "git-checkout") return describe(a.paths.length ? `从 ${p.length > a.paths.length ? p[0] : "暂存区"} 恢复 ${a.paths.join("、")} 的工作区内容` : `${has("-b", "-B") ? "新建并切换到" : "切换到"} Git 分支或提交 ${get("-b", "-B") ?? (object || "指定目标")}${force ? "，强制覆盖冲突改动" : ""}`);
+    if (id === "git-checkout") return describe(a.paths.length ? `从 ${p.length > a.paths.length ? p[0] : "暂存区"} 恢复 ${a.paths.join("、")} 的工作区内容` : `${has("-b", "-B") ? "新建并切换到 Git 分支" : "切换到"} ${get("-b", "-B") ?? (object || "指定目标")}${force ? "，强制覆盖冲突改动" : ""}`);
     if (id === "git-ls-files") return describe(`列出 ${all} 中${has("--others", "-o") ? "未跟踪" : has("--modified", "-m") ? "已修改" : "Git 跟踪"}的文件`, []);
     if (id === "git-check-ignore") return describe(`检查 ${object || "输入路径"} 是否被 Git 忽略${has("-v", "--verbose") ? "，显示匹配规则" : ""}`, []);
     if (id === "git-grep") return describe(`在 ${p.slice(1).join("、") || "Git 跟踪文件"} 中搜索“${get("-e") ?? p[0] ?? "指定模式"}”${has("-n") ? "，显示行号" : ""}`, []);
@@ -936,12 +1001,6 @@ function enhanceKnownCommand(base, shell) {
     if (id === "git-describe") return describe(`用${has("--tags") ? "附近标签" : "附近引用"}描述 Git 提交 ${object || "HEAD"}`, []);
     if (id === "git-init") return describe(`初始化 Git 仓库：${object || "当前目录"}${has("--bare") ? "，创建无工作区仓库" : ""}`);
     if (id === "git-clone") return describe(`克隆 Git 仓库 ${p[0] || "指定仓库"}${p[1] ? ` 到 ${p[1]}` : ""}${get("--depth") ? `，仅获取最近 ${get("--depth")} 层历史` : ""}`);
-    if (id === "git-config" && p.length === 2 && !has("--get","--unset","--list","-l")) {
-      const scope = has("--global") ? "全局" : has("--system") ? "系统" : "当前仓库";
-      const key = p[0] === "user.name" ? "提交用户名（user.name）" : p[0] === "user.email" ? "提交邮箱（user.email）" : p[0];
-      return describe("设置 Git " + scope + key + " 为 " + p[1], ["更改" + scope + " Git 配置"]);
-    }
-    if (id === "git-config") return describe(`${has("--get", "--list", "-l") || p.length < 2 && !has("--unset") ? "查看" : has("--unset") ? "删除" : "设置"}${has("--global") ? "全局" : has("--system") ? "系统" : "当前仓库"} Git 配置${object ? `：${object}` : ""}`, has("--get", "--list", "-l") || p.length < 2 && !has("--unset") ? [] : base.effects);
     if (id === "git-branch") return describe(`${has("-d", "-D", "--delete") ? `${has("-D") ? "强制" : ""}删除` : has("-m", "-M") ? "重命名" : p.length && !has("--list", "-r", "--remotes", "-a", "--all") ? "新建" : "查看"}${has("-a","--all") ? "本地和远程跟踪" : has("-r", "--remotes") ? "远端跟踪" : "本地"} Git 分支${object ? `：${object}` : ""}${has("-M") ? "，允许覆盖同名分支" : ""}`, p.length && !has("--list", "-r", "--remotes", "-a", "--all") ? base.effects : []);
     if (id === "git-switch") {
       const branch = get("-c","-C","--create","--force-create");
@@ -1222,7 +1281,7 @@ function enhanceKnownCommand(base, shell) {
     return describe(`从${p.length > 1 ? quoted(p.slice(1)) : "标准输入"}的 JSON 数据中提取 ${field[1]} 字段${field[2] ? "，逐项输出" : ""}${has("-r", "--raw-output") ? "，字符串以文本形式输出" : ""}${has("-c", "--compact-output") ? "，每条结果压缩为一行" : ""}`, []);
   }
   if (["bash-stat", "bash-file"].includes(id) && p.length) return describe(`查看${at}的${id === "bash-stat" ? "文件属性" : "文件类型"}${get("-c", "--format") ? `，使用格式「${get("-c", "--format")}」` : ""}${has("-i", "--mime") ? "，显示 MIME 类型和编码" : ""}${has("-L", "--dereference") ? "，跟随符号链接" : ""}`, []);
-  if (id === "bash-ps" && has("-e", "-A", "a")) return describe(`查看所有进程${has("-f", "u") ? "的完整信息" : ""}`, []);
+  if (id === "bash-ps" && has("-e", "-A", "a")) return describe(`查看所有进程${has("-f", "u") ? "的详细信息" : ""}`, []);
   if (id === "bash-ps" && get("-p", "--pid")) return describe(`查看进程 ID 为「${get("-p", "--pid")}」的进程${get("-o", "--format") ? `，显示字段「${get("-o", "--format")}」` : ""}`, []);
   if (id === "bash-ps" && p.length === 1 && ["aux", "ax", "a"].includes(p[0])) return describe(`查看${p[0] === "a" ? "带终端的" : "所有"}进程${p[0].includes("u") ? "，包含用户和资源使用信息" : ""}`, []);
   if (id === "pip-list") return describe(`列出${has("--outdated") ? "可更新的" : "已安装的"} Python 包${get("--format") ? `，以 ${get("--format").toUpperCase()} 格式输出` : ""}`,
@@ -1829,6 +1888,7 @@ function readOperation(step, select) {
   const a = step.options;
   const path = a.get("-literalpath", "-path") || a.positions[0];
   if (!path || a.unknown || a.positions.length > 1 || select?.unknown || select?.positions.length || a.has("-raw") && select) return;
+  if (select?.has("-first") && select.has("-last")) return;
   const head = a.get("-totalcount", "-head", "-first") ?? select?.get("-first");
   const tail = a.get("-tail") ?? select?.get("-last");
   const skip = select?.get("-skip");
@@ -1870,6 +1930,10 @@ function single(step, result, source, ctx) {
   const preview = has("-whatif", "--dry-run") || id.startsWith("ps-") && step.args.some(t => !t.quoted && /^-whatif(?::\$true)?$/i.test(t.raw)) || ["git-rm", "git-mv", "git-clean", "git-add", "git-push"].includes(id) && has("-n");
   const show = (label, title, rank = 1, detail = result.summaryLines, effects = result.effects) => {
     detail = Array.isArray(detail) ? detail.slice() : [detail || `${label} ${title}`];
+    if (["ps-remove-item","ps-set-content"].includes(id) && get("-literalpath") && /[*?\[]/.test(name)) {
+      title += "（按原名）";
+      detail.push("按原名处理，不展开通配符");
+    }
     if (a.dynamic.has("-whatif")) {
       title += "（是否仅预演取决于参数）";
       detail = detail.map(t => "仅在未启用预演时，" + t);
@@ -1993,6 +2057,10 @@ function single(step, result, source, ctx) {
   if (fixed[id]) return show(...fixed[id]);
   switch (id) {
     case "ps-get-child-item": case "bash-ls":
+      if (id==="ps-get-child-item" && /^[\w-]{2,}:/.test(name)) {
+        const items = /^env:/i.test(name) ? "环境变量" : /^(HKCU|HKLM):/i.test(name) ? "注册表子项" : "子项";
+        return show("查看",name+" 中的"+items,1,null);
+      }
       return show("查看", where + (recursive ? " 及子文件夹" : "") + (has("-file") ? "中的文件" : has("-directory") ? "中的文件夹" : "中的内容") + (get("-filter") ? `（${get("-filter")}）` : ""));
     case "bash-cat":
       if (has("-n","-b","--number","--number-nonblank")) return show("读取", (names || "输入文本") + "（显示行号）", 1, `读取 ${all || "输入文本"}，${has("-b","--number-nonblank") ? "只给非空行编号" : "给每行编号"}`);
@@ -2082,8 +2150,18 @@ function single(step, result, source, ctx) {
       const focus = { name:shortScope, path:paths, words, suffix };
       return { ...op, search: true, focus };
     }
-    case "ps-set-location": case "ps-push-location": case "bash-cd": return show("进入", where);
+    case "ps-set-location": case "ps-push-location": case "bash-cd":
+      if (id === "ps-push-location" && !name) return show("保存","当前位置",1,null);
+      if (id === "bash-cd" && step.args[0]?.value === "-") return show("返回","上一次所在目录",1,null);
+      if (!name && !step.args.length && id === "ps-set-location" && ctx.variant !== "pwsh") return show("切换","位置（未指定路径，行为取决于 PowerShell 版本）",1,null);
+      if (!name && !step.args.length) return show("返回","用户主目录",1,null);
+      if (id.startsWith("ps-") && /^env:/i.test(name)) return show("切换","到环境变量位置 " + name,1,null);
+      if (id.startsWith("ps-") && /^(?:HKCU:|HKLM:|Registry::)/i.test(name)) return show("切换","到注册表位置 " + name,1,null);
+      if (id.startsWith("ps-") && /^[\w-]{2,}:/i.test(name)) return show("切换","到位置 " + name,1,null);
+      return show("进入",where);
     case "ps-get-process": case "ps-stop-process": case "ps-wait-process":
+      if (id!=="ps-wait-process" && get("-id")) return show(id==="ps-stop-process" ? "结束" : "查看","ID 为 " + get("-id") + " 的进程",id==="ps-stop-process"?6:1,null);
+      if (id==="ps-get-process" && ctx.variant==="pwsh" && step.args.some(t=>/^-computername$/i.test(t.value))) return show("查看","远程进程（此版本不支持 ComputerName）",1,null);
       return show(id === "ps-stop-process" ? "结束" : id === "ps-wait-process" ? "等待" : "查看", `${value || "正在运行的"} 进程`, id === "ps-stop-process" ? 6 : 1);
     case "ps-new-item": return show("新建", (get("-itemtype")?.toLowerCase() === "directory" ? "文件夹 " : "") + (get("-name") || target), 4);
     case "ps-get-item": case "ps-get-itemproperty": case "bash-stat":
@@ -2099,11 +2177,20 @@ function single(step, result, source, ctx) {
       return show("提取", `${name || "指定路径"} 的${has("-leaf") ? "末尾名称" : "上级文件夹"}`);
     case "bash-basename": case "bash-dirname": return show("提取", `${name || "指定路径"} 的${id === "bash-basename" || has("-leaf") ? "末尾名称" : has("-extension") ? "扩展名" : "上级文件夹"}`);
     case "ps-write-host": case "ps-write-output": case "ps-write-warning": case "bash-echo": case "bash-printf":
+      if (id==="ps-write-host" && x) return show("显示","文本",0,"在终端显示“" + p.join(" ") + "”");
       if (id === "bash-printf" && get("-v")) return show("保存", "格式化文本到变量 " + get("-v"), 3);
       return show("显示", id === "ps-write-warning" ? "警告信息" : "文本", 0);
     case "ps-get-filehash": case "bash-sha256sum": return show(has("-c","--check") ? "核对" : "计算", `${target} 的 ${get("-algorithm") || "SHA256"} 校验值`);
     case "ps-compare-object": case "bash-diff": return show("比较", `${get("-referenceobject") || x || "原内容"} 与 ${get("-differenceobject") || y || "新内容"}`);
     case "ps-select-object": {
+      if (get("-last") && (get("-first") || get("-skip"))) {
+        const range = [get("-skip") && "跳过 " + get("-skip") + " 项", get("-first") && "取前 " + get("-first") + " 项", "取末尾 " + get("-last") + " 项"].filter(Boolean).join("，");
+        return show(get("-skip") ? "跳过" : "选取",range.replace(/^(?:跳过 |取)/,""),2,range);
+      }
+      if (get("-skip") && get("-first")) {
+        const range = get("-skip") + " 项，再取前 " + get("-first") + " 项";
+        return show("跳过",range,2,"先跳过 " + range);
+      }
       const range = /^-index\s+\((\d+)\.\.(\d+)\)$/i.exec(step.args.map(t=>t.raw).join(" "));
       const index = get("-index") || range && range[1] + " 至 " + range[2];
       if (index) return show("选取", "索引 " + index, 1, "按从零开始的索引选取 " + index);
@@ -2122,7 +2209,7 @@ function single(step, result, source, ctx) {
       return show("排列", `${get("-property") || all || "输入内容"}（${has("-descending") ? "从大到小" : "从小到大"}）`);
     case "ps-group-object":
       if (has("-noelement")) return show("分组", `按 ${get("-property") || all || "相同值"} 计数`, 1, `按 ${get("-property") || all || "相同值"} 分组，不列出组内各项`);
-      return show("分组", `按 ${get("-property") || all || "相同值"} 归类`);
+      return show("按", (get("-property") || all || "相同值") + " 分组",1,null);
     case "ps-measure-object": {
       const kinds = [["-line","行数"],["-word","词数"],["-character","字符数"],["-sum","合计"],["-average","平均值"],["-minimum","最小值"],["-maximum","最大值"]];
       const metrics = kinds.filter(([flag]) => has(flag)).map(([,noun]) => noun);
@@ -2137,7 +2224,7 @@ function single(step, result, source, ctx) {
     case "ps-get-alias":
       if (get("-definition")) return show("查看", get("-definition") + " 的别名", 1, null);
       return show("查看", value + " 对应的命令", 1, `查看别名 ${value} 对应的命令`);
-    case "ps-get-variable": return show("查看", "变量 " + value);
+    case "ps-get-variable": return show("查看", "变量 " + value + " 的值",1,null);
     case "ps-set-variable": return show("设置", "变量 " + value);
     case "ps-get-date": return show("查看", get("-date") || x || "当前日期和时间");
     case "ps-get-module": return show("查看", (has("-listavailable") ? "可用的" : "已加载的") + " PowerShell 模块 " + value);
@@ -2146,7 +2233,7 @@ function single(step, result, source, ctx) {
     case "ps-start-sleep": return show("等待", get("-milliseconds") ? `${get("-milliseconds")} 毫秒` : `${get("-seconds") || x || "指定的"} 秒`);
     case "ps-get-service":
       if (get("-displayname")) return show("查看", "显示名称为 " + get("-displayname") + " 的服务", 1, null);
-      return show("查看", (value || "系统") + " 服务");
+      return show("查看", (value || "系统") + " 服务的状态",1,null);
     case "ps-test-connection": case "windows-ping": case "ps-test-netconnection":
       return show("检查", `能否连接 ${get("-computername","-targetname") || x || "目标"}${get("-port") ? ":" + get("-port") : ""}`);
     case "ps-invoke-webrequest": case "ps-invoke-restmethod": case "curl": {
@@ -2184,15 +2271,15 @@ function single(step, result, source, ctx) {
       if (has("-N","--intent-to-add")) return show("标记", obj + " 为待添加文件", 3, `标记 ${obj} 为待添加文件，不暂存文件内容`);
       return show("暂存", obj + (has("-u","--update") ? " 已跟踪文件的改动" : " 的改动"), 3);
     case "git-commit": return show(has("--amend") ? "修改上次提交" : "提交", get("-m","--message") || (has("--amend") && has("--no-edit") ? "（沿用提交说明）" : "本地改动"), 4);
-    case "git-push":
-      if (has("--tags") && !y && !has("-d","--delete")) return show("推送", "全部标签到 " + (x || "远程仓库"), 6, "向 " + (x || "默认远端") + " 推送所有标签");
-      return show(has("-d","--delete") ? "删除" : "推送", has("-d","--delete") ? `${x || "远程仓库"} 上的分支 ${y || "未指定"}` : `${y || "当前分支"} 到 ${x || "远程仓库"}`, 6);
-    case "git-pull": case "git-fetch": return show("获取", (has("--all") ? "所有远程仓库" : all || "远程仓库") + " 的更新" + (id.endsWith("pull") ? has("--rebase") ? "并变基本地提交" : "并整合到本地" : ""), 3);
+    case "git-push": return show(...a.action, 6);
+    case "git-pull": return show("从", (x || "默认远端") + " 拉取 " + (y || "跟踪分支") + (has("--rebase") ? " 并变基本地提交" : " 并整合到当前分支"),3);
+    case "git-fetch": return show("获取", (has("--all") ? "所有远程仓库" : all || "远程仓库") + " 的更新" + (id.endsWith("pull") ? has("--rebase") ? "并变基本地提交" : "并整合到本地" : ""), 3);
     case "git-checkout": case "git-switch": {
       if (a.paths.length) return show("恢复", a.paths.join("、") + "（覆盖本地改动）", 5);
       if (has("--detach")) return show("切换", "到提交 " + (all || "HEAD") + "（脱离分支）", 4);
       const branch = id === "git-switch" ? get("-c","-C","--create","--force-create") : get("-b","-B");
       if (branch && has("-B","-C","--force-create")) return show("切换", `分支 ${branch}（已有时重置）`, 5, `新建或重置分支 ${branch} 后切换${all ? "，起点 " + all : ""}`);
+      if (!branch && id==="git-checkout") return show("切换","到 " + (all || "指定目标"),4);
       return show(branch ? "新建并切换" : "切换", `分支 ${branch || all || "指定目标"}`, 4);
     }
     case "git-ls-files": return show("列出", obj + (has("-o","--others") ? " 中未跟踪的文件" : has("-m","--modified") ? " 中已修改的文件" : " 中 Git 跟踪的文件"));
@@ -2201,15 +2288,18 @@ function single(step, result, source, ctx) {
     case "git-blame": return show("查看", names + " 各行的修改记录");
     case "git-reflog":
       if (["delete","expire","drop"].includes(x)) return show("清理", "Git 引用记录 " + p.slice(1).join("、"), 5, `清理 Git 引用记录 ${all}`);
-      return show("查看", "Git 分支和提交位置的变动");
+      return show("查看", (x === "show" ? y || "HEAD" : x || "HEAD") + " 的引用变动记录",1,null);
     case "git-merge-base":
-      if (has("--is-ancestor")) return show("检查", obj + " 的先后关系", 1, `检查 ${x || "前一提交"} 是否为 ${y || "后一提交"} 的祖先`);
-      return show("查找", all + " 的共同起点");
+      if (has("--is-ancestor") && !y) return show("判断","提交祖先关系（参数不足）",1,null);
+      if (has("--is-ancestor")) return show("判断", x + " 是否为 " + y + " 的祖先", 1, `判断 ${x || "前一提交"} 是否为 ${y || "后一提交"} 的祖先`);
+      return show("查找", all + " 的最佳共同祖先",1,null);
     case "git-describe": return show("查看", (all || "当前提交") + " 附近的版本标签");
     case "git-init": return show("初始化", obj + " 仓库", 4);
     case "git-clone": return show("下载", `仓库 ${file || "未指定"}${y ? " 到 " + leafName(y) : ""}`, 4);
-    case "git-config": return show(has("--unset") ? "删除" : has("--get","--list","-l") || !y ? "查看" : "设置", `${has("--global") ? "全局 " : has("--system") ? "系统 " : ""}Git 配置 ${x || ""}`, result.effects.length ? 4 : 1);
+    case "git-config": return show(...a.action, result.effects.length ? 4 : 1);
     case "git-branch": case "git-tag": {
+      if (has("--show-current")) return show("查看","当前分支名",1,null,[]);
+      if (has("-m","-M") && y) return show("重命名","分支 " + x + " 为 " + y + (has("-M") ? "（允许覆盖同名分支）" : ""),4,null);
       const verb = has("-d","-D","--delete") ? "删除" : has("-m","-M") && id === "git-branch" ? "重命名" : !x || has("--list","-l","-r","--remotes","--all","-a") ? "查看" : "新建";
       const scope = id === "git-tag" ? "标签" : has("-a","--all") ? "本地和远程跟踪分支" : has("-r","--remotes") ? "远程跟踪分支" : "分支";
       return show(verb, `Git ${scope} ${all}${has("-M") ? "（允许覆盖同名分支）" : ""}`, verb === "删除" ? 6 : verb === "查看" ? 1 : 4);
@@ -2218,13 +2308,16 @@ function single(step, result, source, ctx) {
       const action = {"git-merge":"合并","git-rebase":"变基","git-cherry-pick":"应用提交","git-revert":"撤销提交"}[id];
       if (has("--abort","--continue")) return show(has("--abort") ? "中止" : "继续", "当前的" + action + "操作", 4, null);
       if (has("--skip")) return show("跳过", "当前提交", 4, action + "时跳过当前提交的改动");
+      if (id==="git-rebase" && p.length===1) return show("变基","到 "+x+" 之后",4,"在 "+x+" 之后重新应用当前分支的提交");
+      if (id==="git-revert" && !has("-n","--no-commit") && x) return show("撤销",all,4,"新建提交来撤销 "+all+" 的改动");
       return show(action.replace(/提交$/, ""), (all || "当前操作") + (has("-n","--no-commit") ? "（暂不提交）" : ""), 4);
     }
     case "git-restore": return show("恢复", `${names || "指定文件"}${has("--staged","-S") && !has("--worktree","-W") ? "（仅暂存区）" : "（覆盖本地改动）"}`, 5);
     case "git-reset":
       if (a.paths.length) return show("重置", "暂存区中的 " + a.paths.map(leafName).join("、"), 4);
       return show("重置", `到 ${all || "当前提交"}${has("--hard") ? "（丢弃本地改动）" : has("--soft") ? "（保留已暂存改动）" : ""}`, 6);
-    case "git-clean": return show("删除", `未跟踪的文件${has("-d") ? "和文件夹" : ""}${all ? " " + all : ""}`, 7);
+    case "git-clean": if (get("--exclude","-e")) return show("删除","未跟踪文件" + (has("-d") ? "和目录" : "") + "（排除 " + get("--exclude","-e") + "）",7,null);
+      return show("删除", `未跟踪的文件${has("-d") ? "和文件夹" : ""}${all ? " " + all : ""}`, 7);
     case "git-rm": return show(has("--cached") ? "停止跟踪" : "删除", (names || "指定文件") + (has("-r") ? " 及其跟踪的文件" : ""), 7);
     case "git-stash-show": {
       const what = (all || "最近一次") + " 临时保存的改动" + (has("-p","--patch") ? "详情" : has("--stat") ? "统计" : "");
@@ -2235,7 +2328,7 @@ function single(step, result, source, ctx) {
     case "git-worktree-add": case "git-worktree-remove": return show(id.endsWith("add") ? "新建" : "移除", `Git 工作目录 ${x || "未指定"}`, 5);
     case "git-ls-remote": return show("查看", (x || "远程仓库") + (has("--heads") && !has("--tags") ? " 的分支" : has("--tags") && !has("--heads") ? " 的标签" : " 的分支和标签"));
     case "git-show-ref": return show(has("--verify") ? "检查" : "查看", all || "Git 分支和标签");
-    case "git-ls-tree": return show("列出", obj + " 的文件和文件夹");
+    case "git-ls-tree": return show("列出", (x || "指定提交") + " 中的" + (y ? " " + p.slice(1).join("、") + " " : "") + "条目");
     case "git-submodule-status": case "git-submodule-update": return show(id.endsWith("status") ? "查看" : "更新", "Git 子模块 " + all, id.endsWith("update") ? 4 : 1);
     case "git-apply": {
       const check = has("--check","--stat","--numstat","--summary") && !has("--apply");
@@ -2245,6 +2338,7 @@ function single(step, result, source, ctx) {
         check ? `${has("--check") ? "检查能否应用" : "查看统计"}：${all || "输入的补丁"}${scope}，不修改文件` : result.summaryLines, check ? [] : result.effects);
     }
     case "git-bisect":
+      if (x==="start" && !has("--no-checkout")) return show("开始","Git 二分查找",4,"开始 Git 二分查找" + (y ? "，坏版本 " + y : "") + (p[2] ? "，好版本 " + p.slice(2).join("、") : ""));
       if (x === "reset") return show("结束", "Git 二分查找", 4);
       if (x === "run") return show("运行", p.slice(1).join(" ") + " 定位出问题的提交", 4);
       return show("定位", "引入问题的提交 " + all);
@@ -2254,7 +2348,7 @@ function single(step, result, source, ctx) {
     case "git-shortlog": return show("汇总", obj + " 各作者的提交");
     case "git-rev-list": return show(has("--count") ? "统计" : "列出", obj + " 的提交");
     case "git-cat-file": return show(has("-e") ? "检查" : "查看", obj + (has("-t") ? " 的类型" : has("-s") ? " 的大小" : has("-e") ? " 是否存在" : " 的内容"));
-    case "bash-exit": return show("退出", `当前 Shell ${x || ""}`, 1, `退出当前终端${x ? "，退出码 " + x : ""}`);
+    case "bash-exit": return show("退出", `当前 Shell ${x || ""}`, 1, `退出当前 Shell${x ? "，退出码 " + x : ""}`);
     case "bash-export": {
       const settings = step.args.map(bashSetting);
       if (settings.length && settings.every(Boolean))
@@ -2266,13 +2360,23 @@ function single(step, result, source, ctx) {
     case "bash-head": case "bash-tail": {
       const n = get("-n","--lines","-c","--bytes") || "10";
       const unit = has("-c","--bytes") ? "字节" : "行";
+      if (id==="bash-head" && /^-\d+$/.test(n)) return show("读取",(all || "输入内容") + " 除末尾 " + n.slice(1) + " " + unit + "外的内容",1,null);
       const range = n.startsWith("+") && id.endsWith("tail") ? `从第 ${n.slice(1)} ${unit}起` : `${id.endsWith("head") ? "前" : "末尾"} ${n} ${unit}`;
       const follow = id === "bash-tail" && has("-f","--follow","-F");
       const detail = unit === "字节" || follow || n.startsWith("+") ? `读取 ${all || "输入内容"} ${range}${follow ? "，持续显示新增内容" : ""}` : result.summaryLines;
       return show("读取", `${names || "输入内容"} ${range}${follow ? "（持续读取）" : ""}`, 1, detail);
     }
-    case "bash-find": if (has("-delete")) return show("删除", `${x || "当前文件夹"} 中的${get("-name","-iname") || "匹配项"}`, 7);
-    case "fd": return show(has("-delete") ? "删除" : "查找", `${id === "fd" ? y || "当前文件夹" : x || "当前文件夹"} 中的 ${get("-name","-iname") || (id === "fd" ? x : null) || "匹配项"}`);
+    case "bash-find": {
+      const terms = step.args.map(t=>t.value);
+      const simple = !a.unknown && !terms.some(t=>["!","-not","-o","-or",",","(",")"].includes(t));
+      if (has("-delete") && (!simple || terms.indexOf("-delete") !== terms.length - 1)) {
+        return show("删除",(x||".")+" 中的匹配路径",7,"根据表达式尝试删除匹配路径",["可能删除匹配路径"]);
+      }
+      if (has("-delete") && has("-empty") && get("-type")==="d") return show("删除",(x||".")+" 中的空目录",7,"在 "+(x||".")+" 下查找并尝试删除空目录",["可能删除空目录"]);
+      if (has("-delete")) return show("删除", `${x || "当前文件夹"} 中的${get("-name","-iname") || "匹配项"}`, 7);
+    }
+    case "fd": if (has("-g","--glob")) return show("查找",(y || "当前文件夹")+" 中匹配通配符 "+x+" 的路径",1,null);
+      return show(has("-delete") ? "删除" : "查找", `${id === "fd" ? y || "当前文件夹" : x || "当前文件夹"} 中的 ${get("-name","-iname") || (id === "fd" ? x : null) || "匹配项"}`);
     case "bash-sed": return show(has("-i","--in-place") ? "改写" : "处理", (has("-e","-f") ? names : p.slice(1).join("、")) || "输入文本", has("-i","--in-place") ? 5 : 1);
     case "bash-awk": return show("提取", `${y || "输入文本"} 的${/^\{print \$\d+\}$/.test(x) ? "第 " + x.match(/\d+/)[0] + " 列" : "指定内容"}`);
     case "bash-jq": if (/^\.\w+\s*\|\s*map\(\s*\.\w+\s*\)$/.test(x)) return show("提取", (y || "输入内容") + " 中的数组字段");
@@ -2308,12 +2412,24 @@ function single(step, result, source, ctx) {
       }
       return show(list ? "查看" : create ? "压缩" : "解压", title, list ? 1 : 4);
     }
-    case "bash-chmod": return show("修改", `${p.slice(1).join("、") || "指定文件"} 的权限为 ${x || "指定模式"}`, 4);
+    case "bash-chmod": {
+      const mode = /^([ugo])([+-])([rwx]+)$/.exec(x);
+      if (mode) {
+        const who = {u:"所有者",g:"所属组",o:"其他用户"}[mode[1]];
+        const what = [...mode[3]].map(k=>({r:"读",w:"写",x:"执行"})[k]).join("");
+        const change = who + (mode[2]==="+"?"增加":"移除") + what + "权限";
+        return show("修改",p.slice(1).join("、")+" 的权限（"+change+"）",4,(recursive?"递归":"")+"为 "+p.slice(1).join("、")+" 的"+change);
+      }
+      return show("修改", `${p.slice(1).join("、") || "指定文件"} 的权限为 ${x || "指定模式"}`, 4);
+    }
     case "bash-file": return show("识别", target + " 的文件类型");
     case "npm-install": case "pnpm-install": case "pip-install": case "uv-pip-install": case "pnpm-add": case "uv-add":
+      if (id==="pip-install" && get("--target","-t","--prefix")) return show("安装",pack + (get("--prefix") ? "，安装前缀 " + get("--prefix") : " 到目录 " + get("--target","-t")),4,null);
+      if (id==="npm-install" && has("--package-lock-only")) return show("更新","项目锁文件",4,"只更新锁文件，不安装到依赖目录");
       return show(has("--package-lock-only","--lockfile-only") ? "更新" : "安装", has("--package-lock-only","--lockfile-only") ? "项目锁文件" : (has("-g","--global") ? "全局依赖 " : has("-D","--dev","--save-dev") ? "开发依赖 " : "") + pack, 4);
     case "npm-ci": return show("重装", "项目依赖（移除原依赖目录）", 5);
     case "npm-run": case "pnpm-run": case "npm-exec": case "pnpm-exec": case "npx": case "uv-run": {
+      if (id==="npm-run" && !x) return show("列出","项目脚本",1,null,[]);
       const script = id === "npm-run" || id === "pnpm-run";
       const forwarded = p.slice(script && y === "--" ? 2 : 1);
       if (!forwarded.length) return show("运行", x || "指定工具", 3);
@@ -2329,13 +2445,15 @@ function single(step, result, source, ctx) {
       return show("运行", x, 3, lines, effects);
     }
     case "npm-list": case "pnpm-list": return show("查看", (has("-g","--global") ? "全局" : obj) + " 已安装的依赖");
-    case "pip-show": case "uv-pip-show": case "npm-view": return show("查看", all + " 的软件包信息");
+    case "pip-show": case "uv-pip-show": case "npm-view": if (id==="npm-view" && y) return show("查询",x+" 的 "+p.slice(1).join("、")+" 字段");
+      return show("查看", all + " 的软件包信息");
     case "uv-sync": return has("--check") ? show("检查", "Python 项目依赖", 1, "检查环境与项目依赖是否一致，不进行同步", []) : show("同步", "Python 项目依赖", 4);
     case "python-venv": case "uv-venv": return show("创建", "Python 环境 " + (file || ".venv"), 4);
     case "python-pytest":
       if (has("--collect-only")) return show("列出", `${names || "项目"} 中的测试（不执行）`, 2, `只收集 ${all || "当前项目"} 中的测试${get("-k") ? "，名称匹配 " + get("-k") : ""}，不运行测试用例`, ["收集时可能加载项目模块和插件"]);
       return show("运行", `${names || "项目"} 中的测试`, 3);
-    case "npm-uninstall": case "pip-uninstall": case "pnpm-remove": case "uv-remove": return show("卸载", (has("-g","--global") ? "全局依赖 " : "") + pack, 5);
+    case "npm-uninstall": case "pip-uninstall": case "pnpm-remove": case "uv-remove": if (id==="uv-remove" && has("--no-sync")) return show("移除","项目依赖声明 "+pack+"（不同步环境）",4);
+      return show("卸载", (has("-g","--global") ? "全局依赖 " : "") + pack, 5);
     case "pnpm-why": return show("查看", "哪些包依赖 " + all);
     case "npm-update": return show("更新", pack, 4);
     case "uv-lock": return show(has("--check","--check-exists","--locked") ? "检查" : "更新", "uv.lock", has("--check","--check-exists","--locked") ? 1 : 4);
@@ -2926,10 +3044,14 @@ function memberOperation(text, ctx, vars) {
   return { ...op, info: path };
 }
 
-function outputOperation({path, append, stream = "输出"}) {
+function outputOperation({path, append, stream = "输出", unbound}) {
+  if (unbound || stream.startsWith("文件描述符")) {
+    const risk = append ? "可能创建 " + path : "可能截断 " + path;
+    return line("打开",path,(unbound ? "先打开 " + path + "，随后改向，" : "打开" + stream + "，") + risk,[risk],unbound ? 2 : 4);
+  }
   const verb = append ? "追加" : "写入";
   const op = line(verb, leafName(path) + (append ? "" : "（同名时覆盖）"),
-    "将" + stream + verb + (append ? "到 " : " ") + path + (append ? "" : "，同名时覆盖"), [], 5);
+    "将" + stream + verb + (append ? "到 " : " ") + path + (append ? "" : "，同名时覆盖"), [], stream === "错误输出" ? 4 : 5);
   op.fileEffect = (append ? "可能追加到 " : "可能写入或覆盖 ") + path;
   return op;
 }
@@ -3040,11 +3162,45 @@ function shellOperation(step,ctx,depth,input) {
   if (stdin && !input) return line("运行","临时 PowerShell 脚本","通过 " + program + " 从标准输入读取脚本，内容未确定",step.effects,3);
   const groups = inner.parse(stdin ? input : body.value);
   if (!groups?.length || inner.variant === "powershell-5.1" && groups.some(g=>["&&","||"].includes(g.joiner))) return;
+  let positional = args.slice(index + 3);
+  if (shell === "bash") for (const group of groups) for (const stage of group.stages) {
+    for (const token of stage.tokens.slice(1)) {
+      const n = /^"\$(\d)"$/.exec(token.raw);
+      if (!n) continue;
+      stage.boundArguments = true;
+      const arg = n[1] === "0" ? args[index+2] : positional[Number(n[1])-1];
+      if (arg && !arg.dynamic && !arg.variable && !arg.opaque) Object.assign(token,{raw:JSON.stringify(arg.value),value:arg.value,quoted:true,dynamic:false,variable:false});
+      else Object.assign(token,{value:"参数未确定",raw:"参数未确定",dynamic:false,variable:false});
+    }
+    const [command, option] = stage.tokens;
+    if (group.stages.length !== 1) continue;
+    const certain = !["&&","||"].includes(group.joiner);
+    if (command?.value === "set") {
+      positional = certain && option?.value === "--" ? stage.tokens.slice(2) : [];
+    } else if (command?.value === "shift") {
+      const count = option ? Number(option.value) : 1;
+      positional = certain && Number.isSafeInteger(count) && count >= 0 ? positional.slice(count) : [];
+    } else if (["eval","source","."].includes(command?.value)) positional = [];
+  }
   const op = sequence(groups,inner,new Map(),depth+1);
   op.summaryLines = ["通过 " + program + (stdin ? " 执行标准输入中的命令" : " 执行以下命令"), ...op.summaryLines];
   if (op.label === "删除" && !op.effects.length) op.effects.push("可能删除 " + op.title);
   op.effects.push(...step.effects.filter(e=>!step.redirects.includes(e)));
   return op;
+}
+
+function bashReadsPipe(args, redirections) {
+  if (redirections.some(r => /^(?:<|0[<>])/.test(r.operator))) return false;
+  let stdin = false;
+  for (const [index, arg] of args.entries()) {
+    if (arg.dynamic) return false;
+    if (arg.value === "--") return stdin || index === args.length - 1;
+    if (!arg.value.startsWith("-")) return stdin;
+    // Only follow known execution flags. In particular, -n and -c do not run the pipe.
+    if (!/^-[esuxv]+$/.test(arg.value)) return false;
+    if (arg.value.includes("s")) stdin = true;
+  }
+  return true;
 }
 
 function pipeline(stages, ctx, vars, depth) {
@@ -3113,11 +3269,33 @@ function pipeline(stages, ctx, vars, depth) {
   if (stages.length > 1 && stages.some(s => ps ? s.includes("$(") && powerShellSubstitutions(s).length : s.tokens.some(t=>t.substitutions?.length))) {
     return combine(stages.map(s=>pipeline([s],ctx,vars,depth+1)));
   }
-  const commands = ps ? rhs.includes("$(") && powerShellSubstitutions(rhs)
+  let commands = ps ? rhs.includes("$(") && powerShellSubstitutions(rhs)
     : [...rhs.tokens,...rhs.redirections.map(r=>r.target)].flatMap(t=>t.substitutions || []);
+  if (!ps && commands.some(c => c.guards)) {
+    commands = commands.flatMap(c => {
+      if (!c.guards) return [c];
+      const conditions = [];
+      for (const {name,operator} of c.guards) {
+        const value = vars.get(name)?.body;
+        const empty = operator.startsWith(":");
+        const alternate = operator.endsWith("+");
+        if (value !== undefined) {
+          if ((empty && value === "") === alternate) return [];
+        } else {
+          const condition = alternate ? "已设置" + (empty ? "且非空" : "") : "未设置" + (empty ? "或为空" : "");
+          conditions.push(name + " " + condition);
+        }
+      }
+      return [{body:c.body, condition:conditions.length ? "仅当 " + conditions.join("，且 ") + "时" : ""}];
+    });
+    if (!commands.length && ["bash-echo","bash-printf"].includes(first?.ruleId)) return line("输出","变量展开结果");
+  }
   if (commands?.length) {
     if (depth >= 12 || ctx.budget.visited + commands.length > 400) return line("终端","部分操作尚未识别");
-    const nested = combine(commands.map(cmd=>sequence(ctx.parse(cmd),ctx,ps ? vars : new Map(vars),depth+1)));
+    const nested = combine(commands.map(cmd=>{
+      const op = sequence(ctx.parse(cmd.body ?? cmd),ctx,ps ? vars : new Map(vars),depth+1);
+      return cmd.condition ? scoped(op,cmd.condition) : op;
+    }));
     if (assign) vars.delete(assign.variable.toLowerCase());
     const target = assign?.variable || bashVar && bashVar.raw.split("=")[0];
     const output = ["ps-write-output","ps-write-host","bash-echo","bash-printf"].includes(first?.ruleId);
@@ -3206,6 +3384,16 @@ function pipeline(stages, ctx, vars, depth) {
   }
   const printf = first?.ruleId === "bash-printf" && first.args.length === 2 && first.args[0].value === "%s" && first.args.every(t => !t.dynamic);
   for (const [index, step] of steps.entries()) {
+    if (!ps && index && step?.program === "bash" && steps[index-1]?.routing?.stdout === "stdout" &&
+        bashReadsPipe(step.args, stages[index].redirections)) {
+      const script = index === 1 && printf && !first.args[1].variable ? first.args[1].value : null;
+      const groups = script && depth < 12 && script.length <= 10000 && ctx.parse(script);
+      const op = groups?.length ? sequence(groups,ctx,new Map(),depth+1) : line("运行","来自管道的 Bash 脚本",null,[],4);
+      op.summaryLines.unshift("通过 Bash 将管道输入作为脚本运行");
+      if (op.label === "删除") op.effects.push("可能删除 " + op.title);
+      ops.push(op,...step.outputs.map(outputOperation));
+      continue;
+    }
     const inner = forwardedOperation(step,ctx) || shellOperation(step,ctx,depth,index === 1 && !first?.outputs?.length ? body : undefined) || (step?.program && (ps ? /^dsh(?:\.exe)?$/i : /^dsh$/).test(step.program) && dshPlugin(step.args));
     if (inner) {
       ops.push(inner, ...step.outputs.map(outputOperation));
@@ -3244,7 +3432,7 @@ function pipeline(stages, ctx, vars, depth) {
         else ops.pop();
       }
     } else {
-      const result = (step.outputs.length || !ps && stages[index].redirections.length) ? { ...step, summaryLines: [step.description], effects: step.effects.filter(e=>!step.redirects.includes(e)) } : step.resolvedText ? ctx.flat(step.resolvedText) : steps.length === 1 ? flat() : ctx.flat(stages[index].raw ?? stages[index]);
+      const result = (step.outputs.length || !ps && (stages[index].redirections.length || stages[index].boundArguments)) ? { ...step, summaryLines: [step.description], effects: step.effects.filter(e=>!step.redirects.includes(e)) } : step.resolvedText ? ctx.flat(step.resolvedText) : steps.length === 1 ? flat() : ctx.flat(stages[index].raw ?? stages[index]);
       const archive = index === 1 && first?.ruleId === "tar" && first.options && tarToOutput(first.options) && !first.outputs.length
         && first.options.get("-f","--file");
       const source = archive ? archive + " 压缩包内" : index === 1 && ref ? rhs : null;
@@ -3272,8 +3460,28 @@ function pipeline(stages, ctx, vars, depth) {
           op.summary = op.label + " " + op.title;
         }
         op.summaryLines.unshift("从 " + file + " 读取输入");
-      } else if (operator === "2>&" && file === "1") op.summaryLines.push("将错误输出合并到标准输出");
-      else if (file === "/dev/null" && operator.includes(">")) op.summaryLines.push("丢弃" + (operator.startsWith("2") ? "错误输出" : operator.startsWith("&") ? "标准输出和错误输出" : "标准输出"));
+      } else if (operator.endsWith(">&") && file === "-") op.summaryLines.push("关闭文件描述符 " + (operator.slice(0,-2) || "1"));
+      else if (operator === "2>&" && file === "1" && step.routing.stderr === "stdout") op.summaryLines.push("将错误输出合并到原标准输出");
+      else if (["1>&",">&"].includes(operator) && file === "2" && step.routing.stdout === "stderr") op.summaryLines.push("将标准输出转到错误输出");
+    }
+    if (!ps && step.routing) {
+      const out = step.routing.stdout?.path === "/dev/null", err = step.routing.stderr?.path === "/dev/null";
+      if (out || err) op.summaryLines.push("丢弃" + (out && err ? "标准输出和错误输出" : out ? "标准输出" : "错误输出"));
+    }
+    if (ps && index && !step.options.positions.length && !step.options.has("-path","-literalpath","-id","-name") && steps[index-1]?.options) {
+      const prev = steps[index-1];
+      let target;
+      if (step.ruleId==="ps-remove-item" && prev.ruleId==="ps-get-child-item") target = "上一步列出的" + (prev.options.has("-file") ? "文件" : "项目");
+      if (step.ruleId==="ps-stop-process" && prev.ruleId==="ps-get-process") {
+        const id = prev.options.get("-id");
+        const name = prev.options.get("-name") || prev.options.positions.join("、");
+        target = id ? "上一步筛出的 ID 为 " + id + " 的进程" : name ? "上一步筛出的 " + name + " 进程" : "上一步返回的所有进程";
+      }
+      if (target) {
+        op.title = op.title.replace("指定文件",target).replace("正在运行的 进程",target);
+        op.summary = op.label + " " + op.title;
+        op.summaryLines = op.summaryLines.map(l=>l.replace(/指定路径|指定进程/,target));
+      }
     }
     ops.push(op);
     for (const r of step.outputs) ops.push(outputOperation(r));
@@ -3309,7 +3517,8 @@ function pipeline(stages, ctx, vars, depth) {
     }
     const merged = mergeSteps(main, ops);
     delete merged.opaque;
-    for (const op of ops) if (op !== main && op.fileEffect) merged.effects.push(op.fileEffect);
+    const writes = ops.filter(o=>o.fileEffect);
+    for (const op of writes) if (op !== main || writes.length > 1) merged.effects.push(op.fileEffect);
     if (steps.length > 1 && ops.every(o=>!o.unknown && o.priority <= 2) && ops.filter(o=>o.search).length <= 1) {
       merged.summaryLines = [ops.map(o=>o.summaryLines.join("，")).join(" → ")];
     }
@@ -3471,7 +3680,7 @@ function describeOperations(groups, context) {
 }
 
 
-const EXPLANATION_VERSION = 14;
+const EXPLANATION_VERSION = 15;
 const ALLOWED_RULE_KEYS = new Set(["id", "shell", "command", "subcommand", "summary", "parameters", "switches", "effects", "examples"]);
 
 function lineAt(text, index) {
@@ -3810,6 +4019,32 @@ function summarizeArguments(tokens, match, inline, shell) {
   return [...new Set(parts)];
 }
 
+function bashOutputFiles(redirections) {
+  const files = [], bindings = new Map([["1","stdout"],["2","stderr"]]);
+  for (const {operator, target} of redirections) {
+    const fd = operator.match(/^\d+/)?.[0] || "1";
+    const path = target.dynamic ? target.raw : target.value;
+    if (operator.endsWith(">&") && /^(?:\d+|-)$/.test(path)) {
+      bindings.set(fd,bindings.get(path));
+      continue;
+    }
+    if (operator.endsWith(">&") && target.dynamic) { bindings.delete(fd); continue; }
+    const both = operator.startsWith("&") || operator === ">&" && !target.dynamic;
+    if (!both && !/^(?:\d+)?(?:>|>>|>\|)$/.test(operator)) continue;
+    const file = { path, append:operator.includes(">>"), fd };
+    if (path !== "/dev/null") files.push(file);
+    bindings.set(fd,file);
+    if (both) bindings.set("2",file);
+  }
+  for (const file of files) {
+    const ids = [...bindings].filter(([,f])=>f===file).map(([id])=>id);
+    file.unbound = !ids.length;
+    file.stream = ids.includes("1") && ids.includes("2") ? "标准输出和错误输出" :
+      ids.includes("1") ? "标准输出" : ids.includes("2") ? "错误输出" : "文件描述符 " + file.fd;
+  }
+  return { files, stdout:bindings.get("1"), stderr:bindings.get("2") };
+}
+
 function bashRedirectionSummary({ operator, target }) {
   const op = operator.replace(/^\d+/, "");
   if (op === ">&" || op === "<&") return "重定向文件描述符";
@@ -3827,8 +4062,8 @@ function explainStage(stage, rules, shell, variant, atGroupStart) {
   let tokens = bash ? stage.tokens : tokenizePowerShell(stage);
   const extras = bash ? stage.redirections.map(bashRedirectionSummary) : [];
   const psRedirects = [];
-  const outputs = bash ? stage.redirections.filter(r => /^(?:\d+)?(?:>|>>|>\||&>|&>>)$/.test(r.operator) && r.target.value !== "/dev/null")
-    .map(r => ({ stream: r.operator.startsWith("2") ? "错误输出" : r.operator.startsWith("&") ? "标准输出和错误输出" : "标准输出", path: r.target.dynamic ? r.target.raw : r.target.value, append: r.operator.includes(">>") })) : [];
+  const routing = bash ? bashOutputFiles(stage.redirections) : null;
+  const outputs = routing?.files ?? [];
   if (!bash) {
     const kept = [];
     for (let i = 0; i < tokens.length; i++) {
@@ -3849,9 +4084,9 @@ function explainStage(stage, rules, shell, variant, atGroupStart) {
     tokens = kept;
   }
   const statement = bash ? (stage.node ? ({ if: "按条件分支", for: "遍历列表", while: "满足条件时循环" })[stage.node.type] : stage.summary) : powerShellStatement(stage, atGroupStart);
-  const redirects = bash ? stage.redirections.filter(({ operator, target }) => target.value !== "/dev/null" && /^(?:\d+)?(?:>|>>|>\||&>|&>>|<>)$/.test(operator))
+  const redirects = bash ? stage.redirections.filter(({ operator, target }) => target.value !== "/dev/null" && (/^(?:\d+)?(?:>|>>|>\||&>|&>>|<>)$/.test(operator) || operator === ">&" && !target.dynamic && !/^(?:\d+|-)$/.test(target.value)))
     .map(({ operator, target }) => `${operator.includes(">>") ? "追加输出到" : "写入"}${literalValue(target) ? `「${literalValue(target)}」` : "指定文件"}${operator.includes(">>") ? "" : "，已有内容可能被覆盖"}`) : psRedirects;
-  const result = (summary, effects = [], ruleId) => ({ summary: [summary, ...extras].filter(Boolean).join("，"), effects: [...effects, ...redirects], ruleId, redirects, outputs, description: summary });
+  const result = (summary, effects = [], ruleId) => ({ summary: [summary, ...extras].filter(Boolean).join("，"), effects: [...effects, ...redirects], ruleId, redirects, outputs, routing, description: summary });
   if (statement) return result(statement);
   if (!tokens.length) return extras.length ? result("") : null;
   let commandIndex = 0;
@@ -4626,7 +4861,7 @@ function explainCommand(command, shell, rules, maxLength = 10000) {
   return { ...result, details: result.effects, ruleVersion: EXPLANATION_VERSION };
 }
 
-const actionLabels = { create: "新建", write: "写入", modify: "修改", delete: "删除", move: "移动", rename: "重命名", moveRename: "移动并重命名" };
+const actionLabels = { create: "新建", write: "写入", modify: "修改", delete: "删除", move: "移动", rename: "重命名", moveRename: "移动并重命名", pathChange: "变更路径" };
 
 function pathKey(value, windows) {
   const pathname = windows ? value.replaceAll("\\", "/") : value;
@@ -4642,9 +4877,13 @@ function pathKey(value, windows) {
 
 function fileName(value, windows) { return value.split(windows ? /[\\/]/ : "/").at(-1) || value; }
 
-function moveAction(from, to, windows) {
+function moveAction(from, to, windows, keyOf, workdir) {
+  const platform = value => /^[a-z]:[\\/]|^\\\\|^\/\//i.test(value) ? "windows" : value?.startsWith("/") ? "posix" : "";
+  const source = platform(from) || platform(workdir);
+  const target = platform(to) || platform(workdir);
+  if (source !== target) return "pathChange";
   const directory = (value) => value.slice(0, Math.max(value.lastIndexOf("/"), windows ? value.lastIndexOf("\\") : -1) + 1);
-  const sameDirectory = pathKey(directory(from), windows) === pathKey(directory(to), windows);
+  const sameDirectory = keyOf(directory(from)) === keyOf(directory(to));
   if (sameDirectory) return "rename";
   return fileName(from, windows) === fileName(to, windows) ? "move" : "moveRename";
 }
@@ -4655,18 +4894,19 @@ function fileActionSummary(item) {
   if (action === "write") return `写入文件「${path}」${note ? `，${note}` : ""}`;
   if (action === "modify") return `修改文件「${path}」的内容${note ? `，${note}` : ""}`;
   if (action === "delete") return `删除文件「${path}」`;
+  if (action === "pathChange") return `原路径「${path}」，目标路径「${targetPath}」`;
   if (action === "rename") return `将「${path}」重命名为「${targetPath}」`;
   return `将文件从「${path}」移至「${targetPath}」${action === "moveRename" ? "，并更改文件名" : ""}`;
 }
 
 // Paths belong to the host filesystem, not necessarily the panel's platform.
 function filePresentation(actions, incomplete = false, workdir = "") {
-  const windows = /^[a-z]:[\\/]|^\\\\/i.test(workdir) || actions.some((item) => /^[a-z]:[\\/]|^\\\\/i.test(item.path));
+  const windows = /^[a-z]:[\\/]|^\\\\/i.test(workdir) || actions.some((item) => /^[a-z]:[\\/]|^\\\\/i.test(item.path) || /^[a-z]:[\\/]|^\\\\/i.test(item.targetPath));
   const keyOf = (value) => pathKey(workdir && !(windows ? /^[a-z]:[\\/]|^[\\/]/i : /^\//).test(value) ? `${workdir}/${value}` : value, windows);
   const groups = [];
   for (const entry of actions) {
     if (typeof entry.path !== "string" || !entry.path || !actionLabels[entry.action]) continue;
-    const action = entry.targetPath ? moveAction(entry.path, entry.targetPath, windows) : entry.action;
+    const action = entry.targetPath ? moveAction(entry.path, entry.targetPath, windows, keyOf, workdir) : entry.action;
     const item = { ...entry, action, label: actionLabels[action] };
     const keys = [keyOf(item.path), ...(item.targetPath ? [keyOf(item.targetPath)] : [])];
     const matches = groups.filter((group) => keys.some((key) => group.keys.has(key)));
@@ -4779,14 +5019,14 @@ function appendOutput(previous, next, mode) {
 
 function truncateCommand(command) {
   if (typeof command !== "string") return { command: "", truncated: false };
-  return { command: command.slice(0, MAX_COMMAND_LENGTH), truncated: command.length > MAX_COMMAND_LENGTH };
+  return { command: command.slice(0, MAX_COMMAND_LENGTH).replace(/[\uD800-\uDBFF]$/, ""), truncated: command.length > MAX_COMMAND_LENGTH };
 }
 
 function mergeCommandEvent(state, event, now = Date.now()) {
   if (!event || event.schemaVersion !== 1 || typeof event.commandId !== "string" || typeof event.rootSessionId !== "string") return state;
   const id = `${event.sessionId}\u0000${event.commandId}`;
   const records = state.records;
-  const index = records.findIndex((record) => record.id === id);
+  const index = records.findIndex((record) => record.rootSessionId === event.rootSessionId && record.id === id);
   if (index < 0 && !["command.submitted", "command.running", "command.output", "command.exited", "command.unknown", "command.failed"].includes(event.type)) return state;
 
   if (index >= 0 && event.type === "command.submitted") return state;
@@ -4809,13 +5049,13 @@ function mergeCommandEvent(state, event, now = Date.now()) {
       taskId: null,
       terminalTaskSettled: false,
       command: clipped.command,
-      commandTruncated: clipped.truncated,
+      commandTruncated: clipped.truncated || event.commandTruncated === true,
       shell: typeof event.shell === "string" ? event.shell : null,
       workdir: typeof event.workdir === "string" ? event.workdir : null,
       explanation,
       ruleVersion: Number.isInteger(explanation.ruleVersion) ? explanation.ruleVersion : 1,
       status: event.type === "command.submitted" ? "pending" : "unknown",
-      startedAt: Number.isFinite(event.startedAt) ? event.startedAt : Number.isFinite(event.durationMs) ? Math.max(0, (event.endedAt ?? now) - event.durationMs) : now,
+      startedAt: Number.isFinite(event.startedAt) ? event.startedAt : Number.isFinite(event.durationMs) ? Math.max(0, (event.endedAt ?? now) - event.durationMs) : Number.isFinite(event.endedAt) ? event.endedAt : now,
       updatedAt: now,
       endedAt: null,
       durationMs: null,
@@ -4860,11 +5100,14 @@ function mergeCommandEvent(state, event, now = Date.now()) {
     record.ruleVersion = Number.isInteger(event.explanation.ruleVersion) ? event.explanation.ruleVersion : 1;
   }
   if (event.type === "command.running") record.status = "running";
-  if (event.type === "command.unknown") record.status = "unknown";
+  if (event.type === "command.unknown") {
+    record.status = "unknown";
+    if (Number.isFinite(event.endedAt)) record.endedAt = event.endedAt;
+  }
   if (event.type === "command.failed") record.status = "failed";
   if (event.type === "command.exited") {
     record.status = record.kind === "file" ? (["succeeded", "failed", "rejected"].includes(event.toolStatus) ? event.toolStatus : "unknown")
-      : Number.isInteger(event.exitCode) ? (event.exitCode === 0 ? "succeeded" : "failed") : "unknown";
+      : Number.isInteger(event.exitCode) ? (event.exitCode === 0 ? "succeeded" : "failed") : ["rejected","failed"].includes(event.toolStatus) ? event.toolStatus : "unknown";
     record.exitCode = Number.isInteger(event.exitCode) ? event.exitCode : null;
     record.endedAt = Number.isFinite(event.endedAt) ? event.endedAt : now;
     if (event.terminalTaskSettled === true) record.terminalTaskSettled = true;
@@ -4891,7 +5134,8 @@ function recordsForSession(state, rootSessionId) {
 
 function findProcessRecord(records, sessionId, processId) {
   if (!sessionId || !processId) return null;
-  return records.find((record) => record.sessionId === sessionId && record.processId === processId) ?? null;
+  const active = records.filter(record => record.sessionId === sessionId && record.processId === processId && record.endedAt == null && !["succeeded","failed","rejected"].includes(record.status));
+  return active.length === 1 ? active[0] : null;
 }
 
 
@@ -4914,7 +5158,7 @@ function panelRecord(record) {
     details: record.explanation.details,
     effects: Array.isArray(record.explanation.effects) ? record.explanation.effects : [],
     commandTruncated: record.commandTruncated,
-    status: statusLabels[record.status],
+    status: record.awaitingConfirmation && record.status==="pending" ? "待确认" : statusLabels[record.status],
     exitCode: record.exitCode,
     output: record.output,
     outputTruncated: record.outputTruncated || record.hostOutputTruncated,
@@ -4947,6 +5191,7 @@ function commandRecords(sessionId, events, rules) {
       input.command = event.rawCommand;
       input.truncated = event.commandTruncated === true;
     }
+    if (event.awaitingConfirmation) input.awaitingConfirmation = true;
     if (event.shell && !["auto", "unknown"].includes(canonicalShell(event.shell))) input.shell = event.shell;
     if (event.explanation?.summary) input.explanation = event.explanation;
     latest.set(event.commandId, input);
@@ -4959,132 +5204,19 @@ function commandRecords(sessionId, events, rules) {
     const input = latest.get(record.commandId);
     const shell = input.shell ?? record.shell;
     const fullCommand = input.command ?? record.command;
-    let explanation = input.explanation ?? { summary: "", details: [] };
+    let explanation = input.explanation ?? (input.truncated
+      ? { label: "查看", title: "命令原文不完整", summary: "命令原文不完整，无法可靠解释。", details: [] }
+      : { summary: "", details: [] });
     if (!input.truncated && fullCommand && ["powershell", "bash"].includes(canonicalShell(shell))) {
       try { explanation = explain(fullCommand, shell); }
       catch { explanation = input.explanation ?? record.explanation; }
     }
     return {
-      ...record, shell, fullCommand, explanation, ruleVersion: explanation.ruleVersion ?? record.ruleVersion,
-      commandTruncated: record.commandTruncated || input.truncated === true,
+      ...record, shell, fullCommand, explanation, ...(input.awaitingConfirmation ? {awaitingConfirmation:true} : {}), ruleVersion: explanation.ruleVersion ?? record.ruleVersion,
+      commandTruncated: input.command ? input.truncated === true : record.commandTruncated,
       status: record.status === "unknown" && reportedSuccess.has(record.commandId) ? "succeeded" : record.status,
     };
   });
-}
-
-
-const clipped = { display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
-const wrapped = { margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" };
-const divider = "1px solid var(--dsw-alias-border-l3, #8885)";
-const separated = { ...wrapped, lineHeight: "1.5", paddingTop: "8px", borderTop: divider };
-function titleElement(el, record, tooltip) {
-  const [verb,body] = titleParts(record);
-  return el("span", {ref:fitCommandTitle(record, undefined, tooltip),style:{ ...clipped, flex:"1", minWidth:0 }},
-    verb ? el("strong",{},verb) : "",body);
-}
-
-function renderFileBox(el, record) {
-  const { fileView: view, command, commandTruncated, output, outputTruncated, status } = record;
-  const section = (key, title, body) => el("details", { "data-section": key },
-    el("summary", { style: { cursor: "pointer" } }, title),
-    el("pre", { style: { ...wrapped, marginTop: "6px", maxHeight: "150px", overflow: "auto" } }, body));
-  return el("details", { title: view.items.map((item) => item.description).join("\n") },
-    el("summary", { style: { cursor: "pointer", padding: "8px 0" } },
-      el("span", { style: { display: "inline-block", verticalAlign: "top", width: "calc(100% - 1.4em)" } },
-        el("span", { style: { display: "flex", gap: "4px", alignItems: "center" } },
-          titleElement(el,view),
-          el("span", { style: { flexShrink: 0 } }, status)))),
-    el("div", { style: { display: "grid", gap: "8px", padding: "8px 10px", marginBottom: "8px", borderTop: divider } },
-      ...(view.incomplete ? [el("p", { style: wrapped }, "宿主提供的文件明细不完整，仅列出已识别的文件。")] : []),
-      ...view.items.map((item) => el("div", { style: { display: "grid", gap: "4px" } },
-        el("span", {}, item.label),
-        el("pre", { style: wrapped }, item.targetPath ? `原路径：${item.path}\n目标路径：${item.targetPath}` : item.path),
-        ...(item.note ? [el("p", { style: wrapped }, item.note)] : []))),
-      section("original", commandTruncated ? "工具原文（不完整）" : "工具原文",
-        `${commandTruncated ? "以下为已保存的原文片段。\n" : ""}${record.toolName}\n${command || "宿主未提供工具原文。"}`),
-      section("result", outputTruncated ? "执行结果（不完整）" : "执行结果",
-        `${outputTruncated ? "[输出已截断]\n" : ""}${output?.trim() ? output : "无输出"}`)));
-}
-
-function commandTooltip(record) {
-  record = readableExplanation(record);
-  return [record.summaryLines?.join("\n") || record.summary || "暂时无法判断操作", ...(record.effects ?? [])].join("\n");
-}
-
-function renderCommandBox(el, record) {
-  if (record.kind === "file") return renderFileBox(el, record);
-  record = readableExplanation(record);
-  const { command, effects = [], commandTruncated, status, output, outputTruncated } = record;
-  const explanation = el("div", { "aria-label": "命令翻译", style: separated }, ...explanationContent(el, record),
-    ...(effects.length ? [el("div", { "aria-label": "命令影响", style: { marginTop: "4px" } }, "可能导致：",
-      el("ul", { style: { margin: "4px 0 0", paddingInlineStart: "1.4em" } },
-        ...effects.map((line) => el("li", { style: { borderBottom: "none" } }, line))))] : []));
-  const section = (key, label, text, truncated) => el("details", { "data-section": key, style: { minWidth: 0 } },
-    el("summary", { style: { cursor: "pointer" } }, `${label}${truncated ? "（不完整）" : ""}`),
-    el("pre", { "aria-label": label, style: { ...wrapped, marginTop: "6px" } }, `${truncated ? "[内容已截断]\n" : ""}${text}`));
-  const tooltip = commandTooltip(record);
-  return el("details", {},
-    el("summary", { title: tooltip, style: { cursor: "pointer", padding: "8px 0" } },
-      el("span", { style: { display: "inline-block", verticalAlign: "top", width: "calc(100% - 1.4em)" } },
-        el("span", { style: { display: "flex", gap: "6px", alignItems: "flex-start" } },
-          titleElement(el,record,tooltip),
-          el("span", { style: { flexShrink: 0 } }, status)))),
-    el("div", { style: { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "8px", padding: "8px 10px", marginBottom: "8px", borderTop: divider } },
-      explanation,
-      section("original", "命令原文", command, commandTruncated),
-      section("result", "执行输出", output?.trim() ? output : "无输出", outputTruncated)));
-}
-
-
-function fromDsh(sessionId, entries) {
-  const events = [];
-  const calls = new Map();
-  const exits = new Map();
-  for (const { event } of entries) {
-    if (event?.type === "plugin:command-lens/exit" && typeof event.data?.callId === "string"
-      && Number.isInteger(event.data.exitCode)) exits.set(event.data.callId, event.data.exitCode);
-  }
-  for (const { event } of entries) {
-    const { type, data, time } = event ?? {};
-    const timestamp = typeof time === "number" ? time : Date.parse(time);
-    if (type === "tool/call" && data.callId != null) {
-      let args;
-      try { args = JSON.parse(data.arguments); } catch { continue; }
-      const file = fileToolInput("dsh", data.name, args);
-      if (!file && (!["bash", "pwsh"].includes(data.name) || typeof args?.command !== "string" || !args.command.trim())) continue;
-      const commandId = String(data.callId);
-      const start = {
-        schemaVersion: 1, sessionId, rootSessionId: sessionId, commandId,
-        rawCommand: args.command, shell: data.name, workdir: args.workdir, startedAt: timestamp,
-        ...file,
-      };
-      calls.set(commandId, start);
-      events.push({ ...start, type: "command.submitted" });
-    } else if (type === "tool/result") {
-      const start = calls.get(String(data?.message?.source?.callId));
-      if (!start) continue;
-      const exitCode = exits.get(start.commandId);
-      const content = Array.isArray(data.message.content) ? data.message.content : [];
-      let output = content.filter((block) => block?.type === "text" && typeof block.text === "string")
-        .map(({ text }) => text).join("\n");
-      if (/^\(no output\)(?:\r?\n\[exit code: -?\d+\])?$/.test(output.trim())) output = "";
-      if (start.kind === "file") {
-        const unknown = data.error?.name === "ToolOutcomeUnknownError";
-        const rejected = /\[sandbox: file access denied under [\w-]+ mode\]|^Error: the user rejected escalating this operation/m.test(output);
-        const fileActions = start.fileActions.map((item) => start.toolName === "write" && data.message.isError !== true
-          ? { ...item, action: data.meta?.operation === "create" ? "create" : "write",
-            ...(data.meta?.operation === "update" ? { note: "已有内容将被替换" } : {}) } : item);
-        events.push({ ...start, fileActions, type: "command.exited", endedAt: timestamp, output,
-          toolStatus: unknown ? "unknown" : rejected ? "rejected" : data.message.isError === true ? "failed" : "succeeded" });
-        continue;
-      }
-      let outcome = "command.unknown";
-      if (Number.isInteger(exitCode)) outcome = "command.exited";
-      else if (data.message.isError === true && data.error?.name !== "ToolOutcomeUnknownError") outcome = "command.failed";
-      events.push({ ...start, type: outcome, exitCode, output, endedAt: timestamp });
-    }
-  }
-  return events;
 }
 
 // The browser supplies the space left after badges, status and the disclosure marker.
@@ -5192,6 +5324,121 @@ function explanationContent(el, record) {
         el("span", {"aria-hidden":"true",style:{width:"0.3em",height:"0.3em",borderRadius:"50%",background:"currentColor",marginTop:"calc(0.5lh - 0.15em)",userSelect:"none"}}), el("span", {}, text)))));
   } else if (lines.length) content.push(lines[0]);
   return content;
+}
+
+
+const clipped = { display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+const wrapped = { margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" };
+const divider = "1px solid var(--dsw-alias-border-l3, #8885)";
+const separated = { ...wrapped, lineHeight: "1.5", paddingTop: "8px", borderTop: divider };
+function titleElement(el, record, tooltip) {
+  const [verb,body] = titleParts(record);
+  return el("span", {ref:fitCommandTitle(record, undefined, tooltip),style:{ ...clipped, flex:"1", minWidth:0 }},
+    verb ? el("strong",{},verb) : "",body);
+}
+
+function renderFileBox(el, record) {
+  const { fileView: view, command, commandTruncated, output, outputTruncated, status } = record;
+  const section = (key, title, body) => el("details", { "data-section": key },
+    el("summary", { style: { cursor: "pointer" } }, title),
+    el("pre", { style: { ...wrapped, marginTop: "6px", maxHeight: "150px", overflow: "auto" } }, body));
+  return el("details", { title: view.items.map((item) => item.description).join("\n") },
+    el("summary", { style: { cursor: "pointer", padding: "8px 0" } },
+      el("span", { style: { display: "inline-block", verticalAlign: "top", width: "calc(100% - 1.4em)" } },
+        el("span", { style: { display: "flex", gap: "4px", alignItems: "center" } },
+          titleElement(el,view),
+          el("span", { style: { flexShrink: 0 } }, status)))),
+    el("div", { style: { display: "grid", gap: "8px", padding: "8px 10px", marginBottom: "8px", borderTop: divider } },
+      ...(view.incomplete ? [el("p", { style: wrapped }, "宿主提供的文件明细不完整，仅列出已识别的文件。")] : []),
+      ...view.items.map((item) => el("div", { style: { display: "grid", gap: "4px" } },
+        el("span", {}, item.label),
+        el("pre", { style: wrapped }, item.targetPath ? `原路径：${item.path}\n目标路径：${item.targetPath}` : item.path),
+        ...(item.note ? [el("p", { style: wrapped }, item.note)] : []))),
+      section("original", commandTruncated ? "工具原文（不完整）" : "工具原文",
+        `${commandTruncated ? "以下为已保存的原文片段。\n" : ""}${record.toolName}\n${command || "宿主未提供工具原文。"}`),
+      section("result", outputTruncated ? "执行结果（不完整）" : "执行结果",
+        `${outputTruncated ? "[输出已截断]\n" : ""}${output?.trim() ? output : "无输出"}`)));
+}
+
+function commandTooltip(record) {
+  record = readableExplanation(record);
+  return [record.summaryLines?.join("\n") || record.summary || "暂时无法判断操作", ...(record.effects ?? [])].join("\n");
+}
+
+function renderCommandBox(el, record) {
+  if (record.kind === "file") return renderFileBox(el, record);
+  record = readableExplanation(record);
+  const { command, effects = [], commandTruncated, status, output, outputTruncated } = record;
+  const explanation = el("div", { "aria-label": "命令翻译", style: separated }, ...explanationContent(el, record),
+    ...(effects.length ? [el("div", { "aria-label": "命令影响", style: { marginTop: "4px" } }, "可能导致：",
+      el("ul", { style: { margin: "4px 0 0", paddingInlineStart: "1.4em" } },
+        ...effects.map((line) => el("li", { style: { borderBottom: "none" } }, line))))] : []));
+  const section = (key, label, text, truncated) => el("details", { "data-section": key, style: { minWidth: 0 } },
+    el("summary", { style: { cursor: "pointer" } }, `${label}${truncated ? "（不完整）" : ""}`),
+    el("pre", { "aria-label": label, style: { ...wrapped, marginTop: "6px" } }, `${truncated ? "[内容已截断]\n" : ""}${text}`));
+  const tooltip = commandTooltip(record);
+  return el("details", {},
+    el("summary", { title: tooltip, style: { cursor: "pointer", padding: "8px 0" } },
+      el("span", { style: { display: "inline-block", verticalAlign: "top", width: "calc(100% - 1.4em)" } },
+        el("span", { style: { display: "flex", gap: "6px", alignItems: "flex-start" } },
+          titleElement(el,record,tooltip),
+          el("span", { style: { flexShrink: 0 } }, status)))),
+    el("div", { style: { display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "8px", padding: "8px 10px", marginBottom: "8px", borderTop: divider } },
+      explanation,
+      section("original", "命令原文", command, commandTruncated),
+      section("result", "执行输出", output?.trim() ? output : "无输出", outputTruncated)));
+}
+
+
+function fromDsh(sessionId, entries) {
+  const events = [];
+  const calls = new Map();
+  const exits = new Map();
+  for (const { event } of entries) {
+    if (event?.type === "plugin:command-lens/exit" && typeof event.data?.callId === "string"
+      && Number.isInteger(event.data.exitCode)) exits.set(event.data.callId, event.data.exitCode);
+  }
+  for (const { event } of entries) {
+    const { type, data, time } = event ?? {};
+    const timestamp = typeof time === "number" ? time : Date.parse(time);
+    if (type === "tool/call" && data?.callId != null) {
+      let args;
+      try { args = JSON.parse(data.arguments); } catch { continue; }
+      const file = fileToolInput("dsh", data.name, args);
+      if (!file && (!["bash", "pwsh"].includes(data.name) || typeof args?.command !== "string" || !args.command.trim())) continue;
+      const commandId = String(data.callId);
+      const start = {
+        schemaVersion: 1, sessionId, rootSessionId: sessionId, commandId,
+        rawCommand: args.command, shell: data.name, workdir: args.workdir, startedAt: timestamp,
+        ...file,
+      };
+      calls.set(commandId, start);
+      events.push({ ...start, type: "command.submitted" });
+    } else if (type === "tool/result") {
+      const start = calls.get(String(data?.message?.source?.callId));
+      if (!start) continue;
+      const exitCode = exits.get(start.commandId);
+      const content = Array.isArray(data.message.content) ? data.message.content : [];
+      let output = content.filter((block) => block?.type === "text" && typeof block.text === "string")
+        .map(({ text }) => text).join("\n");
+      if (/^\(no output\)(?:\r?\n\[exit code: -?\d+\])?$/.test(output.trim())) output = "";
+      if (start.kind === "file") {
+        const unknown = data.error?.name === "ToolOutcomeUnknownError";
+        const rejected = /\[sandbox: file access denied under [\w-]+ mode\]|^Error: the user rejected escalating this operation/m.test(output);
+        const fileActions = start.fileActions.map((item) => start.toolName === "write" && data.message.isError !== true
+          ? { ...item, action: data.meta?.operation === "create" ? "create" : "write",
+            ...(data.meta?.operation === "update" ? { note: "已有内容将被替换" } : {}) } : item);
+        events.push({ ...start, fileActions, type: "command.exited", endedAt: timestamp, output,
+          toolStatus: unknown ? "unknown" : rejected ? "rejected" : data.message.isError === true ? "failed" : "succeeded" });
+        continue;
+      }
+      let outcome = "command.unknown";
+      if (Number.isInteger(exitCode)) outcome = "command.exited";
+      else if (data.message.isError === true && data.error?.name !== "ToolOutcomeUnknownError") outcome = "command.failed";
+      events.push({ ...start, type: outcome, exitCode, output, endedAt: timestamp });
+    }
+  }
+  return events;
 }
 
 function updateController(request, render, persistent = false) {

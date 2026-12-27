@@ -366,3 +366,128 @@ test("missing custom does not block upgrading deleted or malformed defaults", as
     await assert.rejects(readFile(old.paths.custom), { code: "ENOENT" });
   }
 });
+
+test("U01 migration keeps compact legacy document across restarts",async t=>{
+  const dir=await fixture(t);
+  const text=legacy(Array.from({length:2400},(_,i)=>({id:"id"+i,command:"tool"+i,shell:"any",summary:"说明"})));
+  await writeFile(join(dir,"rules.md"),text);
+  for(let i=0;i<2;i++){
+    const loaded=await createRuleFiles(dir,bundled,"dsh").load();
+    assert.equal(loaded.customCount,2400);
+    assert.equal(loaded.rules.length,2623);
+    assert.equal(await readFile(loaded.paths.custom,"utf8"),text);
+    assert.equal(await readFile(join(dir,"rules.md"),"utf8"),text);
+  }
+});
+test("U06 A06 corrupt snapshot and byte limits",async t=>{
+  const dir=await fixture(t);
+  const open=()=>createRuleFiles(dir,bundled);
+  const {paths}=await open().load();
+  await writeFile(paths.custom,"invalid");
+  await writeFile(join(dir,"rules-state.json"),'{"rules":{}}');
+  assert.deepEqual((await open().load()).rules,[]);
+  const good=legacy([override]);
+  const full=good+" ".repeat(262144-Buffer.byteLength(good));
+  await writeFile(paths.custom,full);
+  assert.equal((await open().load()).customCount,1);
+  await writeFile(paths.custom,full+"x");
+  const result=await open().load();
+  assert.equal(result.ok,false);
+  assert.equal(result.customCount,1);
+});
+
+for (const [method,target] of [
+  ["link","rules-state.json"], ["link","custom.md"], ["link","builtin.md"],
+  ["link","builtin.version"], ["rename","rules-state.json"],
+]) test("U08 restart after interrupted " + method + " " + target, async t => {
+  const dir = await fixture(t);
+  const source = legacy([override]);
+  await writeFile(join(dir,"rules.md"),source);
+  const original = fs[method];
+  let blocked = 0;
+  fs[method] = async (from,to) => {
+    if (to !== join(dir,target)) return original(from,to);
+    blocked++;
+    throw new Error("interrupted");
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.match((await createRuleFiles(dir,bundled).load()).error,/interrupted/);
+    assert.ok(blocked);
+  } finally {
+    fs[method] = original;
+    syncBuiltinESMExports();
+  }
+  const recovered = await createRuleFiles(dir,bundled).load();
+  assert.equal(git(recovered),"我的改动");
+  assert.equal(await readFile(join(dir,"rules.md"),"utf8"),source);
+  assert.match(await readFile(join(dir,"custom.md"),"utf8"),/保留旧笔记/);
+  assert.ok(!(await readdir(dir)).some(name=>name.endsWith(".tmp")));
+});
+
+test("U01 DSH retains bundled rules on repeated creation failure",async t=>{
+  const dir = await fixture(t);
+  await writeFile(join(dir,"rules.md"),legacy([override]));
+  const original = fs.link;
+  fs.link = async (from,to)=>{
+    if (to === join(dir,"custom.md")) throw new Error(to + " interrupted");
+    return original(from,to);
+  };
+  syncBuiltinESMExports();
+  try {
+    for (let i=0;i<2;i++) {
+      const r = await createRuleFiles(dir,bundled,"dsh").load();
+      assert.equal(r.rules.length,223);
+      assert.equal(r.hasSnapshot,false);
+      assert.match(r.error,/custom.md.*个人项未启用/);
+    }
+  } finally {
+    fs.link = original;
+    syncBuiltinESMExports();
+  }
+  assert.equal(git(await createRuleFiles(dir,bundled,"dsh").load()),"我的改动");
+});
+
+test("A06 rejects corrupt initializing payload before creating custom.md", async t=>{
+  for (const custom of ["bad",{},legacy([])+"x".repeat(262145)]) {
+    const dir = await fixture(t);
+    await writeFile(join(dir,"rules-state.json"),JSON.stringify({initializing:true,custom}));
+    const r = await createRuleFiles(dir,bundled,"dsh").load();
+    await assert.rejects(readFile(r.paths.custom),{code:"ENOENT"});
+    assert.equal(r.rules.length,223);
+    assert.match(r.error,/个人项未启用/);
+  }
+});
+
+test("A06 growth across UTF-8 byte limit retains valid cached pair", async t=>{
+  const dir = await fixture(t);
+  const loader = createRuleFiles(dir,bundled);
+  const {paths} = await loader.load();
+  const doc = legacy([override]);
+  const full = doc+" ".repeat(262141-Buffer.byteLength(doc))+"字";
+  await writeFile(paths.custom,full);
+  assert.equal(git(await loader.load()),"我的改动");
+  const original = fs.open;
+  fs.open = async (...args)=>{
+    const handle = await original(...args);
+    if (args[0] === paths.custom) {
+      const read = handle.read.bind(handle);
+      handle.read = async (buffer,offset,length)=>{
+        if (offset) return read(buffer,offset,length);
+        const first = await read(buffer,offset,262143);
+        await fs.appendFile(paths.custom,"x");
+        return first;
+      };
+    }
+    return handle;
+  };
+  syncBuiltinESMExports();
+  try {
+    const r = await loader.load();
+    assert.match(r.error,/custom.md.*262,144/);
+    assert.equal(git(r),"我的改动");
+  } finally {
+    fs.open = original;
+    syncBuiltinESMExports();
+  }
+});

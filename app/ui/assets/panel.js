@@ -15,6 +15,7 @@ const expanded = new Set();
 const outputExpanded = new Set();
 const originalExpanded = new Set();
 let activeSession = null;
+let bindingRevision = 0;
 let revision = 0;
 let pinnedToBottom = true;
 let activeListener = null;
@@ -82,7 +83,7 @@ function statusLabel(status, file = false) {
   if (status === "pending") return ["…", "处理中"];
   if (status === "running") return ["↻", "运行中"];
   if (status === "succeeded") return ["✓", file ? "工具调用成功" : "进程正常退出"];
-  if (status === "rejected") return ["×", "工具调用被拒绝"];
+  if (status === "rejected") return ["⊘", "工具调用被拒绝"];
   if (status === "failed") return ["×", "失败"];
   return ["?", file ? "宿主未提供确定的工具结果" : "宿主未提供确定的退出状态"];
 }
@@ -221,6 +222,14 @@ function renderList(shouldFollow = pinnedToBottom) {
   const previousTop = list.scrollTop;
   const focusedRecord = document.activeElement.closest("[data-record-id]")?.dataset.recordId ?? null;
   const focusTarget = [".record-main", '[data-section="original"] summary', '[data-section="result"] summary'].find((selector) => document.activeElement.matches(selector));
+  for (const section of list.querySelectorAll('details[data-section]')) {
+    const id = section.closest("[data-record-id]")?.dataset.recordId;
+    if (records.has(id)) {
+      const state = section.dataset.section === 'result' ? outputExpanded : originalExpanded;
+      if (section.open) state.add(id);
+      else state.delete(id);
+    }
+  }
   list.replaceChildren();
   const values = [...records.values()].sort((a, b) => a.startedAt - b.startedAt || a.sequence - b.sequence);
   emptyState.hidden = values.length > 0;
@@ -302,6 +311,7 @@ const poller = createPanelPoller(async (background, isCurrent) => {
 async function chooseSession(session) {
   const sessionId = session?.sessionId ?? null;
   if (sessionId === activeSession?.sessionId && (session?.sessionPath ?? null) === (activeSession?.sessionPath ?? null)) return;
+  const binding = ++bindingRevision;
   activeSession = session ? { ...session } : null;
   revision = 0;
   records.clear();
@@ -319,20 +329,24 @@ async function chooseSession(session) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ sessionId, sessionPath: session?.sessionPath ?? null }),
     });
-    await poller.refresh();
+    if (binding === bindingRevision) await poller.refresh();
   } catch (error) {
+    if (binding !== bindingRevision) return;
     showNotice(error.message || "无法绑定当前聊天。", true);
   }
 }
 
 async function startSessionTracking() {
+  let changed = false;
   activeListener = hana.sessions.onActiveChanged(
-    ({ current }) => { void chooseSession(current).catch((error) => showNotice(error.message, true)); },
+    ({ current }) => { changed = true; void chooseSession(current).catch((error) => showNotice(error.message, true)); },
     (error) => showNotice(error?.message || "当前聊天订阅已停止。请重新打开卡片。", true),
   );
   try {
-    await chooseSession(await hana.sessions.getActive());
+    const initial = await hana.sessions.getActive();
+    if (!changed) await chooseSession(initial);
   } catch (error) {
+    if (changed) return;
     emptyState.textContent = "无法读取当前聊天";
     showNotice(error.message || "请授予会话读取权限后重试。", true);
   }

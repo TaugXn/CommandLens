@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { link, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, open, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { mergeRules, parseLegacyCustomRules, parseRuleMarkdown } from "./explain.mjs";
@@ -18,7 +18,21 @@ const ruleGuide = [
 ].join("\n");
 
 async function readOptional(path) {
-  try { return await readFile(path, "utf8"); }
+  try {
+    if (!path.endsWith(".md")) return await readFile(path, "utf8");
+    const file = await open(path,"r");
+    try {
+      const bytes = Buffer.allocUnsafe(MAX_RULE_FILE_BYTES + 1);
+      let used = 0;
+      while (used < bytes.length) {
+        const {bytesRead} = await file.read(bytes,used,bytes.length-used);
+        if (!bytesRead) break;
+        used += bytesRead;
+      }
+      if (used > MAX_RULE_FILE_BYTES) throw new Error(path + ": 规则文件不能超过 262,144 字节，请缩减后重新加载。");
+      return bytes.toString("utf8",0,used);
+    } finally { await file.close(); }
+  }
   catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -116,7 +130,14 @@ export function createRuleFiles(rulesDir, bundledRules, host, version) {
         .replace(/^在 customRules 数组中添加下面的规则对象，[^\n]*\n必填：id[^\n]*\n可选：subcommand[^\n]*/gm, "")
         .replace(/^在 JSON 的 rules 数组中添加规则对象；[^\n]*\n相同 id 覆盖随包规则。[^\n]*\n\r?\n字段：id 为唯一标识[^\n]*\ncommand 为单个命令名[^\n]*\nswitches 列出开关[^\n]*/gm, "");
     }
-    const custom = documentText(personal, guide) + notes;
+    let custom = documentText(personal, guide) + notes;
+    if (Buffer.byteLength(custom) > MAX_RULE_FILE_BYTES) {
+      const source = original ?? old;
+      custom = source && !/"version"\s*:\s*2\b/.test(source.match(block)?.[0]) ? source :
+        "```json\n" + JSON.stringify({version:1,rules:personal}) + "\n```\n" + notes;
+      if (Buffer.byteLength(custom) > MAX_RULE_FILE_BYTES)
+        throw new Error(paths.custom + " 迁移结果超过 262,144 字节，个人项未启用。请精简原文件后重试。");
+    }
     parse(custom, paths.custom);
     await createOnce(statePath, JSON.stringify({ initializing: true, custom }));
   }
@@ -172,16 +193,25 @@ export function createRuleFiles(rulesDir, bundledRules, host, version) {
   }
 
   async function load(attempt = 0) {
-    let state;
+    let state, migrating = false;
     try {
       let raw = await readOptional(statePath);
       if (raw === null) {
+        migrating = host === "dsh";
         await initialize();
         raw = await readFile(statePath, "utf8");
       }
       try { state = cached?.raw === raw ? cached.state : JSON.parse(raw); }
       catch { throw new Error(statePath + " 损坏，请修复后重新加载。"); }
-      if (state.initializing && await readOptional(paths.custom) === null) await createOnce(paths.custom, state.custom);
+      // initialize() writes {} when custom.md already exists, until the first valid pair is saved.
+      migrating = host === "dsh" && (raw === "{}" || state?.initializing === true);
+      if (state?.initializing) {
+        if (await readOptional(paths.custom) === null) {
+          if (state.initializing !== true || typeof state.custom !== "string") throw new Error(statePath + " 迁移内容损坏。");
+          parse(state.custom, statePath + " 中的 custom.md");
+          await createOnce(paths.custom, state.custom);
+        }
+      }
       await deliver();
       const builtin = await readOptional(paths.builtin);
       const custom = await readOptional(paths.custom);
@@ -209,10 +239,17 @@ export function createRuleFiles(rulesDir, bundledRules, host, version) {
       return result;
     } catch (error) {
       if (attempt < 3 && error.code === "ESTALE") return load(attempt + 1);
-      const active = state?.rules ? state : cached?.state;
-      const rules = active?.rules ?? [];
+      let active = cached?.state;
+      if (!active && !state?.initializing && Array.isArray(state?.rules) && Number.isInteger(state.customCount) && state.customCount >= 0 && state.customCount <= state.rules.length) {
+        try {
+          const rules = state.rules.map(({source,edited,...rule})=>rule);
+          parseRuleMarkdown("```json\n" + JSON.stringify({version:1,rules}) + "\n```",statePath);
+          active = state;
+        } catch { /* Keep the last validated in-memory snapshot. */ }
+      }
+      const rules = active?.rules ?? (migrating ? bundledRules : []);
       return { ok: false, paths, rules, hasSnapshot: Boolean(active?.rules), customCount: active?.customCount ?? 0,
-        error: error.message + (active?.rules ? " 继续使用上次有效规则，请修复后重新加载。" : " 暂无有效规则。请修复后重新加载。") };
+        error: error.message + (active?.rules ? " 继续使用上次有效规则，请修复后重新加载。" : migrating ? " 仅使用随包默认规则，个人项未启用。请修复后重新加载。" : " 暂无有效规则。请修复后重新加载。") };
     }
   }
 

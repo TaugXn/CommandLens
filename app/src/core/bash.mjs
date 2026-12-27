@@ -6,7 +6,7 @@ function bashEscapedLength(source, index) {
 }
 
 function bashWord(source, start, one = false) {
-  const contexts = [], substitutions = [];
+  const contexts = [], substitutions = [], guards = [];
   let inner = -1, innerDepth;
   let value = "";
   let quoted = false;
@@ -33,16 +33,22 @@ function bashWord(source, start, one = false) {
     }
     if (char === context || char === "'" && context === "$'") {
       if (inner >= 0 && contexts.length === innerDepth) {
-        substitutions.push(source.slice(inner, cursor));
+        const body = source.slice(inner, cursor);
+        substitutions.push(guards.length ? { body, guards: guards.slice() } : body);
         inner = -1;
         if (one) { contexts.pop(); cursor++; break; }
       }
+      if (guards.at(-1)?.depth === contexts.length) guards.pop();
       contexts.pop();
     } else if (!literal && char === "$" && (next === "(" || next === "{" || next === "'" && context !== '"')) {
       if (next === "'") quoted = true;
       else dynamic = true;
       variable ||= next === "{";
       contexts.push(next === "(" ? ")" : next === "{" ? "}" : "$'");
+      if (next === "{" && inner < 0) {
+        const guard = /^([A-Za-z_]\w*)(:?[-+=?])/.exec(source.slice(cursor+2));
+        if (guard) guards.push({name:guard[1],operator:guard[2],depth:contexts.length});
+      }
       if (next === "(" && inner < 0) { inner = cursor + 2; innerDepth = contexts.length; }
       cursor += 2;
       continue;

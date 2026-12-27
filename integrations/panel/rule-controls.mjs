@@ -16,7 +16,8 @@ export function mountRuleControls(request, refresh) {
   const menu = container.querySelector(".rule-menu");
   const feedback = container.querySelector('[role="status"]');
   let paths, feedbackTimer, lastError, busy = false;
-  function showFeedback(message) {
+  function showFeedback(message, openError = false) {
+    feedback.classList.toggle("open-error",openError);
     clearTimeout(feedbackTimer);
     feedback.textContent = message;
     if (message) feedbackTimer = setTimeout(() => { feedback.textContent = ""; }, 3000);
@@ -53,7 +54,7 @@ export function mountRuleControls(request, refresh) {
         }
       } catch (error) {
         const file = result?.path ?? paths?.[action];
-        showFeedback(error.message + (file && !error.message.includes(file) ? " " + file : ""));
+        showFeedback(error.message + (file && !error.message.includes(file) ? " " + file : ""),action !== "reload");
       } finally {
         busy = false;
         for (const item of container.querySelectorAll("button")) item.disabled = false;

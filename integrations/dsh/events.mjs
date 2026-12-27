@@ -11,7 +11,7 @@ export function fromDsh(sessionId, entries) {
   for (const { event } of entries) {
     const { type, data, time } = event ?? {};
     const timestamp = typeof time === "number" ? time : Date.parse(time);
-    if (type === "tool/call" && data.callId != null) {
+    if (type === "tool/call" && data?.callId != null) {
       let args;
       try { args = JSON.parse(data.arguments); } catch { continue; }
       const file = fileToolInput("dsh", data.name, args);

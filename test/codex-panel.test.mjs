@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -62,6 +62,9 @@ test("native MCP panel has a read-only thread entry and keeps selected records o
   const [html] = page.contents;
   assert.equal(html.mimeType, "text/html;profile=mcp-app");
   assert.match(html.text, /id="session"/);
+  for (const name of ["titleParts", "explanationContent", "fitCommandTitle"]) {
+    assert.ok(html.text.includes("function " + name + "("), name);
+  }
   assert.deepEqual(catalog.tools.map((tool) => tool.name), ["open_panel", "read_panel", "check_update", "install_update", "panel_rules"]);
   assert.match(html.text, /打开默认规则文件.*\r?\n.*打开自定义规则文件/);
   assert.doesNotMatch(html.text, /fixture project|second output|<script[^>]+src=/);
@@ -104,6 +107,14 @@ test("native MCP panel has a read-only thread entry and keeps selected records o
   const [invalid, retained] = startMcp(action({ action: "reload" }), read("fixture-second"));
   assert.match(invalid._meta.error, /custom.md/);
   assert.equal(retained._meta.records[0].summary, "所在位置");
+  await writeFile(path.join(dir,"rules","rules-state.json"),'{"rules":{},"customCount":0}');
+  const [degraded] = startMcp(read("fixture-second"));
+  assert.match(degraded._meta.rules.error,/暂无有效规则/);
+  const original = degraded._meta.records[0];
+  assert.deepEqual([original.command,original.output,original.status],["Get-Location","second output",second._meta.records[0].status]);
+  await writeFile(custom,markdown([]));
+  const [repaired] = startMcp(action({action:"reload"}));
+  assert.equal(repaired._meta.ok,true);
 
   run("install.mjs", ["clear", "codex", "--session", "fixture-first"]);
   run("install.mjs", ["clear", "codex", "--session", "fixture-first"]);
@@ -159,6 +170,20 @@ test("the shared Codex link survives a restart and keeps chats separate", { time
       const home = await (await fetch(address)).text();
       assert.match(home, /\?session=test-first/);
       assert.match(home, /\?session=test-second/);
+      const logs = path.join(env.CODEX_HOME,"sessions");
+      await mkdir(logs,{recursive:true});
+      const broken = path.join(logs,"rollout-private.jsonl");
+      await writeFile(broken,'{"private-data":oops}\n');
+      const partial = await (await fetch(address)).text();
+      assert.match(partial,/日志读取异常 1 项/);
+      assert.match(partial,/session=test-second/);
+      assert.doesNotMatch(partial,/private-data|rollout-private/);
+      const detail = await fetch(address+"records?session=test-first");
+      assert.equal(decodeURIComponent(detail.headers.get("X-CommandLens-Warning")),"日志读取异常 1 项");
+      assert.equal((await detail.json()).length,1);
+      await writeFile(broken,"{}\n");
+      assert.doesNotMatch(await (await fetch(address)).text(),/日志读取异常/);
+      assert.equal((await fetch(address+"records?session=test-first")).headers.get("X-CommandLens-Warning"),null);
       assert.match(home, /&lt;first project&gt;/);
       assert.doesNotMatch(home, /git status|git diff/);
       const panel = await (await fetch(`${address}?session=test-first`)).text();

@@ -4,7 +4,7 @@ import { parseBash } from "./bash.mjs";
 import { enhanceKnownCommand } from "./command-specific.mjs";
 import { assignmentValue, incrementAction, scriptInvocation } from "./script-input.mjs";
 
-export const EXPLANATION_VERSION = 14;
+export const EXPLANATION_VERSION = 15;
 const ALLOWED_RULE_KEYS = new Set(["id", "shell", "command", "subcommand", "summary", "parameters", "switches", "effects", "examples"]);
 
 function lineAt(text, index) {
@@ -343,6 +343,32 @@ function summarizeArguments(tokens, match, inline, shell) {
   return [...new Set(parts)];
 }
 
+function bashOutputFiles(redirections) {
+  const files = [], bindings = new Map([["1","stdout"],["2","stderr"]]);
+  for (const {operator, target} of redirections) {
+    const fd = operator.match(/^\d+/)?.[0] || "1";
+    const path = target.dynamic ? target.raw : target.value;
+    if (operator.endsWith(">&") && /^(?:\d+|-)$/.test(path)) {
+      bindings.set(fd,bindings.get(path));
+      continue;
+    }
+    if (operator.endsWith(">&") && target.dynamic) { bindings.delete(fd); continue; }
+    const both = operator.startsWith("&") || operator === ">&" && !target.dynamic;
+    if (!both && !/^(?:\d+)?(?:>|>>|>\|)$/.test(operator)) continue;
+    const file = { path, append:operator.includes(">>"), fd };
+    if (path !== "/dev/null") files.push(file);
+    bindings.set(fd,file);
+    if (both) bindings.set("2",file);
+  }
+  for (const file of files) {
+    const ids = [...bindings].filter(([,f])=>f===file).map(([id])=>id);
+    file.unbound = !ids.length;
+    file.stream = ids.includes("1") && ids.includes("2") ? "标准输出和错误输出" :
+      ids.includes("1") ? "标准输出" : ids.includes("2") ? "错误输出" : "文件描述符 " + file.fd;
+  }
+  return { files, stdout:bindings.get("1"), stderr:bindings.get("2") };
+}
+
 function bashRedirectionSummary({ operator, target }) {
   const op = operator.replace(/^\d+/, "");
   if (op === ">&" || op === "<&") return "重定向文件描述符";
@@ -360,8 +386,8 @@ function explainStage(stage, rules, shell, variant, atGroupStart) {
   let tokens = bash ? stage.tokens : tokenizePowerShell(stage);
   const extras = bash ? stage.redirections.map(bashRedirectionSummary) : [];
   const psRedirects = [];
-  const outputs = bash ? stage.redirections.filter(r => /^(?:\d+)?(?:>|>>|>\||&>|&>>)$/.test(r.operator) && r.target.value !== "/dev/null")
-    .map(r => ({ stream: r.operator.startsWith("2") ? "错误输出" : r.operator.startsWith("&") ? "标准输出和错误输出" : "标准输出", path: r.target.dynamic ? r.target.raw : r.target.value, append: r.operator.includes(">>") })) : [];
+  const routing = bash ? bashOutputFiles(stage.redirections) : null;
+  const outputs = routing?.files ?? [];
   if (!bash) {
     const kept = [];
     for (let i = 0; i < tokens.length; i++) {
@@ -382,9 +408,9 @@ function explainStage(stage, rules, shell, variant, atGroupStart) {
     tokens = kept;
   }
   const statement = bash ? (stage.node ? ({ if: "按条件分支", for: "遍历列表", while: "满足条件时循环" })[stage.node.type] : stage.summary) : powerShellStatement(stage, atGroupStart);
-  const redirects = bash ? stage.redirections.filter(({ operator, target }) => target.value !== "/dev/null" && /^(?:\d+)?(?:>|>>|>\||&>|&>>|<>)$/.test(operator))
+  const redirects = bash ? stage.redirections.filter(({ operator, target }) => target.value !== "/dev/null" && (/^(?:\d+)?(?:>|>>|>\||&>|&>>|<>)$/.test(operator) || operator === ">&" && !target.dynamic && !/^(?:\d+|-)$/.test(target.value)))
     .map(({ operator, target }) => `${operator.includes(">>") ? "追加输出到" : "写入"}${literalValue(target) ? `「${literalValue(target)}」` : "指定文件"}${operator.includes(">>") ? "" : "，已有内容可能被覆盖"}`) : psRedirects;
-  const result = (summary, effects = [], ruleId) => ({ summary: [summary, ...extras].filter(Boolean).join("，"), effects: [...effects, ...redirects], ruleId, redirects, outputs, description: summary });
+  const result = (summary, effects = [], ruleId) => ({ summary: [summary, ...extras].filter(Boolean).join("，"), effects: [...effects, ...redirects], ruleId, redirects, outputs, routing, description: summary });
   if (statement) return result(statement);
   if (!tokens.length) return extras.length ? result("") : null;
   let commandIndex = 0;
