@@ -12,7 +12,7 @@ const antigravity = process.argv[2] === "--antigravity";
 const observer = antigravity ? (await import("./hooks/antigravity.mjs")).createObserver() : null;
 observer?.start();
 const updates = windowsUpdater(antigravity ? "antigravity" : "codex");
-const version = "2.2.0";
+const version = "2.3.0";
 const uri = antigravity ? "ui://command-lens/antigravity" : "ui://command-lens/codex";
 const mimeType = "text/html;profile=mcp-app";
 const resource = { uri, name: "命令透镜", mimeType };

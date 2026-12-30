@@ -11,10 +11,7 @@ function titleElement(el, record, tooltip) {
 }
 
 function renderFileBox(el, record) {
-  const { fileView: view, command, commandTruncated, output, outputTruncated, status } = record;
-  const section = (key, title, body) => el("details", { "data-section": key },
-    el("summary", { style: { cursor: "pointer" } }, title),
-    el("pre", { style: { ...wrapped, marginTop: "6px", maxHeight: "150px", overflow: "auto" } }, body));
+  const { fileView: view, status } = record;
   return el("details", { title: view.items.map((item) => item.description).join("\n") },
     el("summary", { style: { cursor: "pointer", padding: "8px 0" } },
       el("span", { style: { display: "inline-block", verticalAlign: "top", width: "calc(100% - 1.4em)" } },
@@ -27,10 +24,7 @@ function renderFileBox(el, record) {
         el("span", {}, item.label),
         el("pre", { style: wrapped }, item.targetPath ? `原路径：${item.path}\n目标路径：${item.targetPath}` : item.path),
         ...(item.note ? [el("p", { style: wrapped }, item.note)] : []))),
-      section("original", commandTruncated ? "工具原文（不完整）" : "工具原文",
-        `${commandTruncated ? "以下为已保存的原文片段。\n" : ""}${record.toolName}\n${command || "宿主未提供工具原文。"}`),
-      section("result", outputTruncated ? "执行结果（不完整）" : "执行结果",
-        `${outputTruncated ? "[输出已截断]\n" : ""}${output?.trim() ? output : "无输出"}`)));
+      el("p", { style: wrapped }, "文件工具：" + record.toolName)));
 }
 
 export function commandTooltip(record) {

@@ -2,11 +2,11 @@
 
 **看懂 AI Agent 执行的命令和文件操作。**
 
-命令透镜用本地词典解释终端命令和文件操作，显示操作对象和执行结果。支持 Codex、Claude Code、DeepSeek Harness（DSH）和 HanaAgent。
+用本地词典解释操作对象和执行结果，支持以下五种宿主。
 
 ## 安装
 
-[Windows 通用包](https://github.com/TaugXn/CommandLens/releases/download/v2.2.0/command-lens-windows-2.2.0.zip) · [Hana 安装包](https://github.com/TaugXn/CommandLens/releases/download/v2.2.0/app-command-lens-2.2.0.zip) · [SHA-256 校验值](https://github.com/TaugXn/CommandLens/releases/download/v2.2.0/SHA256SUMS.txt)
+[Windows 通用包](https://github.com/TaugXn/CommandLens/releases/download/v2.3.0/command-lens-windows-2.3.0.zip) · [Hana 安装包](https://github.com/TaugXn/CommandLens/releases/download/v2.3.0/app-command-lens-2.3.0.zip) · [SHA-256 校验值](https://github.com/TaugXn/CommandLens/releases/download/v2.3.0/SHA256SUMS.txt)
 
 手动下载后，用 PowerShell 的 `Get-FileHash 文件名.zip` 核对校验值。Codex、Antigravity 和 Claude Code 需要 Windows 和 Node.js 24+。将通用包解压到固定目录，在包含 `integrations` 的目录运行下列命令。
 
@@ -34,7 +34,7 @@
 
 ## 使用与注意事项
 
-**词典**　升级会替换默认词典 `builtin.md`，并保留自定义词典 `custom.md`。请把长期使用的规则写进自定义词典，保存后点「重新加载」。同 ID 的自定义规则会整条覆盖默认规则。不同 ID 的规则同时匹配时，优先使用子命令更具体的规则，具体程度相同时优先使用自定义规则。[词典示例](https://github.com/TaugXn/CommandLens/blob/v2.2.0/docs/DICTIONARY.md)
+**词典**　升级会替换默认词典 `builtin.md`，并保留自定义词典 `custom.md`。请把长期使用的规则写进自定义词典，保存后点「重新加载」。同 ID 的自定义规则会整条覆盖默认规则。不同 ID 的规则同时匹配时，优先使用子命令更具体的规则，具体程度相同时优先使用自定义规则。[词典示例](https://github.com/TaugXn/CommandLens/blob/v2.3.0/docs/DICTIONARY.md)
 
 **执行状态**　「已提交」表示收到请求，可能仍在等待审批。「运行中」表示已确认正在执行。「成功／失败」（Hana 显示 ✓／×）依据宿主结果或进程退出码判断。「已拒绝」表示宿主拒绝操作。「结果未知」表示暂时无法确认结果。
 
@@ -46,6 +46,8 @@
 | Antigravity | 只读 `~/.gemini/antigravity/brain/<会话ID>/.system_generated/logs/transcript_full.jsonl`，提取命令及结果，清空只写本机标记。 |
 | DSH | 从当前会话事件生成，退出码补充记录写入宿主会话日志。 |
 | HanaAgent | `<HANA_HOME>/app-data/command-lens/storage/global.json` |
+
+原生文件工具只记录动作、路径、状态等信息，省略正文、补丁和结果回显。终端命令和输出仍可能含敏感内容。
 
 **DSH 暂不采集 `dsh-ops` 的 `ops_*` 工具。**
 

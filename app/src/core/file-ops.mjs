@@ -85,7 +85,7 @@ export function fileToolInput(host, tool, args, response) {
       if (match) actions.push({ action: { Add: "create", Update: "modify", Delete: "delete" }[match[1]], path: match[2] });
       else if (line.startsWith("*** Move to: ") && actions.at(-1)?.action === "modify") actions.at(-1).targetPath = line.slice(13);
     }
-    return { kind: "file", toolName: tool, fileActions: actions, fileActionsIncomplete: !patch.trimEnd().endsWith("*** End Patch"), rawCommand: patch };
+    return { kind: "file", toolName: tool, fileActions: actions, fileActionsIncomplete: !patch.trimEnd().endsWith("*** End Patch"), rawCommand: tool };
   }
   if (host === "hana" && ["write", "edit"].includes(tool) && typeof args?.path === "string") {
     actions = [{ action: tool === "write" ? "write" : "modify", path: args.path }];
@@ -99,7 +99,7 @@ export function fileToolInput(host, tool, args, response) {
     actions = [{ action: args.command === "create" ? "create" : "modify", path: args.path,
       ...(args.command !== "create" ? { note: args.command === "insert" ? "插入文本" : "替换匹配文本" } : {}) }];
   } else return null;
-  return { kind: "file", toolName: tool, fileActions: actions, rawCommand: JSON.stringify(args, null, 2) };
+  return { kind: "file", toolName: tool, fileActions: actions, rawCommand: tool };
 }
 
 export function codexFileChanges(changes) {

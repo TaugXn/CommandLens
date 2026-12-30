@@ -27,19 +27,17 @@ function patchFailure(call, payload, endedAt) {
   const failedPath = error.match(/^apply_patch verification failed: Failed to find expected lines in ([^\r\n]+):\r?\n/)?.[1];
   const file = codeMode ? {
     kind: "file", toolName: "apply_patch", fileActions: failedPath ? [{ action: "modify", path: failedPath }] : [],
-    fileActionsIncomplete: true, rawCommand: "宿主未提供原始补丁；文件明细仅来自补丁校验失败返回。",
+    fileActionsIncomplete: true, rawCommand: "apply_patch",
   } : call.file;
   if (!file) return null;
-  const clipped = limitOutput(error);
   return {
     schemaVersion: 1, sessionId: call.sessionId, rootSessionId: call.sessionId,
     commandId: codeMode ? `code-mode-patch:${payload.call_id}` : payload.call_id,
-    ...file, rawCommand: file.rawCommand.slice(0, MAX_COMMAND_LENGTH),
-    commandTruncated: file.commandTruncated === true || file.rawCommand.length > MAX_COMMAND_LENGTH,
+    ...file,
     type: "command.exited", toolStatus: "failed", workdir: call.workdir,
     startedAt: call.startedAt, endedAt, turnId: call.turnId,
     ...(codeMode ? { codeModeFailure: true, failedPath } : {}),
-    output: clipped.output, hostOutputTruncated: clipped.outputTruncated,
+    output: "",
   };
 }
 
@@ -80,7 +78,7 @@ async function readTranscript(transcript, priority = false) {
           const file = payload.name === "apply_patch" ? fileToolInput("codex", "apply_patch", payload.input) : undefined;
           calls.set(payload.call_id, { toolName: payload.name, sessionId, workdir, startedAt: Date.parse(entry.timestamp),
             turnId: payload.internal_chat_message_metadata_passthrough?.turn_id,
-            ...(file ? { file: { ...file, rawCommand: file.rawCommand.slice(0, MAX_COMMAND_LENGTH), commandTruncated: file.rawCommand.length > MAX_COMMAND_LENGTH } } : {}) });
+            file });
         } else if (payload?.type === "custom_tool_call_output" && calls.has(payload.call_id)) {
           const failure = patchFailure(calls.get(payload.call_id), payload, Date.parse(entry.timestamp));
           if (failure) failures.set(failure.commandId, failure);
@@ -103,18 +101,15 @@ async function readTranscript(transcript, priority = false) {
         const endedAt = Number.isFinite(payload.completed_at_ms) ? payload.completed_at_ms : Date.parse(entry.timestamp);
         const startedAt = previous?.startedAt ?? (Number.isFinite(payload.started_at_ms) ? payload.started_at_ms : endedAt);
 
-        const raw = `宿主结构化文件变更（未提供原始补丁）：\n${JSON.stringify(item.changes ?? {}, null, 2)}`;
-        const output = [item.stdout, item.stderr].filter((value) => typeof value === "string").join("\n");
-        const clipped = limitOutput(output);
         commands.set(item.id, {
           schemaVersion: 1, sessionId, rootSessionId: sessionId, commandId: item.id, kind: "file", toolName: "apply_patch",
           type: running ? "command.running" : "command.exited",
           toolStatus: ({ completed: "succeeded", failed: "failed", declined: "rejected" })[item.status] ?? "unknown",
           ...codexFileChanges(item.changes),
-          rawCommand: raw.slice(0, MAX_COMMAND_LENGTH), commandTruncated: raw.length > MAX_COMMAND_LENGTH || item.truncated === true,
+          rawCommand: "apply_patch",
           workdir, startedAt, endedAt: running ? undefined : endedAt,
           startedAtFromCompletion: previous?.startedAtFromCompletion ?? (!running && !Number.isFinite(payload.started_at_ms)),
-          output: clipped.output, hostOutputTruncated: clipped.outputTruncated || item.output_truncated === true,
+          output: "",
         });
         continue;
       }

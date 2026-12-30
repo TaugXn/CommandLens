@@ -144,23 +144,7 @@ function renderRecord(record) {
         if (item.note) row.append(textElement("p", "detail-description", item.note));
         detail.append(row);
       }
-      for (const [key, state, title, text] of [
-        ["original", originalExpanded, `工具原文${record.commandTruncated ? "（不完整）" : ""}`,
-          `${record.commandTruncated ? "以下为已保存的原文片段。\n" : ""}${record.toolName}\n${record.command}`],
-        ["result", outputExpanded, `执行结果${record.outputTruncated || record.hostOutputTruncated ? "（不完整）" : ""}`, record.output || "无输出"],
-      ]) {
-        const section = document.createElement("details");
-        section.className = "output-details";
-        section.dataset.section = key;
-        section.open = state.has(record.id);
-        section.addEventListener("toggle", () => {
-          if (!section.isConnected) return;
-          if (section.open) state.add(record.id);
-          else state.delete(record.id);
-        });
-        section.append(textElement("summary", "", title), textElement("pre", "output-full", text));
-        detail.append(section);
-      }
+      detail.append(textElement("p", "detail-description", "文件工具：" + record.toolName));
       article.append(detail);
       return article;
     }
@@ -276,6 +260,7 @@ function applySnapshot(snapshot, full) {
     }
   }
   revision = snapshot.revision;
+  if (snapshot.permissionNotice) retryBind.hidden = false;
   const notices = [snapshot.ruleError, snapshot.permissionNotice, snapshot.trackingNotice, snapshot.persistenceWarning].filter(Boolean);
   const message = notices.join(" · ");
   if (message !== previousNotice) {
@@ -308,9 +293,13 @@ const poller = createPanelPoller(async (background, isCurrent) => {
   }
 }, 1800);
 
-async function chooseSession(session) {
+const retryBind = byId("retry-bind");
+retryBind.addEventListener("click", () => chooseSession(activeSession, true));
+
+async function chooseSession(session, force = false) {
   const sessionId = session?.sessionId ?? null;
-  if (sessionId === activeSession?.sessionId && (session?.sessionPath ?? null) === (activeSession?.sessionPath ?? null)) return;
+  if (!force && retryBind.hidden && sessionId === activeSession?.sessionId && (session?.sessionPath ?? null) === (activeSession?.sessionPath ?? null)) return;
+  retryBind.hidden = true;
   const binding = ++bindingRevision;
   activeSession = session ? { ...session } : null;
   revision = 0;
@@ -332,6 +321,7 @@ async function chooseSession(session) {
     if (binding === bindingRevision) await poller.refresh();
   } catch (error) {
     if (binding !== bindingRevision) return;
+    retryBind.hidden = false;
     showNotice(error.message || "无法绑定当前聊天。", true);
   }
 }

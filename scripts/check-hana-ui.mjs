@@ -161,7 +161,9 @@ const server = createServer((request, response) => {
           records.set("file",{...fixtureRecords[0],kind:"file",id:"file",fileView:${JSON.stringify(files)}});
           expanded.add("file");
           renderList(false);
-          checkRefresh("file");
+          const fileDetail = list.querySelector('[data-record-id="file"]');
+          requireCondition(fileDetail.textContent.includes("文件工具") && !fileDetail.querySelector("[data-section]")
+            && !fileDetail.textContent.includes(fixtureRecords[0].command), "文件明细不展示正文或输出");
           outputExpanded.add("file");
           expanded.add("fields");
           const rowFields = renderRecord({...fixtureRecords[0],id:"fields",explanation:${JSON.stringify(fields)}});
@@ -177,6 +179,15 @@ const server = createServer((request, response) => {
           release(Response.json({error:"C bind error"},{status:500}));
           await old;
           requireCondition(activeSession.sessionId==="fixture" && feedback.textContent===before,"旧绑定覆盖新会话");
+          hana.api.fetch = (path,init) => path === "/bind"
+            ? Response.json({error:"绑定失败"},{status:403}) : fetchApi(path,init);
+          await chooseSession(fixtureSession, true);
+          requireCondition(!retryBind.hidden, "失败后提供重绑按钮");
+          hana.api.fetch = fetchApi;
+          const countBeforeRetry = bound.length;
+          retryBind.click();
+          await new Promise(resolve => setTimeout(resolve, 10));
+          requireCondition(retryBind.hidden && bound.length === countBeforeRetry + 1 && bound.at(-1) === "fixture", "同聊天重绑");
           document.body.dataset.qa='PASS';
         } catch(error) {document.body.dataset.qa='FAIL:'+error.message;}
       },100);

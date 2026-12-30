@@ -4,7 +4,7 @@ import { parseBash } from "./bash.mjs";
 import { enhanceKnownCommand } from "./command-specific.mjs";
 import { assignmentValue, incrementAction, scriptInvocation } from "./script-input.mjs";
 
-export const EXPLANATION_VERSION = 15;
+export const EXPLANATION_VERSION = 16;
 const ALLOWED_RULE_KEYS = new Set(["id", "shell", "command", "subcommand", "summary", "parameters", "switches", "effects", "examples"]);
 
 function lineAt(text, index) {

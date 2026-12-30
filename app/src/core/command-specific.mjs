@@ -18,6 +18,11 @@ function readArguments(base, shell) {
   const normalize = (name) => native ? name : name.toLowerCase();
   const parameters = new Set(Object.keys(match.rule.parameters ?? {}).map(normalize));
   const switches = new Set((match.rule.switches ?? []).map(normalize));
+  if (base.ruleId === "git-branch") {
+    for (const flag of ["-f","--force","-q","--quiet","-v","--verbose","-l","--merged","--no-merged","--contains","--no-contains","--move","--copy","--edit-description","--unset-upstream"]) switches.add(flag);
+    parameters.add("--set-upstream-to");
+    parameters.add("-u");
+  }
   const values = new Map();
   const dynamic = new Set();
   const positions = [];
@@ -43,6 +48,7 @@ function readArguments(base, shell) {
     if (!ended && value.startsWith("-") && (native || !token.quoted)) {
       let [name, ...attached] = value.split(native ? "=" : ":");
       name = normalize(name);
+      if (base.ruleId === "git-branch" && !subcommand.length && ["-c","-C"].includes(name)) { store(name); continue; }
       if (base.ruleId === "git-log" && /^-\d+$/.test(name)) { store("-n", name.slice(1)); continue; }
       // GNU sed's optional backup suffix must be attached to -i.
       if (match.command === "sed" && /^-i./.test(value)) { store("-i", value.slice(2)); continue; }
@@ -168,6 +174,29 @@ export function enhanceKnownCommand(base, shell) {
     return describe(verb + scope + " Git 配置" + (key ? "：" + (verb==="设置" ? label : key) : "") +
       detail, verb==="查看" ? [] : ["更改" + (scope || "当前仓库") + " Git 配置"]);
   }
+  if (id === "git-branch") {
+    const force = has("-f","--force","-D","-M","-C");
+    const list = has("--list","-l","-r","--remotes","--all","-a","--show-current","--merged","--no-merged","--contains","--no-contains");
+    const verb = a.unknown ? "无法判断" : has("-d","-D","--delete") ? "删除"
+      : has("-m","-M","--move") ? "重命名" : has("-c","-C","--copy") ? "复制"
+      : has("--edit-description") ? "编辑描述" : has("--unset-upstream") ? "取消上游"
+      : has("-u","--set-upstream-to") ? "设置上游" : list || !p.length ? "查看" : force ? "强制更新" : "新建";
+    const scope = has("-a","--all") ? "本地和远程跟踪" : has("-r","--remotes") ? "远端跟踪" : "本地";
+    const overwrite = force && ["重命名","复制"].includes(verb) ? "（允许覆盖同名分支）" : "";
+    const names = p.join("、");
+    const target = ["重命名","复制"].includes(verb) && p.length === 2 ? p.join(" 为 ")
+      : ["新建","强制更新"].includes(verb) && p.length === 2 ? p[0] + " 到 " + p[1] : names;
+    a.branch = [verb, verb === "查看" && has("--show-current") ? "当前分支名"
+      : (verb === "重命名" && p.length === 2 ? "" : "Git ") + (scope === "本地" ? "" : scope.replace("远端","远程")) + "分支 " + target + overwrite];
+    if (verb === "设置上游") {
+      const subject = (p[0] || "当前分支") + " 的上游为 " + get("-u","--set-upstream-to");
+      a.branch = ["设置", subject];
+      return describe("设置 " + subject, ["更改 Git 分支"]);
+    }
+    if (a.unknown) return describe("无法判断 Git 分支操作，含未识别的参数", ["可能更改 Git 分支"]);
+    return describe((force && verb === "删除" ? "强制" : "") + verb + scope + " Git 分支" + (target ? "：" + target : "") + overwrite,
+      verb === "查看" ? [] : ["更改 Git 分支"]);
+  }
   if (a.unknown && id !== "git-commit" && !(hasTarget && ["ps-get-content","ps-out-file","ps-add-content","ps-set-content","ps-remove-item"].includes(id))) return base;
 
   const target = get("-literalpath", "-path", "-filepath") ?? (p.length ? p.join("、") : null);
@@ -291,7 +320,7 @@ export function enhanceKnownCommand(base, shell) {
     if (id === "git-describe") return describe(`用${has("--tags") ? "附近标签" : "附近引用"}描述 Git 提交 ${object || "HEAD"}`, []);
     if (id === "git-init") return describe(`初始化 Git 仓库：${object || "当前目录"}${has("--bare") ? "，创建无工作区仓库" : ""}`);
     if (id === "git-clone") return describe(`克隆 Git 仓库 ${p[0] || "指定仓库"}${p[1] ? ` 到 ${p[1]}` : ""}${get("--depth") ? `，仅获取最近 ${get("--depth")} 层历史` : ""}`);
-    if (id === "git-branch") return describe(`${has("-d", "-D", "--delete") ? `${has("-D") ? "强制" : ""}删除` : has("-m", "-M") ? "重命名" : p.length && !has("--list", "-r", "--remotes", "-a", "--all") ? "新建" : "查看"}${has("-a","--all") ? "本地和远程跟踪" : has("-r", "--remotes") ? "远端跟踪" : "本地"} Git 分支${object ? `：${object}` : ""}${has("-M") ? "，允许覆盖同名分支" : ""}`, p.length && !has("--list", "-r", "--remotes", "-a", "--all") ? base.effects : []);
+
     if (id === "git-switch") {
       const branch = get("-c","-C","--create","--force-create");
       return describe(`${branch ? "新建并切换到" : "切换到"} Git 分支：${branch ?? (object || "指定分支")}${has("--discard-changes") ? "，丢弃本地改动" : ""}`);

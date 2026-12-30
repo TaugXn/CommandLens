@@ -138,7 +138,7 @@ export function mergeCommandEvent(state, event, now = Date.now()) {
   if (event.type === "command.failed") record.endedAt = Number.isFinite(event.endedAt) ? event.endedAt : now;
   if (Number.isFinite(event.durationMs) && event.durationMs >= 0) record.durationMs = event.durationMs;
   if (event.outputEventId && record.seenOutputEventIds.includes(event.outputEventId)) return state;
-  if (typeof event.output === "string") {
+  if (record.kind !== "file" && typeof event.output === "string") {
     const updated = appendOutput(record, event.output, event.outputMode ?? "snapshot");
     record.output = updated.output;
     record.outputTruncated = updated.outputTruncated;

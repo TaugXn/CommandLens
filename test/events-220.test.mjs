@@ -36,7 +36,7 @@ test("C02 C01 C05 fallback log, mixed events, late hooks",async()=>{
     rawCommand:"*** Begin Patch\n*** End Patch",fileActions:[]});
   const file = (await read()).find(r=>r.commandId==="5");
   assert.equal(file.status,"running");
-  assert.equal(file.fullCommand,"*** Begin Patch\n*** End Patch");
+  assert.equal(file.fullCommand,"apply_patch");
   assert.equal(file.fileActions[0].path,"a.txt");
   await clearRecords("codex","s");
   await hook("new");
@@ -319,9 +319,9 @@ test("C05 file Post survives a weaker native record",async()=>{
   writeFileSync(transcript_path,rows.join("\n")+"\n");
   const records=await recentCommands("codex",session_id,[]);
   assert.equal(records.length,3);
-  for (const [id,state,output] of [["a","failed","failed"],["b","rejected","declined"],["c","succeeded","completed"]]) {
+  for (const [id,state] of [["a","failed"],["b","rejected"],["c","succeeded"]]) {
     const row=records.find(r=>r.commandId===id);
-    assert.deepEqual([row.status,row.output,row.endedAt,row.fullCommand,row.fileActions[0].path],[state,"post "+output,now,patch,"a.txt"]);
+    assert.deepEqual([row.status,row.output,row.endedAt,row.fullCommand,row.fileActions[0].path],[state,"",now,"apply_patch","a.txt"]);
   }
 });
 

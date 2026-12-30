@@ -113,7 +113,7 @@ assert.match(await readFile(rulesPath, "utf8"), /旧笔记/);
 const {records: migratedRecords} = await snapshot();
 const migrated = structuredClone(migratedRecords.find(record => record.commandId === "old-record"));
 assert.equal(migrated.explanation.summary, "检查 能否连接 127.0.0.1");
-assert.equal(migrated.ruleVersion, 15);
+assert.equal(migrated.ruleVersion, 16);
 for (const key of ["command","output","startedAt","source","status","exitCode"]) assert.equal(migrated[key],oldRows[0][key]);
 assert.equal((await route("POST /rules/reload")).status, 200);
 assert.equal((await snapshot()).records.find(record=>record.commandId === "old-record").revision, migrated.revision);

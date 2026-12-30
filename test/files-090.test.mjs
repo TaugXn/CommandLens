@@ -20,7 +20,7 @@ const patch = `*** Begin Patch\n*** Add File: a.txt\n+${"x".repeat(9000)}\n*** U
 const file = fileToolInput("codex", "apply_patch", patch);
 const record = (extra = {}) => ({ ...base, ...file, type: "command.exited", toolStatus: "succeeded", ...extra });
 
-test("0.9.0 extracts all actions before clipping original and output, and keeps one call", () => {
+test("0.9.0 extracts all actions without storing original or output, and keeps one call", () => {
   const state = createEmptyState();
   mergeCommandEvent(state, record({ output: "o".repeat(1200) + "tail" }));
   mergeCommandEvent(state, record());
@@ -29,10 +29,9 @@ test("0.9.0 extracts all actions before clipping original and output, and keeps 
   assert.equal(row.kind, "file");
   assert.equal(row.fileView.count, 3);
   assert.equal(row.fileView.items[1].label, "移动并重命名");
-  assert.equal(row.command.length, 8000);
-  assert.equal(row.commandTruncated, true);
-  assert.equal(row.output.length, 500);
-  assert.equal(row.output.endsWith("tail"), true);
+  assert.equal(row.command, "apply_patch");
+  assert.equal(row.commandTruncated, false);
+  assert.equal(row.output, "");
   assert.equal(row.status, "succeeded");
   assert.equal(row.exitCode, null);
 });
@@ -70,8 +69,8 @@ for (const status of ["succeeded", "failed", "rejected", "unknown"]) {
     assert.equal(row.status, status);
     const rendered = JSON.stringify(renderCommandBox((tag, props, ...children) => ({ tag, props, children }), panelRecord(row)));
     assert.doesNotMatch(rendered, /进程正常退出|\(0\)|复制路径|>_/);
-    assert.match(rendered, /工具原文（不完整）/);
-    assert.match(rendered, /无输出/);
+    assert.match(rendered, /文件工具：apply_patch/);
+    assert.doesNotMatch(rendered, /工具原文|Begin Patch/);
     assert.equal(row.fileView.items.every((item) => item.status === undefined), true);
   });
 }
@@ -127,9 +126,9 @@ test("0.9.0 Hana file calls keep child identity and compact delayed events keep 
   assert.equal(row.source, "child");
   assert.equal(row.rootSessionId, "main");
   assert.equal(row.status, "failed");
-  assert.equal(row.output.length, 500);
-  assert.equal(row.command.length, 8000);
-  assert.equal(row.commandTruncated, true);
+  assert.equal(row.output, "");
+  assert.equal(row.command, "write");
+  assert.equal(row.commandTruncated, false);
   const success = adapter({ ...end, result: { content: [{ type: "text", text: "Successfully wrote 3 bytes to a.txt" }], details: { sessionFile: { operation: "created" } } } }, "child.jsonl", identity, [row]);
   assert.equal(success.toolStatus, "succeeded");
   assert.equal(success.fileActions[0].action, "create");
@@ -181,8 +180,8 @@ test("0.9.0 completion-only Codex file logs merge with hooks, clip after extract
   assert.equal(rows[0].status, "succeeded");
   assert.equal(rows[0].fileView.count, 3);
   assert.equal(rows[0].fileView.items[1].label, "移动");
-  assert.equal(rows[0].command.length, 8000);
-  assert.equal(rows[0].commandTruncated, true);
+  assert.equal(rows[0].command, "apply_patch");
+  assert.equal(rows[0].commandTruncated, false);
   assert.equal(rows[0].startedAt, now - 100);
   run("await store.clearRecords('codex','one');console.log(true);");
   run(`await store.saveEvent('codex',${JSON.stringify(record())});console.log(true);`);

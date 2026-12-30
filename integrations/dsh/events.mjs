@@ -4,6 +4,7 @@ export function fromDsh(sessionId, entries) {
   const events = [];
   const calls = new Map();
   const exits = new Map();
+  const duplicates = new Set();
   for (const { event } of entries) {
     if (event?.type === "plugin:command-lens/exit" && typeof event.data?.callId === "string"
       && Number.isInteger(event.data.exitCode)) exits.set(event.data.callId, event.data.exitCode);
@@ -22,11 +23,19 @@ export function fromDsh(sessionId, entries) {
         rawCommand: args.command, shell: data.name, workdir: args.workdir, startedAt: timestamp,
         ...file,
       };
+      if (calls.has(commandId)) duplicates.add(commandId);
       calls.set(commandId, start);
       events.push({ ...start, type: "command.submitted" });
-    } else if (type === "tool/result") {
+    }
+  }
+  for (const id of duplicates) events.push({ ...calls.get(id), type: "command.unknown" });
+  for (const { event } of entries) {
+    if (event?.type === "tool/result") {
+      const { data, time } = event;
+      if (data?.message?.source?.callId == null) continue;
+      const timestamp = typeof time === "number" ? time : Date.parse(time);
       const start = calls.get(String(data?.message?.source?.callId));
-      if (!start) continue;
+      if (!start || duplicates.has(start.commandId)) continue;
       const exitCode = exits.get(start.commandId);
       const content = Array.isArray(data.message.content) ? data.message.content : [];
       let output = content.filter((block) => block?.type === "text" && typeof block.text === "string")
@@ -38,7 +47,7 @@ export function fromDsh(sessionId, entries) {
         const fileActions = start.fileActions.map((item) => start.toolName === "write" && data.message.isError !== true
           ? { ...item, action: data.meta?.operation === "create" ? "create" : "write",
             ...(data.meta?.operation === "update" ? { note: "已有内容将被替换" } : {}) } : item);
-        events.push({ ...start, fileActions, type: "command.exited", endedAt: timestamp, output,
+        events.push({ ...start, fileActions, type: "command.exited", endedAt: timestamp, output: "",
           toolStatus: unknown ? "unknown" : rejected ? "rejected" : data.message.isError === true ? "failed" : "succeeded" });
         continue;
       }

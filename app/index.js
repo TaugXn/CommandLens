@@ -53,7 +53,10 @@ function restoreState(saved) {
   state.clearRevision = Math.max(0, Number(saved.clearRevision) || 0);
   for (const record of state.records) {
     record.kind ??= "terminal";
-    if (record.kind === "file") record.fileView = filePresentation(record.fileActions ?? [], record.fileActionsIncomplete, record.workdir);
+    if (record.kind === "file") {
+      record.fileView = filePresentation(record.fileActions ?? [], record.fileActionsIncomplete, record.workdir);
+      Object.assign(record, { command: record.toolName, commandTruncated: false, output: "", outputTruncated: false, hostOutputTruncated: false });
+    }
     Object.assign(record, limitOutput(typeof record.output === "string" ? record.output : "", record.outputTruncated === true));
     record.terminalTaskSettled = record.terminalTaskSettled === true;
     record.terminalId ??= record.processId ?? null;
@@ -71,7 +74,7 @@ function safeErrorText(error) {
 
 function deferredEvent(event, sessionPath, createdAt = Date.now()) {
   if (!event || !["exec_command", "write", "edit"].includes(event.toolName) || !["tool_execution_start", "tool_execution_update", "tool_execution_end"].includes(event.type)) return null;
-  if (event.toolName !== "exec_command") return { event: compactHanaFileEvent(event, MAX_COMMAND_LENGTH), sessionPath, createdAt, rootIdAtObservation: null };
+  if (event.toolName !== "exec_command") return { event: compactHanaFileEvent(event), sessionPath, createdAt, rootIdAtObservation: null };
   const copy = { type: event.type, toolName: event.toolName, toolCallId: event.toolCallId, isError: event.isError === true };
   if (event.type === "tool_execution_start") {
     const args = event.args && typeof event.args === "object" ? event.args : {};
@@ -97,7 +100,9 @@ export default defineApp(async (sdk) => {
   const builtInRules = parseRuleMarkdown(builtInMarkdown, "built-in");
   const manifest = JSON.parse(await readFile(new URL("./manifest.json", import.meta.url), "utf8"));
   const ruleFiles = createRuleFiles(rulesDir, builtInRules, "hana", manifest.version);
-  const state = restoreState(await storage.get("commandlens.state.v1", null));
+  let saved = await storage.get("commandlens.state.v1", null);
+  const state = restoreState(structuredClone(saved));
+  state.capturePaused = saved?.capturePaused === true;
   let activeRules = state.effectiveRules ?? (state.customRules.length ? mergeRules(builtInRules, state.customRules) : []);
   function explain(command, shell) {
     try { return explainCommand(command, shell, activeRules); }
@@ -109,7 +114,9 @@ export default defineApp(async (sdk) => {
   let identityByPath = new Map();
   let identityById = new Map();
   let eventQueue = Promise.resolve();
-  let persistQueue = Promise.resolve();
+  let writing = null;
+  let dirty = false;
+  let outputTimer;
   let persistenceWarning = null;
   const patches = [];
   const verified = new Map();
@@ -119,17 +126,39 @@ export default defineApp(async (sdk) => {
   let nextTaskRefreshAt = 0;
   let nextCapabilityRefreshAt = 0;
 
-  function schedulePersist() {
-    const snapshot = JSON.parse(JSON.stringify(state));
-    persistQueue = persistQueue.then(async () => {
+  async function save(snapshot) {
+    try {
       await storage.set("commandlens.state.v1", snapshot);
       persistenceWarning = null;
-    });
-    persistQueue = persistQueue.catch(async (error) => {
-      persistenceWarning = safeErrorText(error);
-      try { await sdk.logger.error("命令透镜本地保存失败。", persistenceWarning); } catch { /* no sensitive command data is logged */ }
-    });
-    return persistQueue;
+      return true;
+    } catch {
+      persistenceWarning = "本地保存失败，将自动重试。";
+      try { await sdk.logger.error("命令透镜本地保存失败。"); } catch {}
+      return false;
+    }
+  }
+
+  // Take a snapshot only when the previous write has finished.
+  function schedulePersist(defer = false) {
+    dirty = true;
+    if (defer) {
+      outputTimer ??= setTimeout(() => schedulePersist(), 100);
+      outputTimer.unref?.();
+      return;
+    }
+    clearTimeout(outputTimer);
+    outputTimer = undefined;
+    writing ??= (async () => {
+      do {
+        dirty = false;
+        if (!await save(JSON.parse(JSON.stringify(state)))) {
+          dirty = true;
+          break;
+        }
+      } while (dirty && !outputTimer);
+      writing = null;
+    })();
+    return writing;
   }
 
   function refreshExplanations(rulesChanged) {
@@ -148,7 +177,15 @@ export default defineApp(async (sdk) => {
     }
   }
 
-  async function loadRules() {
+  async function loadRules(initial = false) {
+    const previousError = state.ruleError;
+    const revision = state.nextRevision;
+    const previousRules = JSON.stringify(state.effectiveRules);
+    const persistChanges = () => {
+      if (previousError !== state.ruleError || revision !== state.nextRevision ||
+          previousRules !== JSON.stringify(state.effectiveRules) || initial && JSON.stringify(saved) !== JSON.stringify(state))
+        return schedulePersist();
+    };
     try {
       const result = await ruleFiles.load();
       if (!result.ok) {
@@ -163,20 +200,20 @@ export default defineApp(async (sdk) => {
       activeRules = state.effectiveRules = result.rules;
       state.ruleError = null;
       refreshExplanations(rulesChanged);
-      await schedulePersist();
+      await persistChanges();
       return { ok: true, count: result.rules.length };
     } catch (error) {
       state.ruleError = safeErrorText(error);
-      await schedulePersist();
+      await persistChanges();
       return { ok: false, error: state.ruleError };
     }
   }
 
-  await loadRules();
-  let ruleQueue = Promise.resolve();
+  await loadRules(true);
+  saved = null;
   async function updateRules(context) {
-    const pending = ruleQueue.then(() => loadRules());
-    ruleQueue = pending.catch(() => {});
+    const pending = eventQueue.then(() => loadRules());
+    eventQueue = pending.catch(() => {});
     const result = await pending;
     return context.json(result, result.ok ? 200 : 422);
   }
@@ -282,15 +319,21 @@ export default defineApp(async (sdk) => {
     if (!event) return false;
     const id = `${event.sessionId}\u0000${event.commandId}`;
     const beforeRecord = state.records.find((record) => record.rootSessionId === event.rootSessionId && record.id === id);
+    const previousTime = beforeRecord?.updatedAt;
+    const previousStatus = beforeRecord?.status;
     const before = beforeRecord ? JSON.stringify(beforeRecord) : null;
     mergeCommandEvent(state, event);
     const afterRecord = state.records.find((record) => record.rootSessionId === event.rootSessionId && record.id === id);
+    const updatedAt = afterRecord?.updatedAt;
+    if (beforeRecord && afterRecord) afterRecord.updatedAt = previousTime;
     const after = afterRecord ? JSON.stringify(afterRecord) : null;
     if (before !== after) {
-      const updatedRecord = state.records.find((record) => record.rootSessionId === event.rootSessionId && record.id === id);
-      if (updatedRecord) updatedRecord.revision = state.nextRevision++;
+      if (afterRecord) {
+        afterRecord.updatedAt = updatedAt;
+        afterRecord.revision = state.nextRevision++;
+      }
       pruneBindings();
-      await schedulePersist();
+      schedulePersist(event.type === "command.output" || event.type === "command.running" && previousStatus === "running");
       return true;
     }
     return false;
@@ -298,7 +341,8 @@ export default defineApp(async (sdk) => {
 
   async function handleEvent(event, sessionPath, allowBuffer = true, rootIdAtObservation = state.activeRootId) {
     if (typeof sessionPath !== "string" || !sessionPath) return;
-    if (rootIdAtObservation && state.blockedSessionIds.includes(rootIdAtObservation)) return;
+    if (state.capturePaused) rootIdAtObservation = null;
+    if (!rootIdAtObservation && event.type !== "tool_execution_end") return;
     const identity = identityByPath.get(sessionPath);
     const eventName = typeof event?.toolName === "string" ? event.toolName : "";
     const eventCallId = typeof event?.toolCallId === "string" ? event.toolCallId : "";
@@ -383,20 +427,19 @@ export default defineApp(async (sdk) => {
     nextCapabilityRefreshAt = Date.now() + 15_000;
     let changed = false;
     for (const binding of state.bindings) {
+      if (state.blockedSessionIds.includes(binding.sessionId)) continue;
       let allowed = false;
       try { allowed = await hasSessionReadGrant(binding.sessionId); } catch { /* revoked or unreadable grants fail closed */ }
-      const blocked = state.blockedSessionIds.includes(binding.sessionId);
-      if (allowed === blocked) {
-        if (allowed) state.blockedSessionIds = state.blockedSessionIds.filter((id) => id !== binding.sessionId);
-        else state.blockedSessionIds.push(binding.sessionId);
-        if (!allowed) {
-          forgetAssociations(binding.sessionId);
-        }
+      if (!allowed) {
+        state.blockedSessionIds.push(binding.sessionId);
+        forgetAssociations(binding.sessionId);
         changed = true;
       }
     }
     const activeBlocked = state.activeRootId && state.blockedSessionIds.includes(state.activeRootId);
-    const nextNotice = activeBlocked ? "聊天读取权限已撤销或未授予；命令采集已暂停。重新授予权限后请重新选择聊天。" : null;
+    if (activeBlocked) state.capturePaused = true;
+    const nextNotice = activeBlocked ? "聊天读取权限已撤销或未授予；命令采集已暂停。重新授予权限后请重新选择聊天。"
+      : state.capturePaused ? "命令采集已暂停，请重新绑定当前聊天。" : null;
     if (state.permissionNotice !== nextNotice) { state.permissionNotice = nextNotice; changed = true; }
     if (changed) {
       updateIdentityMaps();
@@ -426,8 +469,11 @@ export default defineApp(async (sdk) => {
       forgetAssociations();
       updateIdentityMaps([]);
       nextTaskRefreshAt = Date.now() + 15_000;
-      state.trackingNotice = "宿主未提供跨任务关联权限；主聊天仍会记录，部分子 Agent 命令可能无法归属。";
-      await schedulePersist();
+      const notice = "宿主未提供跨任务关联权限；主聊天仍会记录，部分子 Agent 命令可能无法归属。";
+      if (state.trackingNotice !== notice) {
+        state.trackingNotice = notice;
+        await schedulePersist();
+      }
     }
   }
 
@@ -473,14 +519,15 @@ export default defineApp(async (sdk) => {
   await refreshChildAssociations();
 
   const subscribeReceipt = await sdk.bus.subscribe((event, sessionPath) => {
-    const rootIdAtObservation = state.activeRootId;
+    const rootIdAtObservation = state.capturePaused ? null : state.activeRootId;
     eventQueue = eventQueue.then(() => handleEvent(event, sessionPath, true, rootIdAtObservation)).catch(async (error) => {
-      try { await sdk.logger.error("命令透镜无法处理一条宿主事件。", safeErrorText(error)); } catch { /* event contents stay local */ }
+      try { await sdk.logger.error("命令透镜无法处理一条宿主事件。"); } catch { /* event contents stay local */ }
     });
   }, { types: EVENT_TYPES });
 
   const taskRefreshTimer = setInterval(() => {
     eventQueue = eventQueue.then(async () => {
+      if (dirty && !writing && !outputTimer) await schedulePersist();
       const beforeCount = state.records.length;
       const beforeBindingCount = state.bindings.length;
       state.records = pruneRecords(state.records);
@@ -490,7 +537,7 @@ export default defineApp(async (sdk) => {
       await refreshSessionCapabilities();
       await refreshChildAssociations();
     }).catch(async (error) => {
-      try { await sdk.logger.warn("命令透镜子 Agent 关联刷新失败。", safeErrorText(error)); } catch { /* task fields stay local */ }
+      try { await sdk.logger.warn("命令透镜子 Agent 关联刷新失败。"); } catch { /* task fields stay local */ }
     });
   }, 5000);
   taskRefreshTimer.unref();
@@ -505,22 +552,27 @@ export default defineApp(async (sdk) => {
         cleared.delete(key);
         cleared.add(key);
       }
-      state.clearedCalls = [...cleared].slice(-MAX_RECORDS);
-      if (sessionId !== null) {
-        state.records = state.records.filter((record) => record.rootSessionId !== sessionId);
-        forgetAssociations(sessionId);
-      } else {
-        state.records = [];
-        state.nextSequence = 1;
-        forgetAssociations();
-        state.bindings = state.bindings.filter((binding) => binding.sessionId === state.activeRootId);
+      clearTimeout(outputTimer);
+      outputTimer = undefined;
+      await writing;
+      const revision = state.nextRevision;
+      const candidate = {
+        ...state, clearedCalls: [...cleared].slice(-MAX_RECORDS),
+        records: sessionId ? state.records.filter(record => record.rootSessionId !== sessionId) : [],
+        nextSequence: sessionId ? state.nextSequence : 1,
+        bindings: sessionId ? state.bindings : state.bindings.filter(binding => binding.sessionId === state.activeRootId),
+        clearRevision: revision, nextRevision: revision + 1,
+      };
+      if (!await save(JSON.parse(JSON.stringify(candidate)))) {
+        persistenceWarning = "清理结果未能保存，请重试。";
+        return context.json({ error: persistenceWarning }, 500);
       }
+      dirty = false;
+      Object.assign(state, candidate);
+      forgetAssociations(sessionId);
       if (sessionId) childTasks = childTasks.filter(task => identityById.get(task.parentSessionId)?.rootSessionId !== sessionId);
       else childTasks = [];
       updateIdentityMaps();
-      const revision = state.clearRevision = state.nextRevision++;
-      await schedulePersist();
-      if (persistenceWarning) return context.json({ error: "清理结果未能保存，请重试。" }, 500);
       return context.json({ ok: true, revision });
     });
     eventQueue = pending.catch(() => {});
@@ -581,7 +633,9 @@ export default defineApp(async (sdk) => {
       try { body = await context.req.json(); } catch { return context.json({ error: "会话选择数据无效。" }, 400); }
       if (body?.sessionId === null) {
         if (body?.sessionPath === null) {
+          if (!state.activeRootId && !state.capturePaused) return context.json({ ok: true, session: null });
           state.activeRootId = null;
+          state.capturePaused = false;
           state.permissionNotice = null;
           pruneBindings();
           await schedulePersist();
@@ -590,19 +644,32 @@ export default defineApp(async (sdk) => {
         return context.json({ error: "会话选择数据无效。" }, 400);
       }
       if (typeof body?.sessionId !== "string" || !body.sessionId) return context.json({ error: "会话选择数据无效。" }, 400);
+      const pause = async (error, status) => {
+        await refreshSessionCapabilities(true);
+        if (!state.capturePaused) {
+          state.capturePaused = true;
+          state.permissionNotice = error;
+          await schedulePersist();
+        }
+        return context.json({ error }, status);
+      };
       let session;
       try {
         const result = await sdk.bus.request("session:get", { sessionId: body.sessionId, scope: "all" });
         session = result?.session;
       } catch {
-        return context.json({ error: "无法通过宿主验证当前聊天。请检查会话读取权限后重试。" }, 403);
+        return pause("无法验证当前聊天，采集已暂停，请重试。", 403);
       }
       if (!session || session.sessionId !== body.sessionId || typeof session.path !== "string" || !session.path) {
-        return context.json({ error: "宿主没有返回可绑定的当前聊天。" }, 404);
+        return pause("宿主没有返回可绑定的当前聊天，采集已暂停。", 404);
       }
       let sessionReadGranted = false;
       try { sessionReadGranted = await hasSessionReadGrant(session.sessionId); } catch { /* fail closed */ }
-      if (!sessionReadGranted) return context.json({ error: "尚未授予聊天读取权限；命令采集已暂停。" }, 403);
+      if (!sessionReadGranted) {
+        return pause("尚未授予聊天读取权限；命令采集已暂停。", 403);
+      }
+      const previous = JSON.stringify([state.activeRootId, state.bindings, state.capturePaused, state.blockedSessionIds]);
+      state.capturePaused = false;
       state.blockedSessionIds = state.blockedSessionIds.filter((id) => id !== session.sessionId);
       state.permissionNotice = null;
       const binding = {
@@ -610,7 +677,7 @@ export default defineApp(async (sdk) => {
         sessionPath: session.path.slice(0, 2048),
         title: typeof session.title === "string" ? session.title.slice(0, 240) : "当前聊天",
         agentId: typeof session.agentId === "string" ? session.agentId.slice(0, 128) : null,
-        lastBoundAt: Date.now(),
+        lastBoundAt: state.activeRootId === session.sessionId ? state.bindings.at(-1)?.lastBoundAt ?? Date.now() : Date.now(),
       };
       const inFlightRoots = new Set(state.records.filter((record) => ["pending", "running", "unknown"].includes(record.status)).map((record) => record.rootSessionId));
       for (const item of state.bindings) {
@@ -620,7 +687,8 @@ export default defineApp(async (sdk) => {
       state.bindings = [...state.bindings.filter(item => item.sessionId !== binding.sessionId && inFlightRoots.has(item.sessionId)), binding].slice(-MAX_BINDINGS);
       state.activeRootId = binding.sessionId;
       updateIdentityMaps();
-      await schedulePersist();
+      if (dirty || previous !== JSON.stringify([state.activeRootId, state.bindings, state.capturePaused, state.blockedSessionIds])) await schedulePersist();
+      else await writing;
       await refreshChildAssociations();
       return context.json({ ok: true, session: { sessionId: binding.sessionId, title: binding.title } });
     }

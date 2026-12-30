@@ -74,15 +74,14 @@ function hanaFileResult(event) {
   const failed = event.isError === true || result?.isError === true || Boolean(details.errorCode)
     || /^(?:Error:|[A-Z][A-Z_0-9]+:|Could not (?:edit|find)|Cannot |No replacement|Found \d+ occurrences|oldText|Edit tool input is invalid)/.test(output);
   const succeeded = /^Successfully (?:wrote \d+ bytes to |replaced \d+ block\(s\) in )/.test(output) || Boolean(details.sessionFile);
-  return { ...limitOutput(output), toolStatus: rejected ? "rejected" : failed ? "failed" : succeeded ? "succeeded" : "unknown",
+  return { output: "", toolStatus: rejected ? "rejected" : failed ? "failed" : succeeded ? "succeeded" : "unknown",
     operation: details.sessionFile?.operation };
 }
 
-export function compactHanaFileEvent(event, limit) {
-  const input = fileToolInput("hana", event.toolName, event.args);
-  return { ...event, args: undefined,
-    ...(input ? { fileInput: { ...input, rawCommand: input.rawCommand.slice(0, limit).replace(/[\uD800-\uDBFF]$/, ""), commandTruncated: input.rawCommand.length > limit } } : {}),
-    ...(event.type === "tool_execution_end" ? { result: { fileOutcome: hanaFileResult(event) } } : { result: undefined }) };
+export function compactHanaFileEvent(event) {
+  const fileInput = fileToolInput("hana", event.toolName, event.args);
+  return { type: event.type, toolName: event.toolName, toolCallId: event.toolCallId, fileInput,
+    ...(event.type === "tool_execution_end" ? { result: { fileOutcome: hanaFileResult(event) } } : {}) };
 }
 
 export function createHanaAdapter() {

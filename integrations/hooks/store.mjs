@@ -1,5 +1,6 @@
 import pkg from "../../package.json" with { type: "json" };
 import { createHash, randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -26,7 +27,24 @@ export async function saveEvent(host, event) {
   const cleared = `${base}.cleared`;
   if (await isCleared(cleared)) return;
   const file = `${base}.${phase}.json`;
-  await writeEvent(file, event);
+  await withEventLock(file, async () => {
+    if (await isCleared(cleared)) return;
+    const previous = await readFile(file, "utf8").then(JSON.parse, error => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (previous && phase === "end") {
+      // The first explicit outcome owns the status. A weaker report can fill missing output.
+      const explicit = previous.kind === "file" ? ["succeeded","failed","rejected"].includes(previous.toolStatus)
+        : Number.isInteger(previous.exitCode) || ["command.failed","command.succeeded"].includes(previous.type);
+      if (explicit) {
+        if (previous.output || !event.output || previous.kind === "file") return;
+        event = { ...previous, output: event.output, hostOutputTruncated: event.hostOutputTruncated };
+      } else if (!event.output && previous.output) {
+        event = { ...event, output: previous.output, hostOutputTruncated: previous.hostOutputTruncated };
+      }
+    }
+    await writeEvent(file, event);
+  });
   // Each tool phase owns its own file, so concurrent sessions never rewrite each other's records.
   const entries = await listEvents(dir, "", true);
   const records = entries.filter(({ name }) => eventFile.test(name));
@@ -37,10 +55,28 @@ export async function saveEvent(host, event) {
   await Promise.all([...expired].map(({ file }) => rm(file, { force: true })));
 }
 
+async function withEventLock(file, update) {
+  const lock = file + ".lock";
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await writeFile(lock, String(process.pid), { flag: "wx" });
+      break;
+    } catch (error) {
+      if (error.code !== "EEXIST" || attempt >= 100) throw error;
+      const info = await stat(lock).catch(() => null);
+      if (info && Date.now() - info.mtimeMs > 30000) await rm(lock, { force: true });
+      await delay(15);
+    }
+  }
+  try { await update(); }
+  finally { await rm(lock, { force: true }); }
+}
+
 async function writeEvent(file, event, original) {
   const cleared = file.replace(/\.(start|end)\.json$/, ".cleared");
   const temp = `${file}.${randomUUID()}.tmp`;
   try {
+    if (event.kind === "file") event = { ...event, rawCommand: event.toolName, commandTruncated: false, output: "", hostOutputTruncated: false };
     const output = event.output?.slice(-MAX_OUTPUT_LENGTH);
     const outputTruncated = event.hostOutputTruncated === true || event.output?.length > MAX_OUTPUT_LENGTH;
     const raw = !original && typeof event.rawCommand === "string"
@@ -69,10 +105,13 @@ async function readEvent({ file, mtime }) {
   });
   let event;
   try { event = JSON.parse(text); } catch { return null; }
-  if (typeof event?.output === "string" && event.output.length > MAX_OUTPUT_LENGTH) {
+  if (event?.kind === "file" && (event.rawCommand !== event.toolName || event.output)) {
+    Object.assign(event, { rawCommand: event.toolName, commandTruncated: false, output: "", hostOutputTruncated: false });
+    await withEventLock(file, () => writeEvent(file, event, { text, mtime }));
+  } else if (typeof event?.output === "string" && event.output.length > MAX_OUTPUT_LENGTH) {
     event.output = event.output.slice(-MAX_OUTPUT_LENGTH);
     event.hostOutputTruncated = true;
-    await writeEvent(file, event, { text, mtime });
+    await withEventLock(file, () => writeEvent(file, event, { text, mtime }));
   }
   return event;
 }

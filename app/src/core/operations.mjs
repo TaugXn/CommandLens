@@ -132,7 +132,7 @@ function single(step, result, source, ctx) {
     }
     if (id === "python-venv" && !has("--clear")) effects = [];
     if (id === "bash-mktemp" && has("-d")) effects = [];
-    if (id === "git-branch" && label !== "查看") effects = ["更改 Git 分支"];
+    if (preview) title = title.replace(/（可能覆盖(?:远程改动)?）$/, "");
     if (id === "ps-rename-item") effects = [];
     if (["uv-venv","python-venv"].includes(id) && has("--clear")) title += "（清空原环境）";
     if (id === "git-switch" && has("--discard-changes")) title += "（丢弃本地改动）";
@@ -420,10 +420,15 @@ function single(step, result, source, ctx) {
     case "git-init": return show("初始化", obj + " 仓库", 4);
     case "git-clone": return show("下载", `仓库 ${file || "未指定"}${y ? " 到 " + leafName(y) : ""}`, 4);
     case "git-config": return show(...a.action, result.effects.length ? 4 : 1);
-    case "git-branch": case "git-tag": {
+    case "git-branch": {
+      const [verb, subject] = a.branch;
+      if (verb === "查看" && has("--show-current") || verb === "重命名" && y) return show(verb, subject, verb === "查看" ? 1 : 4, null);
+      return show(verb, subject, verb === "查看" ? 1 : 5);
+    }
+    case "git-tag": {
       if (has("--show-current")) return show("查看","当前分支名",1,null,[]);
       if (has("-m","-M") && y) return show("重命名","分支 " + x + " 为 " + y + (has("-M") ? "（允许覆盖同名分支）" : ""),4,null);
-      const verb = has("-d","-D","--delete") ? "删除" : has("-m","-M") && id === "git-branch" ? "重命名" : !x || has("--list","-l","-r","--remotes","--all","-a") ? "查看" : "新建";
+      const verb = has("-d","-D","--delete") ? "删除" : !x || has("--list","-l","-r","--remotes","--all","-a") ? "查看" : "新建";
       const scope = id === "git-tag" ? "标签" : has("-a","--all") ? "本地和远程跟踪分支" : has("-r","--remotes") ? "远程跟踪分支" : "分支";
       return show(verb, `Git ${scope} ${all}${has("-M") ? "（允许覆盖同名分支）" : ""}`, verb === "删除" ? 6 : verb === "查看" ? 1 : 4);
     }

@@ -34,7 +34,7 @@ test("Codex apply_patch Hook reads the actual command field and preserves turn i
   const event = pre();
   assert.ok(event);
   assert.equal(event.kind, "file");
-  assert.equal(event.rawCommand, patch);
+  assert.equal(event.rawCommand, "apply_patch");
   assert.equal(event.turnId, "turn");
   assert.equal(event.fileActions[0].path, "fixture.txt");
 });
@@ -55,19 +55,19 @@ test("code-mode verification failure without any Hook becomes one incomplete fil
   assert.equal(row.fileView.count, 1);
   assert.equal(row.fileView.items[0].path, "E:\\fixture\\fixture.txt");
   assert.equal(row.fileView.incomplete, true);
-  assert.match(row.command, /未提供原始补丁/);
-  assert.match(row.output, /^apply_patch verification failed:/);
+  assert.equal(row.command, "apply_patch");
+  assert.equal(row.output, "");
   assert.equal(rows().length, 1);
 });
 
-test("the real Hook start and code-mode error merge without duplicating the call or losing original", async (t) => {
+test("the real Hook start and code-mode error merge without duplicating the call or storing the patch", async (t) => {
   const { run, rows } = await fixture(t, [call("outer"), failed("outer")]);
   run(`await store.saveEvent('codex',${JSON.stringify(pre())});console.log(true);`);
   const records = rows();
   assert.equal(records.length, 1);
   assert.equal(records[0].commandId, "exec-nested");
   assert.equal(records[0].status, "failed");
-  assert.equal(records[0].command, patch);
+  assert.equal(records[0].command, "apply_patch");
   assert.equal(records[0].fileView.incomplete, false);
   assert.equal(records[0].startedAt, now - 1500);
 });
@@ -79,16 +79,16 @@ test("direct apply_patch failure recovers full multi-file intent from its own st
   assert.equal(row.status, "failed");
   assert.equal(row.fileView.count, 2);
   assert.equal(row.fileView.incomplete, false);
-  assert.equal(row.command, full);
+  assert.equal(row.command, "apply_patch");
 });
 
-test("direct long patches keep all file intents before clipping and mark original as incomplete", async (t) => {
+test("direct long patches keep all file intents without retaining patch contents", async (t) => {
   const long = "*** Begin Patch\n*** Add File: first.txt\n+" + "x".repeat(9000) + "\n*** Update File: fixture.txt\n@@\n-old\n+new\n*** End Patch";
   const { rows } = await fixture(t, [call("direct", "apply_patch", long), result("direct", error)]);
   const [row] = rows();
   assert.equal(row.fileView.count, 2);
-  assert.equal(row.command.length, 8000);
-  assert.equal(row.commandTruncated, true);
+  assert.equal(row.command, "apply_patch");
+  assert.equal(row.commandTruncated, false);
 });
 
 test("a delayed async Hook can correlate by turn and path without moving start past the result", async (t) => {
@@ -126,13 +126,12 @@ test("printed error text, unrelated script errors, orphan outputs and other tool
   assert.deepEqual(rows(), []);
 });
 
-test("a failed batch stays one record, keeps long output tail, and clears across restart and late Hook arrival", async (t) => {
+test("a failed batch stays one record, discards echoed contents, and clears across restart and late Hook arrival", async (t) => {
   const fullError = error + "\n" + "x".repeat(700) + "tail";
   const { run, rows } = await fixture(t, [call("outer"), failed("outer", fullError)]);
   assert.equal(rows().length, 1);
-  assert.equal(rows()[0].output.length, 500);
-  assert.equal(rows()[0].hostOutputTruncated, true);
-  assert.equal(rows()[0].output.endsWith("tail"), true);
+  assert.equal(rows()[0].output, "");
+  assert.doesNotMatch(JSON.stringify(rows()), /xxxxxx|tail"/);
   run(`await store.clearRecords('codex','${sessionId}');console.log(true);`);
   assert.deepEqual(rows(), []);
   run(`await store.saveEvent('codex',${JSON.stringify(pre())});console.log(true);`);

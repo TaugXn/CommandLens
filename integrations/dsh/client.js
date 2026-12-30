@@ -728,6 +728,11 @@ function readArguments(base, shell) {
   const normalize = (name) => native ? name : name.toLowerCase();
   const parameters = new Set(Object.keys(match.rule.parameters ?? {}).map(normalize));
   const switches = new Set((match.rule.switches ?? []).map(normalize));
+  if (base.ruleId === "git-branch") {
+    for (const flag of ["-f","--force","-q","--quiet","-v","--verbose","-l","--merged","--no-merged","--contains","--no-contains","--move","--copy","--edit-description","--unset-upstream"]) switches.add(flag);
+    parameters.add("--set-upstream-to");
+    parameters.add("-u");
+  }
   const values = new Map();
   const dynamic = new Set();
   const positions = [];
@@ -753,6 +758,7 @@ function readArguments(base, shell) {
     if (!ended && value.startsWith("-") && (native || !token.quoted)) {
       let [name, ...attached] = value.split(native ? "=" : ":");
       name = normalize(name);
+      if (base.ruleId === "git-branch" && !subcommand.length && ["-c","-C"].includes(name)) { store(name); continue; }
       if (base.ruleId === "git-log" && /^-\d+$/.test(name)) { store("-n", name.slice(1)); continue; }
       // GNU sed's optional backup suffix must be attached to -i.
       if (match.command === "sed" && /^-i./.test(value)) { store("-i", value.slice(2)); continue; }
@@ -878,6 +884,29 @@ function enhanceKnownCommand(base, shell) {
     return describe(verb + scope + " Git 配置" + (key ? "：" + (verb==="设置" ? label : key) : "") +
       detail, verb==="查看" ? [] : ["更改" + (scope || "当前仓库") + " Git 配置"]);
   }
+  if (id === "git-branch") {
+    const force = has("-f","--force","-D","-M","-C");
+    const list = has("--list","-l","-r","--remotes","--all","-a","--show-current","--merged","--no-merged","--contains","--no-contains");
+    const verb = a.unknown ? "无法判断" : has("-d","-D","--delete") ? "删除"
+      : has("-m","-M","--move") ? "重命名" : has("-c","-C","--copy") ? "复制"
+      : has("--edit-description") ? "编辑描述" : has("--unset-upstream") ? "取消上游"
+      : has("-u","--set-upstream-to") ? "设置上游" : list || !p.length ? "查看" : force ? "强制更新" : "新建";
+    const scope = has("-a","--all") ? "本地和远程跟踪" : has("-r","--remotes") ? "远端跟踪" : "本地";
+    const overwrite = force && ["重命名","复制"].includes(verb) ? "（允许覆盖同名分支）" : "";
+    const names = p.join("、");
+    const target = ["重命名","复制"].includes(verb) && p.length === 2 ? p.join(" 为 ")
+      : ["新建","强制更新"].includes(verb) && p.length === 2 ? p[0] + " 到 " + p[1] : names;
+    a.branch = [verb, verb === "查看" && has("--show-current") ? "当前分支名"
+      : (verb === "重命名" && p.length === 2 ? "" : "Git ") + (scope === "本地" ? "" : scope.replace("远端","远程")) + "分支 " + target + overwrite];
+    if (verb === "设置上游") {
+      const subject = (p[0] || "当前分支") + " 的上游为 " + get("-u","--set-upstream-to");
+      a.branch = ["设置", subject];
+      return describe("设置 " + subject, ["更改 Git 分支"]);
+    }
+    if (a.unknown) return describe("无法判断 Git 分支操作，含未识别的参数", ["可能更改 Git 分支"]);
+    return describe((force && verb === "删除" ? "强制" : "") + verb + scope + " Git 分支" + (target ? "：" + target : "") + overwrite,
+      verb === "查看" ? [] : ["更改 Git 分支"]);
+  }
   if (a.unknown && id !== "git-commit" && !(hasTarget && ["ps-get-content","ps-out-file","ps-add-content","ps-set-content","ps-remove-item"].includes(id))) return base;
 
   const target = get("-literalpath", "-path", "-filepath") ?? (p.length ? p.join("、") : null);
@@ -1001,7 +1030,7 @@ function enhanceKnownCommand(base, shell) {
     if (id === "git-describe") return describe(`用${has("--tags") ? "附近标签" : "附近引用"}描述 Git 提交 ${object || "HEAD"}`, []);
     if (id === "git-init") return describe(`初始化 Git 仓库：${object || "当前目录"}${has("--bare") ? "，创建无工作区仓库" : ""}`);
     if (id === "git-clone") return describe(`克隆 Git 仓库 ${p[0] || "指定仓库"}${p[1] ? ` 到 ${p[1]}` : ""}${get("--depth") ? `，仅获取最近 ${get("--depth")} 层历史` : ""}`);
-    if (id === "git-branch") return describe(`${has("-d", "-D", "--delete") ? `${has("-D") ? "强制" : ""}删除` : has("-m", "-M") ? "重命名" : p.length && !has("--list", "-r", "--remotes", "-a", "--all") ? "新建" : "查看"}${has("-a","--all") ? "本地和远程跟踪" : has("-r", "--remotes") ? "远端跟踪" : "本地"} Git 分支${object ? `：${object}` : ""}${has("-M") ? "，允许覆盖同名分支" : ""}`, p.length && !has("--list", "-r", "--remotes", "-a", "--all") ? base.effects : []);
+
     if (id === "git-switch") {
       const branch = get("-c","-C","--create","--force-create");
       return describe(`${branch ? "新建并切换到" : "切换到"} Git 分支：${branch ?? (object || "指定分支")}${has("--discard-changes") ? "，丢弃本地改动" : ""}`);
@@ -2009,7 +2038,7 @@ function single(step, result, source, ctx) {
     }
     if (id === "python-venv" && !has("--clear")) effects = [];
     if (id === "bash-mktemp" && has("-d")) effects = [];
-    if (id === "git-branch" && label !== "查看") effects = ["更改 Git 分支"];
+    if (preview) title = title.replace(/（可能覆盖(?:远程改动)?）$/, "");
     if (id === "ps-rename-item") effects = [];
     if (["uv-venv","python-venv"].includes(id) && has("--clear")) title += "（清空原环境）";
     if (id === "git-switch" && has("--discard-changes")) title += "（丢弃本地改动）";
@@ -2297,10 +2326,15 @@ function single(step, result, source, ctx) {
     case "git-init": return show("初始化", obj + " 仓库", 4);
     case "git-clone": return show("下载", `仓库 ${file || "未指定"}${y ? " 到 " + leafName(y) : ""}`, 4);
     case "git-config": return show(...a.action, result.effects.length ? 4 : 1);
-    case "git-branch": case "git-tag": {
+    case "git-branch": {
+      const [verb, subject] = a.branch;
+      if (verb === "查看" && has("--show-current") || verb === "重命名" && y) return show(verb, subject, verb === "查看" ? 1 : 4, null);
+      return show(verb, subject, verb === "查看" ? 1 : 5);
+    }
+    case "git-tag": {
       if (has("--show-current")) return show("查看","当前分支名",1,null,[]);
       if (has("-m","-M") && y) return show("重命名","分支 " + x + " 为 " + y + (has("-M") ? "（允许覆盖同名分支）" : ""),4,null);
-      const verb = has("-d","-D","--delete") ? "删除" : has("-m","-M") && id === "git-branch" ? "重命名" : !x || has("--list","-l","-r","--remotes","--all","-a") ? "查看" : "新建";
+      const verb = has("-d","-D","--delete") ? "删除" : !x || has("--list","-l","-r","--remotes","--all","-a") ? "查看" : "新建";
       const scope = id === "git-tag" ? "标签" : has("-a","--all") ? "本地和远程跟踪分支" : has("-r","--remotes") ? "远程跟踪分支" : "分支";
       return show(verb, `Git ${scope} ${all}${has("-M") ? "（允许覆盖同名分支）" : ""}`, verb === "删除" ? 6 : verb === "查看" ? 1 : 4);
     }
@@ -3680,7 +3714,7 @@ function describeOperations(groups, context) {
 }
 
 
-const EXPLANATION_VERSION = 15;
+const EXPLANATION_VERSION = 16;
 const ALLOWED_RULE_KEYS = new Set(["id", "shell", "command", "subcommand", "summary", "parameters", "switches", "effects", "examples"]);
 
 function lineAt(text, index) {
@@ -4948,7 +4982,7 @@ function fileToolInput(host, tool, args, response) {
       if (match) actions.push({ action: { Add: "create", Update: "modify", Delete: "delete" }[match[1]], path: match[2] });
       else if (line.startsWith("*** Move to: ") && actions.at(-1)?.action === "modify") actions.at(-1).targetPath = line.slice(13);
     }
-    return { kind: "file", toolName: tool, fileActions: actions, fileActionsIncomplete: !patch.trimEnd().endsWith("*** End Patch"), rawCommand: patch };
+    return { kind: "file", toolName: tool, fileActions: actions, fileActionsIncomplete: !patch.trimEnd().endsWith("*** End Patch"), rawCommand: tool };
   }
   if (host === "hana" && ["write", "edit"].includes(tool) && typeof args?.path === "string") {
     actions = [{ action: tool === "write" ? "write" : "modify", path: args.path }];
@@ -4962,7 +4996,7 @@ function fileToolInput(host, tool, args, response) {
     actions = [{ action: args.command === "create" ? "create" : "modify", path: args.path,
       ...(args.command !== "create" ? { note: args.command === "insert" ? "插入文本" : "替换匹配文本" } : {}) }];
   } else return null;
-  return { kind: "file", toolName: tool, fileActions: actions, rawCommand: JSON.stringify(args, null, 2) };
+  return { kind: "file", toolName: tool, fileActions: actions, rawCommand: tool };
 }
 
 function codexFileChanges(changes) {
@@ -5115,7 +5149,7 @@ function mergeCommandEvent(state, event, now = Date.now()) {
   if (event.type === "command.failed") record.endedAt = Number.isFinite(event.endedAt) ? event.endedAt : now;
   if (Number.isFinite(event.durationMs) && event.durationMs >= 0) record.durationMs = event.durationMs;
   if (event.outputEventId && record.seenOutputEventIds.includes(event.outputEventId)) return state;
-  if (typeof event.output === "string") {
+  if (record.kind !== "file" && typeof event.output === "string") {
     const updated = appendOutput(record, event.output, event.outputMode ?? "snapshot");
     record.output = updated.output;
     record.outputTruncated = updated.outputTruncated;
@@ -5338,10 +5372,7 @@ function titleElement(el, record, tooltip) {
 }
 
 function renderFileBox(el, record) {
-  const { fileView: view, command, commandTruncated, output, outputTruncated, status } = record;
-  const section = (key, title, body) => el("details", { "data-section": key },
-    el("summary", { style: { cursor: "pointer" } }, title),
-    el("pre", { style: { ...wrapped, marginTop: "6px", maxHeight: "150px", overflow: "auto" } }, body));
+  const { fileView: view, status } = record;
   return el("details", { title: view.items.map((item) => item.description).join("\n") },
     el("summary", { style: { cursor: "pointer", padding: "8px 0" } },
       el("span", { style: { display: "inline-block", verticalAlign: "top", width: "calc(100% - 1.4em)" } },
@@ -5354,10 +5385,7 @@ function renderFileBox(el, record) {
         el("span", {}, item.label),
         el("pre", { style: wrapped }, item.targetPath ? `原路径：${item.path}\n目标路径：${item.targetPath}` : item.path),
         ...(item.note ? [el("p", { style: wrapped }, item.note)] : []))),
-      section("original", commandTruncated ? "工具原文（不完整）" : "工具原文",
-        `${commandTruncated ? "以下为已保存的原文片段。\n" : ""}${record.toolName}\n${command || "宿主未提供工具原文。"}`),
-      section("result", outputTruncated ? "执行结果（不完整）" : "执行结果",
-        `${outputTruncated ? "[输出已截断]\n" : ""}${output?.trim() ? output : "无输出"}`)));
+      el("p", { style: wrapped }, "文件工具：" + record.toolName)));
 }
 
 function commandTooltip(record) {
@@ -5394,6 +5422,7 @@ function fromDsh(sessionId, entries) {
   const events = [];
   const calls = new Map();
   const exits = new Map();
+  const duplicates = new Set();
   for (const { event } of entries) {
     if (event?.type === "plugin:command-lens/exit" && typeof event.data?.callId === "string"
       && Number.isInteger(event.data.exitCode)) exits.set(event.data.callId, event.data.exitCode);
@@ -5412,11 +5441,19 @@ function fromDsh(sessionId, entries) {
         rawCommand: args.command, shell: data.name, workdir: args.workdir, startedAt: timestamp,
         ...file,
       };
+      if (calls.has(commandId)) duplicates.add(commandId);
       calls.set(commandId, start);
       events.push({ ...start, type: "command.submitted" });
-    } else if (type === "tool/result") {
+    }
+  }
+  for (const id of duplicates) events.push({ ...calls.get(id), type: "command.unknown" });
+  for (const { event } of entries) {
+    if (event?.type === "tool/result") {
+      const { data, time } = event;
+      if (data?.message?.source?.callId == null) continue;
+      const timestamp = typeof time === "number" ? time : Date.parse(time);
       const start = calls.get(String(data?.message?.source?.callId));
-      if (!start) continue;
+      if (!start || duplicates.has(start.commandId)) continue;
       const exitCode = exits.get(start.commandId);
       const content = Array.isArray(data.message.content) ? data.message.content : [];
       let output = content.filter((block) => block?.type === "text" && typeof block.text === "string")
@@ -5428,7 +5465,7 @@ function fromDsh(sessionId, entries) {
         const fileActions = start.fileActions.map((item) => start.toolName === "write" && data.message.isError !== true
           ? { ...item, action: data.meta?.operation === "create" ? "create" : "write",
             ...(data.meta?.operation === "update" ? { note: "已有内容将被替换" } : {}) } : item);
-        events.push({ ...start, fileActions, type: "command.exited", endedAt: timestamp, output,
+        events.push({ ...start, fileActions, type: "command.exited", endedAt: timestamp, output: "",
           toolStatus: unknown ? "unknown" : rejected ? "rejected" : data.message.isError === true ? "failed" : "succeeded" });
         continue;
       }

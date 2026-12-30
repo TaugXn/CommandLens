@@ -29,7 +29,7 @@ export function fromHook(host, input, now = Date.now()) {
       type: phase === "PreToolUse" ? "command.submitted" : "command.exited",
       toolStatus: denied ? "rejected" : input.is_interrupt ? "unknown" : failed ? "failed" : succeeded ? "succeeded" : "unknown",
       ...(phase === "PreToolUse" ? { startedAt: now } : { endedAt: now }),
-      output, durationMs: input.duration_ms,
+      output: "", durationMs: input.duration_ms,
     };
   }
   if (host === "claude" && tool !== "Bash" && tool !== "PowerShell") return null;

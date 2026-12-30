@@ -51,8 +51,7 @@ function claudeInterpreter() {
   return candidates.find((candidate) => candidate && existsSync(candidate)) || "powershell.exe";
 }
 
-async function configureAntigravity(action, override) {
-  const file = path.resolve(override ?? path.join(homedir(),".gemini","config","mcp_config.json"));
+async function withConfigLock(file, update) {
   const lock = file + ".commandlens.lock";
   await mkdir(path.dirname(file), {recursive:true});
   for (let attempt = 0; ; attempt++) {
@@ -74,7 +73,7 @@ async function configureAntigravity(action, override) {
       await delay(25);
     }
   }
-  try { await updateAntigravity(file, action); }
+  try { await update(); }
   finally { await rm(lock, {force:true}); }
 }
 
@@ -113,18 +112,28 @@ async function updateAntigravity(file, action) {
 }
 
 async function configure(host, action, override) {
-  if (host === "antigravity") return configureAntigravity(action,override);
+  if (host === "antigravity") {
+    const file = path.resolve(override ?? path.join(homedir(), ".gemini", "config", "mcp_config.json"));
+    return withConfigLock(file, () => updateAntigravity(file, action));
+  }
   const claude = host === "claude";
   const file = path.resolve(override ?? (claude
     ? path.join(process.env.CLAUDE_CONFIG_DIR || path.join(homedir(), ".claude"), "settings.json")
     : path.join(process.env.CODEX_HOME || path.join(homedir(), ".codex"), "hooks.json")));
-  const settings = await readJson(file, {});
+  return withConfigLock(file, () => updateHooks(file, host, action));
+}
+
+async function updateHooks(file, host, action) {
+  const claude = host === "claude";
+  const previous = await readJson(file, null);
+  const settings = structuredClone(previous ?? {});
+  let ownership;
   const sidecar = `${file}.commandlens.json`;
   const saved = await readJson(sidecar, null);
   if (action === "uninstall" && !saved) return;
   const capture = `${script("capture.mjs")} ${host}`;
   const status = `${script("statusline.mjs")} ${quote(sidecar)}`;
-  if (action === "install" && saved && saved.capture !== capture) {
+  if (saved && saved.capture !== capture) {
     throw new Error(`请先从旧目录卸载，旧安装记录在 ${sidecar}`);
   }
   const hooks = settings.hooks ?? {};
@@ -164,16 +173,22 @@ async function configure(host, action, override) {
     if (claude && original !== undefined && (original?.type !== "command" || typeof original.command !== "string")) {
       throw new Error("已有状态栏配置的类型不受支持，请保留其配置并手动合并。");
     }
-    if (claude) settings.statusLine = { type: "command", refreshInterval: 2, ...original, command: status };
+    if (claude) settings.statusLine = { type: "command", refreshInterval: 2, ...original, ...(settings.statusLine?.command === status ? settings.statusLine : {}), command: status };
     if (!saved) {
-      await writeJson(sidecar, { capture, status: claude ? status : undefined, original: claude ? original : undefined,
-        interpreter: claude && original ? claudeInterpreter() : undefined });
+      ownership = { capture, ...(claude ? { status } : {}),
+        ...(claude && original ? { original, interpreter: claudeInterpreter() } : {}) };
+      await writeJson(sidecar, ownership, null);
     }
   } else if (claude && settings.statusLine?.command === saved.status) {
     if (saved.original === undefined) delete settings.statusLine;
     else settings.statusLine = saved.original;
   }
-  await writeJson(file, settings);
+  try {
+    await writeJson(file, settings, previous);
+  } catch (error) {
+    if (ownership && isDeepStrictEqual(await readJson(sidecar, null), ownership)) await rm(sidecar, { force: true });
+    throw error;
+  }
   if (action === "uninstall") await rm(sidecar, { force: true });
   console.log(file);
 }
